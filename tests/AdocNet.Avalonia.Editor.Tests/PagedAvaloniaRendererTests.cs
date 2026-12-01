@@ -363,4 +363,74 @@ public class PagedAvaloniaRendererTests
         Assert.That(pages, Has.Count.GreaterThan(pdf.Pages.Count));
         Assert.That(pages.SelectMany(Pieces).Select(p => p.Tag).Distinct().Count(), Is.EqualTo(31), "title + 30 paragraphs");
     }
+
+    // ── Blocks measure as they show, whatever text size the host passes down ──
+
+    /// <summary>Every formula is a box 10 em wide and 1 em tall: its width follows the text size.</summary>
+    private sealed class WideFormula : IStemRenderer
+    {
+        public StemGraphic? Render(string content, string stemType, bool display) =>
+            new("M0 0L10 0L10 1L0 1Z", 10, 0.75, 0.25);
+    }
+
+    /// <summary>Shows the pages in a window whose text size differs from Avalonia's default (12).</summary>
+    private static Window Host(IEnumerable<Border> pages)
+    {
+        var stack = new StackPanel();
+        foreach (var page in pages) stack.Children.Add(page);
+        var window = new Window { Width = 900, Height = 1200, FontSize = 24, Content = new ScrollViewer { Content = stack } };
+        window.Show();
+        window.UpdateLayout();
+        return window;
+    }
+
+    [AvaloniaTest]
+    public void A_heading_keeps_its_top_margin_after_a_wrapped_paragraph_with_or_without_a_formula()
+    {
+        // At 24 px the formula paragraph wraps; at Avalonia's default 12 px it would fit on one line.
+        const string withFormula = "Un jeune axolotl grandit selon stem:[x] et atteint 25 cm.";
+        const string withoutFormula = "Un jeune axolotl grandit selon une loi de croissance bien connue et atteint 25 cm.";
+        double Gap(string paragraph)
+        {
+            var pdfOptions = new PdfRenderOptions { StemRenderer = new WideFormula() };
+            var (layout, pdf, options) = Themed($"= Doc\n:stem: latexmath\n\n== Growth\n\n{paragraph}\n\n== Care\n\nKeep the water cool.\n", pdfOptions);
+            var renderer = new AvaloniaRenderer { StemRenderer = new WideFormula(), Theme = new AvaloniaRenderTheme { BodyFontSize = 24 } };
+            var pages = new PagedAvaloniaRenderer(renderer).RenderPages(layout, pdf, options);
+            var window = Host(pages);
+
+            var canvas = (Canvas)pages[0].Child!;
+            TextBlock Shown(AdocNet.Layout.BlockLayout block) =>
+                (TextBlock)Pieces(pages[0]).Single(p => Equals(p.Tag, block.Source)).Children[0];
+            var text = Shown(layout.Children.OfType<AdocNet.Layout.ParagraphLayout>().First());
+            var care = Shown(layout.Children.OfType<AdocNet.Layout.HeadingLayout>().Last());
+            Assert.That(text.TextLayout.TextLines, Has.Count.EqualTo(2), "the paragraph wraps");
+            double textBottom = global::Avalonia.VisualExtensions.TranslatePoint(text, new global::Avalonia.Point(0, text.Bounds.Height), canvas)!.Value.Y;
+            double careTop = global::Avalonia.VisualExtensions.TranslatePoint(care, default, canvas)!.Value.Y;
+            window.Close();
+            return careTop - textBottom;
+        }
+
+        double gapWith = Gap(withFormula), gapWithout = Gap(withoutFormula);
+
+        Assert.That(gapWith, Is.EqualTo(gapWithout).Within(0.5), "same gap with and without the formula");
+        Assert.That(gapWithout, Is.EqualTo(8 + 12).Within(0.5), "the paragraph's bottom margin plus the heading's top margin");
+    }
+
+    [AvaloniaTest]
+    public void Pages_filled_by_measure_hold_their_blocks_at_the_host_text_size()
+    {
+        var source = new StringBuilder();
+        for (var i = 0; i < 80; i++)
+            source.AppendLine($"Paragraph {i}.").AppendLine();
+        var renderer = new AvaloniaRenderer { Theme = new AvaloniaRenderTheme { BodyFontSize = 24 } };
+        var options = PageLayoutOptions.A4;
+
+        var pages = new PagedAvaloniaRenderer(renderer).RenderPages(Layout(source.ToString()), options);
+        Host(pages);
+
+        var contentHeight = options.PageHeight - options.PageMargin.Top - options.PageMargin.Bottom;
+        foreach (var page in pages)
+            Assert.That(Blocks(page).Children.Sum(c => c.DesiredSize.Height), Is.LessThanOrEqualTo(contentHeight + 0.5),
+                "no block cut at the page's bottom");
+    }
 }

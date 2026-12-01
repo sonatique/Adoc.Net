@@ -77,7 +77,7 @@ public sealed partial class PagedAvaloniaRenderer
 
         StackPanel Measured(Control control, SourceRange source)
         {
-            var piece = new StackPanel { Width = contentWidth, Tag = source };
+            var piece = WithPageText(new StackPanel { Width = contentWidth, Tag = source });
             piece.Children.Add(control);
             piece.Measure(new Size(contentWidth, double.PositiveInfinity));
             piece.Arrange(new Rect(0, 0, contentWidth, piece.DesiredSize.Height));
@@ -355,7 +355,9 @@ public sealed partial class PagedAvaloniaRenderer
 
         copy.Text = string.Join("\n", lines, first, last - first + 1);
         var padding = laidOut.Padding;
-        copy.Padding = new Thickness(padding.Left, padding.Top + above, padding.Right, padding.Bottom);
+        // The text gets the height left under the padding once rounded to whole pixels, up to half a pixel
+        // short of its lines: the last line would drop. A pixel of slack below moves nothing on screen.
+        copy.Padding = new Thickness(padding.Left, padding.Top + above, padding.Right, padding.Bottom - 1);
         copy.Height = bounds.Height;
     }
 

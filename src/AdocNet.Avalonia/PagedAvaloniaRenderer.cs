@@ -1,5 +1,6 @@
 using global::Avalonia;
 using global::Avalonia.Controls;
+using global::Avalonia.Controls.Documents;
 using global::Avalonia.Layout;
 using global::Avalonia.Media;
 using AdocNet.Layout;
@@ -17,6 +18,10 @@ namespace AdocNet.Avalonia;
 /// the remaining space starts the next page; a block taller than a whole page
 /// gets a page of its own and is clipped at the page edge. A
 /// <see cref="PageBreakLayout"/> (<c>&lt;&lt;&lt;</c>) forces a new page.</para>
+///
+/// <para>Pages do not inherit text properties from the control that hosts them: body
+/// text uses <see cref="AvaloniaRenderTheme.BodyFont"/> (else the platform default) at
+/// <see cref="AvaloniaRenderTheme.BodyFontSize"/>, so blocks show as they were measured.</para>
 ///
 /// <para>This is a print-<i>like</i> preview, not a promise of PDF-identical
 /// pagination: on-screen text metrics differ from the PDF renderer's font
@@ -98,14 +103,19 @@ public sealed partial class PagedAvaloniaRenderer
                 continue;
             }
 
+            // Measured on its page, so it takes the page's text properties (as every page has the same, moving it keeps its height).
+            currentBlocks.Children.Add(control);
             control.Measure(measureSize);
             var height = control.DesiredSize.Height;
 
-            if (height > remaining && currentBlocks.Children.Count > 0)
+            if (height > remaining && currentBlocks.Children.Count > 1)
+            {
+                currentBlocks.Children.Remove(control);
                 StartNewPage();
+                currentBlocks.Children.Add(control);
+            }
 
             // An over-tall block sits alone on its page and clips at the edge.
-            currentBlocks.Children.Add(control);
             remaining -= height;
         }
 
@@ -134,7 +144,7 @@ public sealed partial class PagedAvaloniaRenderer
         }
     }
 
-    private static Border NewPage(PageLayoutOptions options) => new()
+    private Border NewPage(PageLayoutOptions options) => WithPageText(new Border
     {
         Width = options.PageWidth,
         Height = options.PageHeight,
@@ -144,5 +154,22 @@ public sealed partial class PagedAvaloniaRenderer
         Padding = options.PageMargin,
         ClipToBounds = true,
         Child = new StackPanel(),
-    };
+    });
+
+    /// <summary>
+    /// Gives <paramref name="control"/> the text properties of a page: the theme's body font and
+    /// size, upright and regular. Blocks are measured before the page joins the host, so the
+    /// page must not inherit these from the host, or text would show larger or wider than it
+    /// was measured and run into the next block.
+    /// </summary>
+    private T WithPageText<T>(T control) where T : Control
+    {
+        var theme = _renderer.Theme;
+        TextElement.SetFontFamily(control, theme.BodyFont ?? FontFamily.Default);
+        TextElement.SetFontSize(control, theme.BodyFontSize);
+        TextElement.SetFontWeight(control, FontWeight.Normal);
+        TextElement.SetFontStyle(control, FontStyle.Normal);
+        TextElement.SetFontStretch(control, FontStretch.Normal);
+        return control;
+    }
 }

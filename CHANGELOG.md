@@ -5,6 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- `PagedAvaloniaRenderer`: pages no longer take text properties from the
+  control that hosts them. Body text uses `AvaloniaRenderTheme.BodyFont` (else
+  the platform default font) at `AvaloniaRenderTheme.BodyFontSize`, regular and
+  upright. Set the theme to choose the pages' text.
+
+### Fixed
+
+- Page preview (`PagedAvaloniaRenderer`): a heading after a paragraph kept its
+  top margin. Blocks were measured before the pages joined the host, so at
+  Avalonia's default text size (12), then shown at the host's (14 with the
+  Fluent theme): every block showed taller than measured and ran into the
+  next. Where the larger text added a line, as a paragraph with an inline
+  formula often did, the next heading lost its top margin.
+- Page preview: a block continuing onto a further page no longer drops its
+  last line when the band's text, once its padding is rounded to whole
+  pixels, is a fraction of a pixel short of its lines.
+
 ## [1.0.47] - 2026-11-27
 
 ### Added
