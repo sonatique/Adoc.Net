@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.48] - 2026-12-01
+
 ### Added
 
 - **`AdmonitionNode.Caption(documentAttributes)`** (`AdocNet.Ast`): an
