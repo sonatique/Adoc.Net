@@ -385,7 +385,7 @@ public class AvaloniaRenderer
 
         var label = new TextBlock
         {
-            Text = admonition.Kind.ToString().ToUpperInvariant(),
+            Text = admonition.Caption.ToUpperInvariant(),
             FontWeight = FontWeight.Bold,
             Foreground = new SolidColorBrush(labelColor),
             Margin = new Thickness(0, 0, 0, 4),

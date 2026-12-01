@@ -179,6 +179,15 @@ public class LayoutBuilderTests
         Assert.That(admonition.Blocks, Has.Count.GreaterThanOrEqualTo(1));
     }
 
+    [Test]
+    public void Admonition_caption_comes_from_the_document_attribute_else_the_type()
+    {
+        var layout = Build(":note-caption: Hinweis\n:caution-caption: Vorsicht\n\nNOTE: a\n\nCAUTION: b\n\nTIP: c\n\n[WARNING]\n====\nd\n====\n");
+
+        var captions = layout.Children.OfType<AdmonitionLayout>().Select(a => a.Caption);
+        Assert.That(captions, Is.EqualTo(new[] { "Hinweis", "Vorsicht", "Tip", "Warning" }));
+    }
+
     // ── Mixed content ───────────────────────────────────────────────
 
     [Test]

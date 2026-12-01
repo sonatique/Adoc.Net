@@ -25,6 +25,19 @@ public sealed class AdmonitionNode : BlockNode
 
     public override AstNodeKind Kind => AstNodeKind.Admonition;
 
+    /// <summary>
+    /// The admonition's label: the document's <c>&lt;type&gt;-caption</c> attribute
+    /// (<c>:note-caption: Hinweis</c>), else the type in title case ("Note"), as Asciidoctor does.
+    /// </summary>
+    /// <param name="documentAttributes">The attributes of the document holding the admonition.</param>
+    public string Caption(IReadOnlyDictionary<string, string> documentAttributes)
+    {
+        var type = AdmonitionType.ToLowerInvariant();
+        if (documentAttributes.TryGetValue(type + "-caption", out var caption))
+            return caption;
+        return type.Length == 0 ? type : char.ToUpperInvariant(type[0]) + type.Substring(1);
+    }
+
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()
     {
         yield return new("AdmonitionType", AdmonitionType);

@@ -409,7 +409,7 @@ public sealed partial class PdfRenderer
                     break;
                 case AdmonitionNode admonition:
                     var inner = CellBlockLines(admonition.Children, footnotes, indent);
-                    if (inner.Count > 0) inner[0] = $"{admonition.AdmonitionType.ToUpperInvariant()}: {inner[0].TrimStart()}";
+                    if (inner.Count > 0) inner[0] = $"{AdmonitionLabelText(admonition)}: {inner[0].TrimStart()}";
                     lines.AddRange(inner);
                     break;
                 default:
@@ -1110,15 +1110,16 @@ public sealed partial class PdfRenderer
         w.MoveCursor(_paragraphSpacingAfter);
     }
 
+    /// <summary>The admonition's caption in capitals, as Asciidoctor PDF's default theme shows it ("NOTE", "HINWEIS").</summary>
+    private string AdmonitionLabelText(AdmonitionNode admonition) => admonition.Caption(_documentAttributes).ToUpperInvariant();
+
     /// <summary>
     /// The admonition's label element (its text, icon glyph or drawn icon), created first so it
-    /// reads first; spoken as the admonition type through /ActualText.
+    /// reads first; spoken as the admonition's caption through /ActualText.
     /// </summary>
     private PdfWriter.StructElem AdmonitionLabel(PdfWriter w, AdmonitionNode admonition)
     {
-        var type = admonition.AdmonitionType;
-        var spoken = type.Length == 0 ? type : char.ToUpperInvariant(type[0]) + type.Substring(1).ToLowerInvariant();
-        var label = w.BeginTag("P", actualText: spoken);
+        var label = w.BeginTag("P", actualText: admonition.Caption(_documentAttributes));
         w.EndTag(label);
         return label;
     }
@@ -1211,7 +1212,7 @@ public sealed partial class PdfRenderer
         else
         {
             // Text label fallback (asciidoctor's behavior when :icons: is unset)
-            var labelText = admonition.AdmonitionType.ToUpperInvariant();
+            var labelText = AdmonitionLabelText(admonition);
             w.SetFillColor(color.R, color.G, color.B);
             w.InElement(AdmonitionLabel(w, admonition), () => w.WriteWrappedText(labelText, _fontBold, _bodyFontSize, _bodyLeading));
         }

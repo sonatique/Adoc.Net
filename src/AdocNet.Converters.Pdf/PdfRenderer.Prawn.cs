@@ -153,7 +153,7 @@ public sealed partial class PdfRenderer
     private void RenderPrawnTextAdmonition(PdfWriter w, AdmonitionNode admonition, int indentLevel, FootnoteState footnotes)
     {
         const float padV = 4f, padH = 12f, ruleWidth = 0.5f;
-        var label = admonition.AdmonitionType.ToUpperInvariant();
+        var label = AdmonitionLabelText(admonition);
         float left = w.MarginLeftValue;
         float ruleX = left + padH + w.MeasureText(label, _fontBold, _bodyFontSize) + padH;
         var body = MetricsFor(w, _fontRegular, _bodyFontSize, _baseLineHeight);

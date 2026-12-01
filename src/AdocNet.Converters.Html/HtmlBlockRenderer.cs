@@ -391,37 +391,20 @@ public sealed partial class HtmlRenderer
 
         // Icon / label cell
         sb.Append("<td class=\"icon\">\n");
-        string? customAdmonLabel = null;
-        var hasCustomLabel = state.DocumentAttributes.TryGetValue(typeLower + "-caption", out customAdmonLabel);
+        // Asciidoctor writes the caption as is ("Note", "Hinweis"); its stylesheet shows it in capitals.
+        var caption = admonition.Caption(state.DocumentAttributes);
         if (useIconFont)
         {
             sb.Append("<i class=\"fa icon-");
             sb.Append(typeLower);
             sb.Append("\" title=\"");
-            if (hasCustomLabel)
-            {
-                EscapeTo(sb, customAdmonLabel!);
-            }
-            else
-            {
-                sb.Append(char.ToUpperInvariant(typeLower[0]));
-                sb.Append(typeLower.AsSpan(1));
-            }
+            EscapeTo(sb, caption);
             sb.Append("\"></i>\n");
         }
         else
         {
             sb.Append("<div class=\"title\">");
-            if (hasCustomLabel)
-            {
-                EscapeTo(sb, customAdmonLabel!);
-            }
-            else
-            {
-                // Asciidoctor uses title case (e.g. "Note", "Warning") not uppercase
-                sb.Append(char.ToUpperInvariant(typeLower[0]));
-                sb.Append(typeLower.AsSpan(1));
-            }
+            EscapeTo(sb, caption);
             sb.Append("</div>\n");
         }
         sb.Append("</td>\n");

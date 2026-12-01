@@ -145,4 +145,14 @@ public class AvaloniaRenderThemeStylingTests
         var lightBox = (Border)((Control)TextBlocks(light).First(tb => TextOf(tb) == "NOTE").Parent!).Parent!;
         Assert.That(((ISolidColorBrush)lightBox.Background!).Color, Is.EqualTo(Color.FromRgb(240, 248, 255)), "the default stays light");
     }
+
+    [AvaloniaTest]
+    public void Admonition_label_is_the_documents_caption_in_capitals()
+    {
+        var root = new AvaloniaRenderer().Render(Layout(":note-caption: Hinweis\n:tip-caption: Tipp\n\nNOTE: noted\n\nTIP: tipped\n\nWARNING: warned\n"));
+
+        var texts = TextBlocks(root).Select(TextOf).ToList();
+        Assert.That(texts, Does.Contain("HINWEIS").And.Contain("TIPP").And.Contain("WARNING"));
+        Assert.That(texts, Does.Not.Contain("NOTE").And.Not.Contain("TIP"));
+    }
 }

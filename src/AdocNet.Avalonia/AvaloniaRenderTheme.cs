@@ -93,7 +93,8 @@ public sealed class AvaloniaRenderTheme
         level >= 1 && level <= HeadingFontSizes.Count ? HeadingFontSizes[level - 1] : FallbackHeadingFontSize;
 
     /// <summary>
-    /// Font family for body text. Null (the default) inherits the host's font.
+    /// Font family for body text. Null (the default) inherits the host's font; on the pages of
+    /// <see cref="PagedAvaloniaRenderer"/>, the platform's default font.
     /// </summary>
     public FontFamily? BodyFont { get; set; }
 
@@ -140,6 +141,8 @@ public sealed class AvaloniaRenderTheme
     /// footnote markers). Body text itself inherits its size from the host container
     /// (so the host stays in control); set this to match when the host uses a
     /// non-default body size, so super/subscript stay proportionally smaller.
+    /// The pages of <see cref="PagedAvaloniaRenderer"/> set their body text to this size: their
+    /// blocks are measured before the pages join the host, so they cannot inherit it.
     /// </summary>
     public double BodyFontSize { get; set; } = 14;
 
