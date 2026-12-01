@@ -30,6 +30,11 @@ public class LayoutBuilder
     /// </summary>
     private bool _keepLineBreaks;
 
+    private static readonly IReadOnlyDictionary<string, string> NoAttributes = new Dictionary<string, string>();
+
+    /// <summary>The attributes of the document being built (admonition captions read them).</summary>
+    private IReadOnlyDictionary<string, string> _attributes = NoAttributes;
+
     /// <summary>
     /// Builds a <see cref="DocumentLayout"/> from the given AST document.
     /// </summary>
@@ -39,6 +44,7 @@ public class LayoutBuilder
     {
         _footnotes = new FootnoteCollector();
         _keepLineBreaks = false;
+        _attributes = document.Attributes;
 
         var blocks = new List<BlockLayout>();
         foreach (var child in document.Children)
@@ -52,6 +58,7 @@ public class LayoutBuilder
         AppendFootnotesArea(blocks);
 
         _footnotes = null;
+        _attributes = NoAttributes;
         return new DocumentLayout(document.Title, blocks);
     }
 
@@ -247,7 +254,7 @@ public class LayoutBuilder
             }
         }
 
-        return new AdmonitionLayout(kind, blocks) { Source = admonition.Source };
+        return new AdmonitionLayout(kind, blocks) { Source = admonition.Source, Caption = admonition.Caption(_attributes) };
     }
 
     private TableLayout BuildTable(TableNode table)

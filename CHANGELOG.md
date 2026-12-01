@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **`AdmonitionNode.Caption(documentAttributes)`** (`AdocNet.Ast`): an
+  admonition's label, the document's `<type>-caption` attribute
+  (`:note-caption: Hinweis`), else the type in title case ("Note"). HTML, PDF
+  and the layout use it.
+- **`AdmonitionLayout.Caption`** (`AdocNet.Layout`): that label, as written.
+
 ### Changed
 
 - `PagedAvaloniaRenderer`: pages no longer take text properties from the
@@ -23,6 +31,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - Page preview: a block continuing onto a further page no longer drops its
   last line when the band's text, once its padding is rounded to whole
   pixels, is a fraction of a pixel short of its lines.
+- Admonition captions (`:note-caption:`, `:tip-caption:`,
+  `:important-caption:`, `:warning-caption:`, `:caution-caption:`) label the
+  admonition in the Avalonia preview and in PDF, as in HTML: in capitals,
+  as Asciidoctor's stylesheet and Asciidoctor PDF show them ("HINWEIS"). The
+  PDF speaks the caption ("Hinweis"). Both showed the type ("NOTE").
 
 ## [1.0.47] - 2026-11-27
 

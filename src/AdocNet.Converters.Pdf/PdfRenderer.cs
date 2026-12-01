@@ -95,6 +95,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     // ── Section numbering ──────────────────────────────────────────────
     private bool _sectnumsEnabled;
     private bool _useIconAdmonitions;
+    private IReadOnlyDictionary<string, string> _documentAttributes = new Dictionary<string, string>();
     private int _sectnumMaxLevel = 3;
     private readonly int[] _sectionCounters = new int[6];
 
@@ -415,6 +416,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // treats `:icons: font` as the canonical opt-in but the legacy `:icons:`
         // bare attribute also activates them).
         _useIconAdmonitions = context.Document.Attributes.ContainsKey("icons");
+        _documentAttributes = context.Document.Attributes;
 
         // FontAwesome 5 Solid + Regular embedded as resources — used to draw
         // admonition icons (fa-info-circle, fa-warning, etc.) and inline icon:

@@ -18,6 +18,12 @@ public sealed class AdmonitionLayout : BlockLayout
     public IReadOnlyList<BlockLayout> Blocks { get; }
 
     /// <summary>
+    /// The label, as written: the document's caption attribute (<c>:note-caption: Hinweis</c>),
+    /// else the kind's name ("Note").
+    /// </summary>
+    public string Caption { get; init; }
+
+    /// <summary>
     /// Creates a new admonition layout.
     /// </summary>
     /// <param name="kind">The admonition kind.</param>
@@ -26,5 +32,6 @@ public sealed class AdmonitionLayout : BlockLayout
     {
         Kind = kind;
         Blocks = blocks;
+        Caption = kind.ToString();
     }
 }

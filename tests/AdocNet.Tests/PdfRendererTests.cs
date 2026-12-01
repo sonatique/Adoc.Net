@@ -260,6 +260,21 @@ public class PdfRendererTests
     }
 
     [Test]
+    public void Admonition_label_is_the_documents_caption_in_capitals()
+    {
+        var doc = AdocParser.Parse(":note-caption: Hinweis\n\nNOTE: In the body.\n\n|===\na|\n[NOTE]\n====\nIn a cell.\n====\n|===\n\nTIP: Kept.\n").Document;
+
+        var text = Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(doc));
+        var tagged = Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(doc, new PdfRenderOptions { Accessibility = true }));
+
+        Assert.That(text, Does.Contain("(HINWEIS)"), "the body label");
+        Assert.That(text, Does.Contain("(HINWEIS: In a cell.)"), "the lead-in of an admonition in a table cell");
+        Assert.That(text, Does.Contain("(TIP)"), "no caption attribute: the type");
+        Assert.That(text, Does.Not.Contain("NOTE"));
+        Assert.That(tagged, Does.Contain("/ActualText (Hinweis)").And.Contain("/ActualText (Tip)"), "the label is spoken as the caption");
+    }
+
+    [Test]
     public void Render_quote_block_includes_child_content()
     {
         var doc = new DocumentNode();
