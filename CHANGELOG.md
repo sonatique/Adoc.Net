@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Page preview (`PagedAvaloniaRenderer.RenderPages` with a PDF layout): with
+  a table of contents under the document title (no title page), the body
+  starts below the TOC, where the PDF starts it. It started right under the
+  title, and the TOC's entries were drawn over the first section.
+
 ## [1.0.48] - 2026-12-01
 
 ### Added
