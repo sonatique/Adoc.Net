@@ -145,6 +145,9 @@ public sealed partial class PagedAvaloniaRenderer
         if (!pdfPages.HasTitlePage && !string.IsNullOrEmpty(document.Title))
             Flow(() => _renderer.CreateTitleBlock(document.Title!), SourceRange.None,
                 placements.TryGetValue(SourceRange.None, out var titleAt) ? titleAt : null);
+        // The PDF draws the TOC right under the title, before every body block: the body starts
+        // where the PDF starts it, below the TOC's page items, not under the title.
+        if (pdfPages.TocSource is not null) y = null;
 
         foreach (var block in document.Children)
         {

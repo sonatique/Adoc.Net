@@ -191,6 +191,19 @@ public class PagedAvaloniaRendererTests
     }
 
     [AvaloniaTest]
+    public void Pdf_pages_start_the_body_below_a_toc_drawn_under_the_title()
+    {
+        var (layout, pdf, options) = Themed("= Doc\n:toc:\n\n== Alpha\n\nText.\n\n=== Beta\n\nMore.\n", new PdfRenderOptions());
+
+        var pages = new PagedAvaloniaRenderer().RenderPages(layout, pdf, options);
+
+        var canvas = (Canvas)pages[0].Child!;
+        var tocEntry = canvas.Children.OfType<TextBlock>().Last(t => t.Text == "Beta");
+        var firstBody = canvas.Children.OfType<StackPanel>().Where(p => p.Tag is SourceRange { IsNone: false }).Min(Canvas.GetTop);
+        Assert.That(firstBody, Is.GreaterThan(Canvas.GetTop(tocEntry)), "the body starts below the TOC, as in the PDF");
+    }
+
+    [AvaloniaTest]
     public void Pdf_pages_start_each_block_on_its_pdf_page()
     {
         var source = new StringBuilder("= Doc\n\n");
