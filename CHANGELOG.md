@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.49] - 2026-12-03
+
 ### Fixed
 
 - Page preview (`PagedAvaloniaRenderer.RenderPages` with a PDF layout): with

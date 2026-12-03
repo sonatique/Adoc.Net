@@ -14,7 +14,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.48</Version>
+    <Version>1.0.49</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -23,7 +23,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.48: The page preview (PagedAvaloniaRenderer) lays text out at the theme's body font and size, so a heading after a wrapped paragraph keeps its top margin; admonition captions (:note-caption: and the like) label admonitions in the Avalonia preview and in PDF, as in HTML. New AdmonitionNode.Caption and AdmonitionLayout.Caption. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.49: The page preview (PagedAvaloniaRenderer) starts the body below a table of contents drawn under the document title, where the PDF starts it, instead of drawing the TOC over the first section. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->
