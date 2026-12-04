@@ -206,6 +206,34 @@ public class LayoutBlocksRenderingTests
     }
 
     [AvaloniaTest]
+    public void Images_sit_on_the_theme_image_background()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "adocnet-img-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "dot.png"), Png);
+            var renderer = new AvaloniaRenderer { WrapInScrollViewer = false, BaseDirectory = dir };
+            var background = new SolidColorBrush(Colors.White);
+            renderer.Theme.ImageBackground = background;
+            var panel = (StackPanel)renderer.Render(new LayoutBuilder().Build(AdocParser.Parse("image::dot.png[A dot]\n\nInline image:dot.png[d] here.").Document));
+            renderer.Theme.ImageBackground = null; // the render keeps the brush it started with
+            var inlineHost = (Decorator)panel.Children.OfType<TextBlock>().Last().Inlines!.OfType<InlineUIContainer>().Single().Child!;
+            Settle(() => All<Image>(panel).Any() && inlineHost.Child is Border);
+
+            var block = All<Border>(panel).Single(b => b.Child is Image);
+            Assert.That(block.Background, Is.SameAs(background));
+            Assert.That(block.Padding, Is.EqualTo(default(Thickness)));
+            Assert.That(((Border)inlineHost.Child!).Background, Is.SameAs(background));
+            Assert.That(((Border)inlineHost.Child!).Child, Is.InstanceOf<Image>());
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
     public void Missing_remote_and_network_images_show_their_alt_text()
     {
         foreach (var target in new[] { "missing.png", "https://example.com/a.png", "//server/share/a.png", @"\\server\share\a.png" })

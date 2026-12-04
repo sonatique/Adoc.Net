@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **`AvaloniaRenderTheme.ImageBackground`** (`AdocNet.Avalonia`): a brush drawn
+  right behind each image, block and inline, with no padding, so it shows only
+  through transparent pixels. A host with a dark page sets a light one, and
+  diagrams or logos drawn in black on a transparent ground stay visible. Null
+  (the default) draws none, as before.
+
 ## [1.0.49] - 2026-12-03
 
 ### Fixed

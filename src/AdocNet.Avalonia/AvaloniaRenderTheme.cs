@@ -52,6 +52,13 @@ public sealed class AvaloniaRenderTheme
     public IBrush HighlightForeground { get; set; } = new SolidColorBrush(Colors.Black);
 
     /// <summary>
+    /// Drawn right behind each image, block and inline, with no padding: it shows only through
+    /// transparent pixels. A host with a dark page sets a light one, so pictures drawn for paper
+    /// (a diagram or a logo in black on a transparent ground) stay visible. Null (the default) draws none.
+    /// </summary>
+    public IBrush? ImageBackground { get; set; }
+
+    /// <summary>
     /// The left bar, background and label colours of each admonition kind (NOTE, TIP, …).
     /// An admonition's text inherits the host's foreground, so a host with a dark page
     /// gives dark backgrounds here. A kind missing from the map uses its NOTE entry, or

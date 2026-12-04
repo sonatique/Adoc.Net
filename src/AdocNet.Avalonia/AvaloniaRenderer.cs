@@ -622,6 +622,7 @@ public class AvaloniaRenderer
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         var host = new Decorator();
         panel.Children.Add(host);
+        var background = Theme.ImageBackground; // this render's theme, not the one current when the image decodes
         ShowImage(LoadImage(image.Target), host,
             bitmap =>
             {
@@ -634,7 +635,7 @@ public class AvaloniaRenderer
                 };
                 if (PixelSize(image.Width) is { } width) control.MaxWidth = width;
                 if (PixelSize(image.Height) is { } height) control.MaxHeight = height;
-                return control;
+                return OnBackground(control, background);
             },
             () => new Border
             {
@@ -671,6 +672,10 @@ public class AvaloniaRenderer
             ? size
             : null;
     }
+
+    /// <summary><paramref name="image"/> on <see cref="AvaloniaRenderTheme.ImageBackground"/>, flush, when the theme sets one.</summary>
+    private static Control OnBackground(Image image, IBrush? background) =>
+        background is null ? image : new Border { Background = background, HorizontalAlignment = image.HorizontalAlignment, Child = image };
 
     /// <summary>Widest decoded image, in pixels: wider files are scaled down to it once, after decoding.</summary>
     internal const int MaxImageWidth = 2048;
@@ -1048,8 +1053,9 @@ public class AvaloniaRenderer
                 if (LoadImage(image.Target) is not { } load)
                     return new Run(fallback);
                 var host = new Decorator();
+                var background = Theme.ImageBackground;
                 ShowImage(load, host,
-                    bitmap => new Image { Source = bitmap, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly },
+                    bitmap => OnBackground(new Image { Source = bitmap, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly }, background),
                     () => new TextBlock { Text = fallback });
                 return new InlineUIContainer { Child = host };
             }
