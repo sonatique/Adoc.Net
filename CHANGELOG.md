@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.50] - 2026-12-04
+
 ### Added
 
 - **`AvaloniaRenderTheme.ImageBackground`** (`AdocNet.Avalonia`): a brush drawn
