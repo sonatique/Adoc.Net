@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.51] - 2026-12-07
+
 ### Added
 
 - **`PdfPageText.Href`** (`AdocNet.Converters.Pdf`): where a page item links

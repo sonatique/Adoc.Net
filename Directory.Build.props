@@ -14,7 +14,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.50</Version>
+    <Version>1.0.51</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -23,7 +23,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.50: New AvaloniaRenderTheme.ImageBackground, a brush drawn right behind each image in the Avalonia preview; a host with a dark page sets a light one so transparent diagrams and logos drawn in black stay visible. Null by default. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.51: Cross references and table of contents entries are links to their targets: LayoutBuilder lays them out as LinkRuns to "#id", a cross reference without text shows its target's title, and the page preview's TOC lines raise LinkClicked. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->
