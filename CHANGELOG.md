@@ -5,6 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **`LayoutBuilder.Build(document, children)`** (`AdocNet.Layout`): lays out
+  some top-level children in the whole document's context (attributes, cross
+  reference titles). `IncrementalAvaloniaRenderer` uses it.
+
+### Fixed
+
+- Layout: cross references (`<<id>>`, `<<id,text>>`, `xref:id[text]`) are
+  `LinkRun`s to `#id`, so `AvaloniaRenderer` raises `LinkClicked` with `#id`.
+  They were plain text. A reference to another document stays text.
+- Layout: a cross reference without text shows its target's reftext or title,
+  as Asciidoctor does, else `[id]`. It showed the id. A reference that names a
+  title (`<<Section Title>>`) links to that section's id.
+- Layout: the entries of a table of contents, at every level, are `LinkRun`s
+  to their sections. They were plain text.
+- `IncrementalAvaloniaRenderer`: each child is laid out with the document's
+  attributes, so admonition captions such as `:note-caption:` apply there too.
+
 ## [1.0.50] - 2026-12-04
 
 ### Added

@@ -8,8 +8,8 @@ namespace AdocNet.Layout.Builders;
 /// Converts an AST <see cref="DocumentNode"/> into a <see cref="DocumentLayout"/> tree.
 /// </summary>
 /// <remarks>
-/// A single <see cref="Build"/> call is self-contained: it carries transient
-/// footnote-numbering state for the duration of that call only and clears it
+/// A single <see cref="Build(DocumentNode)"/> call is self-contained: it carries transient
+/// footnote-numbering and cross-reference state for the duration of that call only and clears it
 /// before returning, so one builder instance can be reused across documents
 /// (as the incremental renderer does). Output is a deterministic function of
 /// the input document.
@@ -17,7 +17,7 @@ namespace AdocNet.Layout.Builders;
 public class LayoutBuilder
 {
     /// <summary>
-    /// Footnotes collected during the current <see cref="Build"/> call. Non-null
+    /// Footnotes collected during the current <see cref="Build(DocumentNode)"/> call. Non-null
     /// only while building; cleared before the footnotes area is rendered so a
     /// footnote nested inside a footnote body can't renumber the document.
     /// </summary>
@@ -35,19 +35,44 @@ public class LayoutBuilder
     /// <summary>The attributes of the document being built (admonition captions read them).</summary>
     private IReadOnlyDictionary<string, string> _attributes = NoAttributes;
 
+    /// <summary>Text of a cross reference without its own, by target id: the reftext, else the title.</summary>
+    private readonly Dictionary<string, string> _refTexts = new(StringComparer.Ordinal);
+
+    /// <summary>Target ids by that text, for a cross reference that names a title (<c>&lt;&lt;Section Title&gt;&gt;</c>).</summary>
+    private readonly Dictionary<string, string> _idsByRefText = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The document whose cross reference texts are still to collect: the first cross reference does,
+    /// so a build without one (each child of an incremental render) doesn't walk the whole document.
+    /// </summary>
+    private DocumentNode? _uncollected;
+
     /// <summary>
     /// Builds a <see cref="DocumentLayout"/> from the given AST document.
     /// </summary>
     /// <param name="document">The parsed AST document.</param>
     /// <returns>A layout tree suitable for rendering.</returns>
-    public DocumentLayout Build(DocumentNode document)
+    public DocumentLayout Build(DocumentNode document) => Build(document, document.Children);
+
+    /// <summary>
+    /// Builds the layout of some top-level children of <paramref name="document"/>, in the whole
+    /// document's context: its attributes, and the titles its cross references show. For a renderer
+    /// that lays out one child at a time. Footnotes are numbered within <paramref name="children"/>.
+    /// </summary>
+    /// <param name="document">The parsed AST document.</param>
+    /// <param name="children">The children of <paramref name="document"/> to lay out.</param>
+    /// <returns>A layout tree of those children.</returns>
+    public DocumentLayout Build(DocumentNode document, IEnumerable<AstNode> children)
     {
         _footnotes = new FootnoteCollector();
         _keepLineBreaks = false;
         _attributes = document.Attributes;
+        _refTexts.Clear();
+        _idsByRefText.Clear();
+        _uncollected = document;
 
         var blocks = new List<BlockLayout>();
-        foreach (var child in document.Children)
+        foreach (var child in children)
         {
             BuildBlock(child, blocks);
         }
@@ -59,7 +84,78 @@ public class LayoutBuilder
 
         _footnotes = null;
         _attributes = NoAttributes;
+        _refTexts.Clear();
+        _idsByRefText.Clear();
+        _uncollected = null;
         return new DocumentLayout(document.Title, blocks);
+    }
+
+    /// <summary>
+    /// Fills the cross reference texts as the HTML converter does: a section's reftext or title, a
+    /// block's reftext, else a delimited block's title or an image's alt, and inline anchors' reftext.
+    /// </summary>
+    private void CollectRefTexts(AstNode node)
+    {
+        if (node is BlockNode { Id: { } id } block
+            && (block.Reftext ?? node switch
+            {
+                SectionNode section => section.Title,
+                DelimitedBlockNode delimited => delimited.Title,
+                BlockImageNode image => image.Alt,
+                _ => null,
+            }) is { } text)
+            AddRefText(id, text);
+
+        if (node is ParagraphNode paragraph)
+        {
+            foreach (var inline in paragraph.Inlines)
+            {
+                if (inline is InlineAnchorNode { Reftext: { } reftext } anchor)
+                    AddRefText(anchor.Id, reftext);
+            }
+        }
+
+        foreach (var child in node.Children)
+            CollectRefTexts(child);
+    }
+
+    private void AddRefText(string id, string text)
+    {
+        if (_refTexts.ContainsKey(id))
+            return;
+        _refTexts.Add(id, text);
+        if (!_idsByRefText.ContainsKey(text))
+            _idsByRefText.Add(text, id);
+    }
+
+    /// <summary>
+    /// A link to <paramref name="target"/> in this document, an id or a title. Without
+    /// <paramref name="label"/> it shows the target's reftext or title, else <c>[target]</c>, as Asciidoctor does.
+    /// </summary>
+    private LinkRun CrossReference(string target, string? label)
+    {
+        if (_uncollected is { } document)
+        {
+            _uncollected = null;
+            CollectRefTexts(document);
+        }
+        var id =!_refTexts.ContainsKey(target) && _idsByRefText.TryGetValue(target, out var titled) ? titled : target;
+        var text = label ?? (_refTexts.TryGetValue(id, out var refText) ? refText : "[" + target + "]");
+        return new LinkRun("#" + id, new InlineLayout[] { new TextRun(text) });
+    }
+
+    /// <summary>
+    /// The id an <c>xref:</c> macro points to in this document, as Asciidoctor reads it:
+    /// <c>xref:#id[]</c>, or <c>xref:id[]</c> where the target has no file extension. Null for another document.
+    /// </summary>
+    private static string? LocalXrefId(InterDocumentXrefNode xref)
+    {
+        if (xref.Path.Length == 0)
+            return xref.Id;
+        if (xref.Id is not null)
+            return null;
+        int dot = xref.Path.LastIndexOf('.');
+        return dot >= 0 && xref.Path.IndexOf('/', dot) < 0 ? null : xref.Path;
     }
 
     private IReadOnlyList<BlockLayout> BuildBlocks(IReadOnlyList<AstNode> children)
@@ -343,7 +439,11 @@ public class LayoutBuilder
 
     private static void BuildTocEntry(TocEntry entry, List<ListItemLayout> items)
     {
-        var inlines = new InlineLayout[] { new TextRun(entry.Title) };
+        var title = new TextRun(entry.Title);
+        var inlines = new InlineLayout[]
+        {
+            string.IsNullOrEmpty(entry.Id) ? title : new LinkRun("#" + entry.Id, new InlineLayout[] { title }),
+        };
         var nestedBlocks = new List<BlockLayout>();
         if (entry.Children.Count > 0)
         {
@@ -555,7 +655,7 @@ public class LayoutBuilder
                 return new LinkRun(linkMacro.Url, new InlineLayout[] { new TextRun(macroLabel) });
 
             case CrossReferenceInlineNode xref:
-                return new TextRun(xref.Label ?? xref.Target);
+                return CrossReference(xref.Target, xref.Label);
 
             case FootnoteInlineNode footnote:
                 return BuildFootnoteMarker(footnote);
@@ -586,6 +686,9 @@ public class LayoutBuilder
 
             case StemInlineNode stem:
                 return new StemRun(stem.Content, stem.StemType);
+
+            case InterDocumentXrefNode xdoc when LocalXrefId(xdoc) is { Length: > 0 } localId:
+                return CrossReference(localId, xdoc.Label);
 
             case InterDocumentXrefNode xdoc:
                 return new TextRun(xdoc.Label ?? xdoc.Path);
