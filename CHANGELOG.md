@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Parser: `mailto:address[text]` is a link to the address showing the text;
+  `mailto:address[text,subject,body]` adds the subject and body, as
+  Asciidoctor does. It was shown as written, with only the address linked.
+  This fixes every converter.
+
 ## [1.0.51] - 2026-12-07
 
 ### Added

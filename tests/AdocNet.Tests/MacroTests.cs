@@ -28,6 +28,25 @@ public class MacroTests
     }
 
     [Test]
+    public void Mailto_macro_links_its_text_to_the_address()
+    {
+        var link = (InlineLinkMacroNode)InlineParser.Parse("mailto:someone@example.com[write to us]").Single();
+        Assert.That((link.Url, link.Label), Is.EqualTo(("mailto:someone@example.com", "write to us")));
+
+        Assert.That(InlineParser.Parse("Use the mailto: scheme [RFC 6068]."), Has.None.InstanceOf<InlineLinkMacroNode>(),
+            "an address has no spaces");
+
+        var bare = (InlineLinkMacroNode)InlineParser.Parse("mailto:someone@example.com[]").Single();
+        Assert.That((bare.Url, bare.Label), Is.EqualTo(("mailto:someone@example.com", "someone@example.com")));
+
+        var html = new HtmlRenderer().RenderToString(BlockParser.Parse(
+            "Write mailto:someone@example.com[write to us].\n\nmailto:join@example.org[Subscribe,Subscribe me,I want in.]").Document);
+        Assert.That(html, Does.Contain("Write <a href=\"mailto:someone@example.com\">write to us</a>."));
+        Assert.That(html, Does.Contain("<a href=\"mailto:join@example.org?subject=Subscribe%20me&amp;body=I%20want%20in.\">Subscribe</a>"),
+            "as Asciidoctor: the second and third texts are the subject and body");
+    }
+
+    [Test]
     public void Link_macro_with_empty_label_uses_url()
     {
         var inlines = InlineParser.Parse("link:https://example.com[]");

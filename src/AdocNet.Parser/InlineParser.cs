@@ -398,8 +398,8 @@ internal static class InlineParser
                 }
             }
 
-            // ── Inline macros: link:target[label], image:target[alt], anchor:id[reftext] ──
-            if (doMacros && (c == 'l' || c == 'i' || c == 'a'))
+            // ── Inline macros: link:target[label], mailto:address[label], image:target[alt], anchor:id[reftext] ──
+            if (doMacros && (c == 'l' || c == 'm' || c == 'i' || c == 'a'))
             {
                 if (TryParseInlineMacro(text, i, endIndex, linkAttributes, out var macroNode, out var macroEnd))
                 {
@@ -1267,6 +1267,11 @@ internal static class InlineParser
             macroName = "anchor";
             colonOffset = 7; // position after "anchor:"
         }
+        else if (span.StartsWith("mailto:") && (span.Length < 8 || span[7] != ':'))
+        {
+            macroName = "mailto";
+            colonOffset = 7; // position after "mailto:"
+        }
 
         if (macroName is null) return false;
 
@@ -1282,7 +1287,8 @@ internal static class InlineParser
 
         // Target is the text between the colon and the opening bracket.
         var target = text[targetStart..openBracket];
-        if (target.Length == 0 && macroName == "link") return false; // link: requires a target
+        if (target.Length == 0 && macroName is "link" or "mailto") return false; // link: and mailto: require a target
+        if (macroName == "mailto" && target.Any(char.IsWhiteSpace)) return false; // an address, as Asciidoctor reads it
 
         // Find the closing bracket within bounds. No nesting support.
         int closeBracket = -1;
@@ -1312,6 +1318,20 @@ internal static class InlineParser
                 }
                 node = new InlineLinkMacroNode { Url = target, Label = label, Window = window };
             }
+        }
+        else if (macroName == "mailto")
+        {
+            // As Asciidoctor: mailto:address[text, subject, body]; without text, the address.
+            var parts = bracketContent.Split(',');
+            var url = "mailto:" + target;
+            if (parts.Length > 1 && parts[1].Trim().Length > 0)
+            {
+                url += "?subject=" + Uri.EscapeDataString(parts[1].Trim());
+                if (parts.Length > 2 && parts[2].Trim().Length > 0)
+                    url += "&body=" + Uri.EscapeDataString(parts[2].Trim());
+            }
+            var label = parts[0].Trim();
+            node = new InlineLinkMacroNode { Url = url, Label = label.Length > 0 ? label : target };
         }
         else if (macroName == "anchor")
         {
