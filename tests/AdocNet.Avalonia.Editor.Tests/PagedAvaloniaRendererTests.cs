@@ -1,6 +1,8 @@
 using System.Linq;
 using System.Text;
+using global::Avalonia;
 using global::Avalonia.Controls;
+using global::Avalonia.Headless;
 using global::Avalonia.Headless.NUnit;
 using AdocNet.Ast;
 using AdocNet.Avalonia;
@@ -201,6 +203,33 @@ public class PagedAvaloniaRendererTests
         var tocEntry = canvas.Children.OfType<TextBlock>().Last(t => t.Text == "Beta");
         var firstBody = canvas.Children.OfType<StackPanel>().Where(p => p.Tag is SourceRange { IsNone: false }).Min(Canvas.GetTop);
         Assert.That(firstBody, Is.GreaterThan(Canvas.GetTop(tocEntry)), "the body starts below the TOC, as in the PDF");
+    }
+
+    [AvaloniaTest]
+    public void Clicking_a_pdf_toc_line_raises_LinkClicked_with_its_section()
+    {
+        var (layout, pdf, options) = Themed("= Doc\n:toc:\n\n== Alpha\n\nText.\n\n=== Beta\n\nMore.\n", new PdfRenderOptions());
+        var renderer = new AvaloniaRenderer();
+        var clicks = new List<string>();
+        renderer.LinkClicked += (_, e) => { clicks.Add(e.Url); e.Handled = true; };
+        var page = new PagedAvaloniaRenderer(renderer).RenderPages(layout, pdf, options)[0];
+        var window = new Window { Width = 1000, Height = 1200, Content = page };
+        window.Show();
+        window.UpdateLayout();
+
+        var items = ((Canvas)page.Child!).Children.OfType<TextBlock>().ToList();
+        var betaLine = items.SkipWhile(t => t.Text != "Beta").Take(3).ToList();
+        Assert.That(betaLine.Select(t => t.Text), Has.Exactly(1).StartsWith(". "), "title, dot leader, page number");
+        var expected = betaLine.Select(t => (Piece: t, Href: (string?)"#_beta"))
+            .Append((items.Single(t => t.Text == "Table of Contents"), null));
+        foreach (var (piece, href) in expected)
+        {
+            clicks.Clear();
+            var point = piece.TranslatePoint(new global::Avalonia.Point(piece.Bounds.Width / 2, piece.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, global::Avalonia.Input.MouseButton.Left);
+            window.MouseUp(point, global::Avalonia.Input.MouseButton.Left);
+            Assert.That(clicks, Is.EqualTo(href is null ? Array.Empty<string>() : new[] { href }), piece.Text);
+        }
     }
 
     [AvaloniaTest]

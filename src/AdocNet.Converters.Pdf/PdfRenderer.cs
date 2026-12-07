@@ -655,6 +655,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                     : $"{counter}. ";
 
             w.EnsurePage();
+            w.RecordedHref = string.IsNullOrEmpty(entry.Id) ? null : "#" + entry.Id;
 
             float indent = depth * (_prawnMetrics ? _tocIndent : ListIndent);
             float savedIndent = w.PushIndent(indent);
@@ -753,6 +754,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 w.WriteWrappedSegments(segments, tocLeading, justify: false);
             }
             w.PopIndent(savedIndent);
+            w.RecordedHref = null;
 
             // Recurse into children with this entry's accumulated number as the
             // parent for nested numbering ("1." → "1.1", "1.1.1", ...).

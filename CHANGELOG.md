@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- **`PdfPageText.Href`** (`AdocNet.Converters.Pdf`): where a page item links
+  to. Every piece of a TOC line (title, dot leader, page number) has its
+  section's `#id`.
 - **`LayoutBuilder.Build(document, children)`** (`AdocNet.Layout`): lays out
   some top-level children in the whole document's context (attributes, cross
   reference titles). `IncrementalAvaloniaRenderer` uses it.
@@ -21,6 +24,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   title (`<<Section Title>>`) links to that section's id.
 - Layout: the entries of a table of contents, at every level, are `LinkRun`s
   to their sections. They were plain text.
+- Page preview (`PagedAvaloniaRenderer.RenderPages` with a PDF layout): a TOC
+  line raises `LinkClicked` with its section's `#id` when clicked anywhere on
+  its title, dot leader or page number.
 - `IncrementalAvaloniaRenderer`: each child is laid out with the document's
   attributes, so admonition captions such as `:note-caption:` apply there too.
 

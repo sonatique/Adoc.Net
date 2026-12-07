@@ -403,6 +403,17 @@ public sealed partial class PagedAvaloniaRenderer
                 };
                 if (text.FontFamily is { } family) block.FontFamily = new FontFamily(family);
                 else if (text.Monospace) block.FontFamily = _renderer.Theme.MonospaceFont;
+                if (text.Href is { } href)
+                {
+                    // A TOC line's pieces: the whole box clicks, between the leader's dots too.
+                    block.Background = Brushes.Transparent;
+                    block.Cursor = _renderer.HandCursor;
+                    block.PointerPressed += (_, e) =>
+                    {
+                        if (e.GetCurrentPoint(block).Properties.IsLeftButtonPressed)
+                            _renderer.OnLinkClicked(href);
+                    };
+                }
                 block.Measure(Size.Infinity);
                 // Fit the PDF's advance width, so right-aligned page numbers and dot leaders line up
                 // even where the screen font differs from the embedded one.

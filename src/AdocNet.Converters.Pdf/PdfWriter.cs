@@ -174,6 +174,9 @@ internal sealed partial class PdfWriter
     /// <summary>Records the page structure (<see cref="PdfRenderer.LayoutPages"/>); null when not requested.</summary>
     internal PdfPageRecorder? Recorder { get; set; }
 
+    /// <summary>The <see cref="PdfPageText.Href"/> of the text recorded meanwhile (a TOC line's section); the PDF itself is unchanged.</summary>
+    internal string? RecordedHref { get; set; }
+
     /// <summary>Pages finished so far.</summary>
     internal int PageCount => _pageObjectIds.Count;
 
@@ -196,7 +199,7 @@ internal sealed partial class PdfWriter
         if (Recorder is not { Capturing: true } recorder || text.Length == 0) return;
         var (family, bold, italic, mono) = Face(font);
         recorder.Add(_currentPageNumber, new PdfPageText(text, x, _pageHeight - baseline,
-            MeasureText(text, font, fontSize) + extraWidth, fontSize, family, bold, italic, mono, color ?? _fill));
+            MeasureText(text, font, fontSize) + extraWidth, fontSize, family, bold, italic, mono, color ?? _fill, RecordedHref));
     }
 
     private (string? Family, bool Bold, bool Italic, bool Mono) Face(string font)
