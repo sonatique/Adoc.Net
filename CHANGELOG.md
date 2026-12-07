@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.52] - 2026-12-07
+
 ### Added
 
 - **Layout** (`AdocNet.Layout`): `ExampleLayout` and `SidebarLayout` (content
