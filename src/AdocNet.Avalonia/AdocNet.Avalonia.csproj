@@ -14,6 +14,9 @@
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.12" />
+    <!-- SVG images. Avalonia.Skia is named so it stays at Avalonia's version, not the SVG package's lower one. -->
+    <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
+    <PackageReference Include="Svg.Controls.Skia.Avalonia" Version="11.3.9.5" />
   </ItemGroup>
 
   <ItemGroup>

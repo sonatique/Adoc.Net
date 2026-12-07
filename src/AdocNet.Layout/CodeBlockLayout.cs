@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace AdocNet.Layout;
 
 /// <summary>
@@ -14,6 +17,12 @@ public sealed class CodeBlockLayout : BlockLayout
     /// The source language identifier (e.g. "csharp"), or null if unspecified.
     /// </summary>
     public string? Language { get; }
+
+    /// <summary>
+    /// The callouts (<c>// &lt;1&gt;</c>): each marks a line of <see cref="Text"/> with its number,
+    /// and its explanation, when the block is followed by a callout list, is shown after the code.
+    /// </summary>
+    public IReadOnlyList<CalloutLayout> Callouts { get; init; } = Array.Empty<CalloutLayout>();
 
     /// <summary>
     /// Creates a new code block layout.

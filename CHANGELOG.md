@@ -5,12 +5,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **Layout** (`AdocNet.Layout`): `ExampleLayout` and `SidebarLayout` (content
+  blocks and title), `KeyboardRun` (the keys of `kbd:`), `CalloutLayout` and
+  `CodeBlockLayout.Callouts`, `ImageRun.Width`/`Height`,
+  `TableCellLayout.Alignment`.
+- `AdocNet.Avalonia` depends on `Svg.Controls.Skia.Avalonia` (and names
+  `Avalonia.Skia` at Avalonia's version) to draw SVG images.
+
 ### Fixed
 
+- Avalonia preview: SVG images are drawn, block and inline. They showed their
+  alternative text. An SVG that links to another file or a web address
+  (`href`, `url()`, `@import`) still shows its alternative text, so a preview
+  never makes a network request.
+- Avalonia preview: an inline image honours its width and height
+  (`image:a.png[alt,48]`, `width=48`). It was drawn at full size.
+- Avalonia preview: table cells are aligned as their column (`cols="<,^,>"`,
+  Markdown `:---:`). Every cell was left-aligned.
+- Avalonia preview: source callouts show their circled number at the end of
+  the line they mark, and the callout list after the block shows each
+  explanation after its number. The number and the list were dropped.
 - Parser: `mailto:address[text]` is a link to the address showing the text;
   `mailto:address[text,subject,body]` adds the subject and body, as
   Asciidoctor does. It was shown as written, with only the address linked.
   This fixes every converter.
+- Avalonia preview: `menu:File[Save As]` shows the bold menu path
+  `File › Save As`, `btn:[OK]` a bold `[OK]`, and `kbd:[Ctrl+S]` each key on
+  a key patch. They showed the last item, or plain text.
+- Layout: example blocks (`====`) and sidebars (`****`) keep their title and
+  are framed in the Avalonia preview. A titled example is numbered across
+  the document ("Example 2. Title", `:example-caption:` honoured), also when
+  its children are laid out alone. Their content was spread into the page,
+  without the title.
 
 ## [1.0.51] - 2026-12-07
 

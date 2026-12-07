@@ -8,6 +8,7 @@ using global::Avalonia.Input;
 using global::Avalonia.Layout;
 using global::Avalonia.Media;
 using global::Avalonia.Media.Imaging;
+using global::Avalonia.Svg.Skia;
 using global::Avalonia.Threading;
 using AdocNet;
 using AdocNet.Layout;
@@ -217,6 +218,10 @@ public class AvaloniaRenderer
                 return RenderImage(image);
             case QuoteLayout quote:
                 return RenderQuote(quote);
+            case ExampleLayout example:
+                return RenderExample(example);
+            case SidebarLayout sidebar:
+                return RenderSidebar(sidebar);
             case StemLayout stem:
                 return RenderStem(stem);
             default:
@@ -339,14 +344,17 @@ public class AvaloniaRenderer
         return box;
     }
 
-    private Border RenderCodeBlock(CodeBlockLayout codeBlock)
+    private Control RenderCodeBlock(CodeBlockLayout codeBlock)
     {
         var codeText = new TextBlock
         {
-            Text = codeBlock.Text,
             FontFamily = Theme.MonospaceFont,
             TextWrapping = TextWrapping.NoWrap,
         };
+        if (codeBlock.Callouts.Count == 0)
+            codeText.Text = codeBlock.Text;
+        else
+            AddCalloutLines(codeText.Inlines!, codeBlock);
 
         Control child;
         if (codeBlock.Language != null)
@@ -367,7 +375,7 @@ public class AvaloniaRenderer
             child = codeText;
         }
 
-        return new Border
+        var code = new Border
         {
             Background = Theme.CodeBlockBackground,
             Padding = new Thickness(12),
@@ -375,7 +383,45 @@ public class AvaloniaRenderer
             CornerRadius = new CornerRadius(4),
             Child = child,
         };
+        if (!codeBlock.Callouts.Any(c => c.Inlines.Count > 0))
+            return code;
+
+        // The callout list under the code, each explanation after its number.
+        var withList = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        code.Margin = new Thickness(0, 0, 0, 4);
+        withList.Children.Add(code);
+        foreach (var callout in codeBlock.Callouts)
+        {
+            var item = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) };
+            item.Inlines!.Add(new Bold { Inlines = { new Run(Conum(callout.Number)) } });
+            item.Inlines.Add(new Run(" "));
+            AddInlines(item, callout.Inlines);
+            withList.Children.Add(item);
+        }
+        return withList;
     }
+
+    /// <summary>The code's lines, each followed by the numbers of the callouts that mark it.</summary>
+    private static void AddCalloutLines(InlineCollection target, CodeBlockLayout codeBlock)
+    {
+        var lines = codeBlock.Text.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (i > 0)
+                target.Add(new LineBreak());
+            target.Add(new Run(lines[i]));
+            foreach (var callout in codeBlock.Callouts)
+            {
+                if (callout.Line != i) continue;
+                target.Add(new Run(" "));
+                target.Add(new Bold { Inlines = { new Run(Conum(callout.Number)) } });
+            }
+        }
+    }
+
+    /// <summary>A callout number as a circled digit (① to ⑳), as in the PDF, else in parentheses.</summary>
+    private static string Conum(int number) =>
+        number is >= 1 and <= 20 ? char.ConvertFromUtf32(0x245F + number) : "(" + number + ")";
 
     private Border RenderAdmonition(AdmonitionLayout admonition)
     {
@@ -410,6 +456,72 @@ public class AvaloniaRenderer
             Margin = new Thickness(0, 0, 0, 8),
             Child = panel,
         };
+    }
+
+    /// <summary>An example: its numbered title above a framed box holding its content, as in Asciidoctor's stylesheet.</summary>
+    private Control RenderExample(ExampleLayout example)
+    {
+        var frame = new Border
+        {
+            BorderBrush = Theme.TableBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(12, 12, 12, 4),
+            Child = RenderBlocks(example.Blocks),
+        };
+        if (example.Title is null)
+        {
+            frame.Margin = new Thickness(0, 0, 0, 8);
+            return frame;
+        }
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = example.Title,
+            FontStyle = FontStyle.Italic,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+        panel.Children.Add(frame);
+        return panel;
+    }
+
+    /// <summary>A sidebar: a shaded, framed box with its title centred at the top.</summary>
+    private Border RenderSidebar(SidebarLayout sidebar)
+    {
+        var panel = RenderBlocks(sidebar.Blocks);
+        if (sidebar.Title is not null)
+        {
+            panel.Children.Insert(0, new TextBlock
+            {
+                Text = sidebar.Title,
+                FontWeight = FontWeight.Bold,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 8),
+            });
+        }
+        return new Border
+        {
+            Background = Theme.CodeBlockBackground,
+            BorderBrush = Theme.TableBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(12, 12, 12, 4),
+            Margin = new Thickness(0, 0, 0, 8),
+            Child = panel,
+        };
+    }
+
+    private StackPanel RenderBlocks(IReadOnlyList<BlockLayout> blocks)
+    {
+        var panel = new StackPanel();
+        foreach (var block in blocks)
+        {
+            if (RenderBlock(block) is { } control)
+                panel.Children.Add(control);
+        }
+        return panel;
     }
 
     // ── Table rendering ─────────────────────────────────────────────
@@ -571,6 +683,12 @@ public class AvaloniaRenderer
         {
             TextWrapping = TextWrapping.Wrap,
             FontWeight = cell.IsHeader ? FontWeight.Bold : FontWeight.Normal,
+            TextAlignment = cell.Alignment switch
+            {
+                Ast.TableAlignment.Center => TextAlignment.Center,
+                Ast.TableAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Left,
+            },
         };
         if (cell.IsHeader && Theme.TableHeaderForeground is { } headerFg)
             textBlock.Foreground = headerFg;
@@ -624,11 +742,11 @@ public class AvaloniaRenderer
         panel.Children.Add(host);
         var background = Theme.ImageBackground; // this render's theme, not the one current when the image decodes
         ShowImage(LoadImage(image.Target), host,
-            bitmap =>
+            picture =>
             {
                 var control = new Image
                 {
-                    Source = bitmap,
+                    Source = picture,
                     Stretch = Stretch.Uniform,
                     StretchDirection = StretchDirection.DownOnly,
                     HorizontalAlignment = HorizontalAlignment.Left,
@@ -684,13 +802,14 @@ public class AvaloniaRenderer
     private const int MaxCachedImages = 64;
 
     /// <summary>Image loads by full path, reused while the file's write time is unchanged.</summary>
-    private readonly Dictionary<string, (DateTime Stamp, Task<Bitmap?> Load)> _images = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTime Stamp, Task<object?> Load)> _images = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Starts (or reuses) decoding a local raster image on a worker thread; null when the target
-    /// may not or cannot be loaded. The task's result is null when the file does not decode.
+    /// Starts (or reuses) decoding a local image on a worker thread; null when the target may not or
+    /// cannot be loaded. The task's result is a <see cref="Bitmap"/>, an <see cref="SvgSource"/> (made
+    /// into an image on the UI thread, see <see cref="ShowImage"/>), or null when the file does not decode.
     /// </summary>
-    private Task<Bitmap?>? LoadImage(string target)
+    private Task<object?>? LoadImage(string target)
     {
         var path = ResolveImagePath(target, BaseDirectory);
         if (path is null) return null;
@@ -710,10 +829,12 @@ public class AvaloniaRenderer
         return load;
     }
 
-    private static Bitmap? DecodeImage(string path)
+    private static object? DecodeImage(string path)
     {
         try
         {
+            if (path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                return DecodeSvg(path);
             var bitmap = new Bitmap(path);
             var size = bitmap.PixelSize;
             if (size.Width <= MaxImageWidth) return bitmap;
@@ -727,24 +848,47 @@ public class AvaloniaRenderer
     }
 
     /// <summary>
+    /// What makes the SVG library fetch another file or a web address: an <c>href</c> or <c>url()</c>
+    /// to anything but a part of the file itself (<c>#id</c>) or inline data, or a CSS <c>@import</c>.
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex SvgReachesOut = new(
+        @"href\s*=\s*[""']\s*(?!#|data:)|url\(\s*[""']?\s*(?![""'\s]|#|data:)|@import",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>A parsed SVG with a size, or null; null too when it links to other files, which a preview never fetches.</summary>
+    private static SvgSource? DecodeSvg(string path)
+    {
+        var text = System.IO.File.ReadAllText(path);
+        if (SvgReachesOut.IsMatch(text))
+            return null;
+        var source = SvgSource.LoadFromSvg(text);
+        return source.Picture is { CullRect: { Width: > 0, Height: > 0 } } ? source : null;
+    }
+
+    /// <summary>
     /// Puts the image into <paramref name="host"/> once decoded (at once when already cached),
     /// or the fallback when it cannot be loaded.
     /// </summary>
-    private static void ShowImage(Task<Bitmap?>? load, Decorator host, Func<Bitmap, Control> image, Func<Control> fallback)
+    private static void ShowImage(Task<object?>? load, Decorator host, Func<IImage, Control> image, Func<Control> fallback)
     {
+        // An SvgImage is an AvaloniaObject: made here, on the UI thread, around the source decoded on a worker.
+        Control Show(object? decoded) => decoded switch
+        {
+            IImage bitmap => image(bitmap),
+            SvgSource svg => image(new SvgImage { Source = svg }),
+            _ => fallback(),
+        };
         if (load is null)
             host.Child = fallback();
         else if (load.IsCompleted)
-            host.Child = load.Result is { } bitmap ? image(bitmap) : fallback();
+            host.Child = Show(load.Result);
         else
-            load.ContinueWith(
-                done => Dispatcher.UIThread.Post(() => host.Child = done.Result is { } bitmap ? image(bitmap) : fallback()),
-                TaskScheduler.Default);
+            load.ContinueWith(done => Dispatcher.UIThread.Post(() => host.Child = Show(done.Result)), TaskScheduler.Default);
     }
 
     /// <summary>
     /// The local file an image target names, or null. URLs, protocol-relative and UNC paths are
-    /// refused (no network access from a preview), as are SVG files (not decodable here).
+    /// refused (no network access from a preview).
     /// </summary>
     internal static string? ResolveImagePath(string? target, string? baseDirectory)
     {
@@ -753,7 +897,6 @@ public class AvaloniaRenderer
         if (t.Contains("://") || t.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
             || t.StartsWith("//", StringComparison.Ordinal) || t.StartsWith("\\\\", StringComparison.Ordinal))
             return null;
-        if (t.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) return null;
         try
         {
             string path;
@@ -1055,9 +1198,33 @@ public class AvaloniaRenderer
                 var host = new Decorator();
                 var background = Theme.ImageBackground;
                 ShowImage(load, host,
-                    bitmap => OnBackground(new Image { Source = bitmap, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly }, background),
+                    picture =>
+                    {
+                        var control = new Image { Source = picture, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+                        if (PixelSize(image.Width) is { } width) control.MaxWidth = width;
+                        if (PixelSize(image.Height) is { } height) control.MaxHeight = height;
+                        return OnBackground(control, background);
+                    },
                     () => new TextBlock { Text = fallback });
                 return new InlineUIContainer { Child = host };
+            }
+
+            case KeyboardRun keyboard:
+            {
+                // Each key on a key-coloured patch, thin spaces for its edges, joined by "+".
+                var keys = new Span();
+                for (int k = 0; k < keyboard.Keys.Count; k++)
+                {
+                    if (k > 0)
+                        keys.Inlines.Add(new Run("+"));
+                    keys.Inlines.Add(new Span
+                    {
+                        FontFamily = Theme.MonospaceFont,
+                        Background = Theme.CodeBlockBackground,
+                        Inlines = { new Run("\u2009" + keyboard.Keys[k] + "\u2009") },
+                    });
+                }
+                return keys;
             }
 
             default:
@@ -1116,6 +1283,9 @@ public class AvaloniaRenderer
                     break;
                 case StemRun stem:
                     sb.Append(stem.Content);
+                    break;
+                case KeyboardRun keyboard:
+                    sb.Append(string.Join("+", keyboard.Keys));
                     break;
             }
         }

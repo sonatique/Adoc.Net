@@ -28,6 +28,12 @@ public sealed class TableCellLayout
     public bool IsHeader { get; }
 
     /// <summary>
+    /// Horizontal alignment of the cell's text: the cell's own (<c>^|</c>), else its column's
+    /// (<c>cols="&lt;,^,&gt;"</c>, a Markdown <c>:---:</c>), else left.
+    /// </summary>
+    public Ast.TableAlignment Alignment { get; init; }
+
+    /// <summary>
     /// Source range of the originating <c>TableCellNode</c>. Populated by
     /// <see cref="Builders.LayoutBuilder"/>; defaults to
     /// <see cref="SourceRange.None"/> when the cell was constructed
