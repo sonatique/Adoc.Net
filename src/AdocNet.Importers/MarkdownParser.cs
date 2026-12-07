@@ -159,12 +159,15 @@ public static class MarkdownParser
 
             var title = PlainText(heading.Inline);
             var titleStart = FirstInlineStart(heading.Inline);
-            var id = BlockParser.GenerateSectionId(title, _document.Attributes);
+            // GitHub's id, so a link written for GitHub ([x](#tables)) lands: "a", then "a-1", "a-2".
+            var id = Markdig.Helpers.LinkHelper.UrilizeAsGfm(title);
+            if (id.Length == 0)
+                id = BlockParser.GenerateSectionId(title, _document.Attributes);
             if (!_seenIds.Add(id))
             {
-                int n = 2;
-                while (!_seenIds.Add($"{id}_{n}")) n++;
-                id = $"{id}_{n}";
+                int n = 1;
+                while (!_seenIds.Add($"{id}-{n}")) n++;
+                id = $"{id}-{n}";
             }
             return new SectionNode
             {

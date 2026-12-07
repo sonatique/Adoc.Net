@@ -163,7 +163,7 @@ public class MarkdownParserTests
         var part = sections[0];
         Assert.That(part.Source, Is.EqualTo(R(5, 1, 7)));
         Assert.That(part.TitleStart, Is.EqualTo(new SourcePosition(5, 4)));
-        Assert.That(part.Id, Is.EqualTo("_part"));
+        Assert.That(part.Id, Is.EqualTo("part"));
         Assert.That(part.TitleInlines.Single().Source, Is.EqualTo(R(1, 1, 4)));
         Assert.That(Single<ParagraphNode>(part).Source, Is.EqualTo(R(7, 1, 5)));
         var sub = Single<SectionNode>(part);
@@ -202,10 +202,24 @@ public class MarkdownParserTests
     }
 
     [Test]
-    public void Duplicate_titles_get_numbered_ids()
+    public void Headings_get_GitHub_style_ids_so_GitHub_links_land()
     {
-        var ids = Doc("## A\n\n## A\n").Children.OfType<SectionNode>().Select(s => s.Id);
-        Assert.That(ids, Is.EqualTo(new[] { "_a", "_a_2" }));
+        var ids = Doc("## A\n\n## A\n\n## A\n\n## Tables & *More* `code`\n\n## Déjà vu\n").Children.OfType<SectionNode>().Select(s => s.Id);
+        Assert.That(ids, Is.EqualTo(new[] { "a", "a-1", "a-2", "tables--more-code", "déjà-vu" }));
+
+        var link = Layout("## Tables\n\nSee [the tables](#tables).\n").Children.OfType<ParagraphLayout>().Single()
+            .Inlines.OfType<LinkRun>().Single();
+        Assert.That(link.Href, Is.EqualTo("#" + Doc("## Tables\n").Children.OfType<SectionNode>().Single().Id));
+    }
+
+    [Test]
+    public void Table_cells_follow_their_column_alignment_in_the_layout()
+    {
+        var table = Layout("| a | b | c |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 |\n").Children.OfType<TableLayout>().Single();
+        Assert.That(table.Rows.Select(r => r.Cells.Select(c => c.Alignment)), Is.All.EqualTo(new[]
+        {
+            TableAlignment.Left, TableAlignment.Center, TableAlignment.Right,
+        }));
     }
 
     [Test]
@@ -526,7 +540,7 @@ public class MarkdownParserTests
         Assert.That(text, Does.Contain("nested task"));
 
         var html = new HtmlRenderer().RenderToString(doc);
-        Assert.That(html, Does.Contain("<h2 id=\"_lists\">Lists</h2>"));
+        Assert.That(html, Does.Contain("<h2 id=\"lists\">Lists</h2>"));
         Assert.That(html, Does.Contain("{name} -- (C)"));
         Assert.That(html, Does.Contain("Footnote."));
     }

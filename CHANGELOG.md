@@ -39,6 +39,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   the document ("Example 2. Title", `:example-caption:` honoured), also when
   its children are laid out alone. Their content was spread into the page,
   without the title.
+- Markdown (`MarkdownParser`): headings get GitHub's ids (`## Tables` is
+  `tables`, then `tables-1`), so a link written for GitHub (`[x](#tables)`)
+  lands. They got AsciiDoc ids (`_tables`).
 
 ## [1.0.51] - 2026-12-07
 
