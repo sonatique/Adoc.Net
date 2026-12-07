@@ -894,7 +894,7 @@ public class AvaloniaRenderer
     }
 
     private Cursor? _handCursor;
-    private Cursor HandCursor => _handCursor ??= new Cursor(StandardCursorType.Hand);
+    internal Cursor HandCursor => _handCursor ??= new Cursor(StandardCursorType.Hand);
 
     /// <summary>The link under <paramref name="point"/> (in the TextBlock's coordinates), or null.</summary>
     public static LinkSpan? LinkAt(TextBlock textBlock, Point point)
@@ -1125,7 +1125,7 @@ public class AvaloniaRenderer
     /// Raises <see cref="LinkClicked"/> and, unless a handler marks it handled,
     /// opens the URL with the OS shell.
     /// </summary>
-    private void OnLinkClicked(string url)
+    internal void OnLinkClicked(string url)
     {
         var args = new LinkClickedEventArgs(url);
         LinkClicked?.Invoke(this, args);

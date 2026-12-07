@@ -257,13 +257,79 @@ public class LayoutBuilderTests
 
     // ── Cross-references ────────────────────────────────────────────
 
-    [Test]
-    public void Cross_reference_renders_as_text()
-    {
-        var layout = Build("See <<my-target,My Label>>.");
+    private const string XrefTargets =
+        "= Doc\n\n[[install]]\n== Installing It\n\n[[setup,Set-up]]\n== Setting Things Up\n\nA [[spot,The Spot]]marked place.\n\n";
 
-        var para = (ParagraphLayout)layout.Children.First(c => c is ParagraphLayout);
-        Assert.That(para.Inlines.Any(i => i is TextRun t && t.Text.Contains("My Label")), Is.True);
+    private static LinkRun OnlyLink(DocumentLayout layout) =>
+        ((ParagraphLayout)layout.Children.Last(c => c is ParagraphLayout)).Inlines.OfType<LinkRun>().Single();
+
+    [TestCase("See <<install,My Label>>.")]
+    [TestCase("See <<install, My Label>>.")]
+    [TestCase("See xref:install[My Label].")]
+    [TestCase("See xref:#install[My Label].")]
+    public void Cross_reference_is_a_link_to_its_target(string paragraph)
+    {
+        var link = OnlyLink(Build(XrefTargets + paragraph));
+
+        Assert.That(link.Href, Is.EqualTo("#install"));
+        Assert.That(PlainText(link.Children), Is.EqualTo("My Label"));
+    }
+
+    [TestCase("<<install>>", "#install", "Installing It", TestName = "Bare xref shows the section title")]
+    [TestCase("xref:install[]", "#install", "Installing It", TestName = "Empty xref macro shows the section title")]
+    [TestCase("<<setup>>", "#setup", "Set-up", TestName = "Bare xref shows the section reftext")]
+    [TestCase("<<spot>>", "#spot", "The Spot", TestName = "Bare xref shows an inline anchor's reftext")]
+    [TestCase("<<Installing It>>", "#install", "Installing It", TestName = "Xref naming a title links to its id")]
+    [TestCase("<<nowhere>>", "#nowhere", "[nowhere]", TestName = "Unresolved bare xref shows its target in brackets")]
+    public void Bare_cross_reference_shows_the_targets_reftext_or_title(string xref, string href, string text)
+    {
+        var link = OnlyLink(Build(XrefTargets + "See " + xref + "."));
+
+        Assert.That(link.Href, Is.EqualTo(href));
+        Assert.That(PlainText(link.Children), Is.EqualTo(text));
+    }
+
+    [TestCase("See xref:other.adoc#install[Other].")]
+    [TestCase("See <<other.adoc#install,Other>>.")]
+    [TestCase("See xref:guide.pdf[Other].")]
+    public void Cross_reference_to_another_document_stays_text(string paragraph)
+    {
+        var para = (ParagraphLayout)Build(XrefTargets + paragraph).Children.Last(c => c is ParagraphLayout);
+
+        Assert.That(para.Inlines.OfType<LinkRun>(), Is.Empty);
+        Assert.That(PlainText(para), Is.EqualTo("See Other."));
+    }
+
+    [Test]
+    public void Cross_reference_texts_do_not_leak_into_the_next_build()
+    {
+        Build(XrefTargets + "See <<install>>.");
+
+        Assert.That(PlainText(OnlyLink(Build("See <<install>>.")).Children), Is.EqualTo("[install]"));
+    }
+
+    // ── Table of contents ───────────────────────────────────────────
+
+    [Test]
+    public void Toc_entries_link_to_their_sections_at_every_level()
+    {
+        var layout = Build("= Doc\n:toc: macro\n\ntoc::[]\n\n== Alpha\n\n=== Beta\n\nText.\n\n== Gamma\n\nMore.\n");
+
+        var toc = layout.Children.OfType<ListLayout>().First();
+        var entries = new List<LinkRun>();
+        void Collect(ListLayout list)
+        {
+            foreach (var item in list.Items)
+            {
+                entries.Add((LinkRun)item.Inlines.Single());
+                foreach (var nested in item.Blocks.OfType<ListLayout>())
+                    Collect(nested);
+            }
+        }
+        Collect(toc);
+
+        Assert.That(entries.Select(e => e.Href), Is.EqualTo(new[] { "#_alpha", "#_beta", "#_gamma" }));
+        Assert.That(entries.Select(e => PlainText(e.Children)), Is.EqualTo(new[] { "Alpha", "Beta", "Gamma" }));
     }
 
     // ── Footnotes (issue #63) ───────────────────────────────────────

@@ -74,7 +74,7 @@ public sealed class IncrementalAvaloniaRenderer
 
         for (int i = 0; i < document.Children.Count; i++)
         {
-            var container = BuildChildContainer(document.Children[i]);
+            var container = BuildChildContainer(document, document.Children[i]);
             TagControl(container, i, document.Children[i].StructuralHash);
             panel.Children.Add(container);
         }
@@ -130,7 +130,7 @@ public sealed class IncrementalAvaloniaRenderer
             int panelIndex = FindContainerIndex(panel, entry.Index);
             if (panelIndex < 0) continue;
 
-            var newContainer = BuildChildContainer(entry.NewNode);
+            var newContainer = BuildChildContainer(newDoc, entry.NewNode);
             TagControl(newContainer, entry.Index, entry.NewNode.StructuralHash);
             panel.Children[panelIndex] = newContainer;
         }
@@ -146,15 +146,11 @@ public sealed class IncrementalAvaloniaRenderer
     /// The container is always returned even when empty so the 1:1 mapping
     /// between AST children and containers is preserved.
     /// </summary>
-    private StackPanel BuildChildContainer(AstNode node)
+    private StackPanel BuildChildContainer(DocumentNode document, AstNode node)
     {
-        // LayoutBuilder works on a DocumentNode; build a temporary one that
-        // holds only this child so we can reuse the same public API. A
+        // Only this child, in the document's context (attributes, cross reference titles). A
         // section flattens to [heading, ...body]; we keep them together.
-        var temp = new DocumentNode();
-        temp.AddChild(node);
-
-        var layout = _layoutBuilder.Build(temp);
+        var layout = _layoutBuilder.Build(document, new[] { node });
 
         // No outer margin/padding: the inner blocks already carry their own
         // spacing, so a bare vertical StackPanel stacks them identically to

@@ -80,10 +80,10 @@ public abstract class PdfPageItem
 public sealed class PdfPageText : PdfPageItem
 {
     internal PdfPageText(string text, float x, float baseline, float width, float fontSize,
-        string? fontFamily, bool bold, bool italic, bool monospace, PdfColor color)
+        string? fontFamily, bool bold, bool italic, bool monospace, PdfColor color, string? href = null)
     {
         Text = text; X = x; Baseline = baseline; Width = width; FontSize = fontSize;
-        FontFamily = fontFamily; Bold = bold; Italic = italic; Monospace = monospace; Color = color;
+        FontFamily = fontFamily; Bold = bold; Italic = italic; Monospace = monospace; Color = color; Href = href;
     }
 
     public string Text { get; }
@@ -101,6 +101,11 @@ public sealed class PdfPageText : PdfPageItem
     /// <summary>True for the built-in Courier faces.</summary>
     public bool Monospace { get; }
     public PdfColor Color { get; }
+    /// <summary>
+    /// Where the text links to, or null: <c>#id</c> for a section of the document, as a layout
+    /// <c>LinkRun</c>'s href. Every piece of a TOC line (title, dot leader, page number) links to its section.
+    /// </summary>
+    public string? Href { get; }
 }
 
 /// <summary>An image: a raster file (<see cref="Path"/>) or vector shapes parsed from an SVG.</summary>

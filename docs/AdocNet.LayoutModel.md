@@ -197,7 +197,7 @@ Caution
 | `BoldRun` | `StrongInlineNode` | Children from `StrongInlineNode.Children` (the `new` shadowed property). |
 | `ItalicRun` | `EmphasisInlineNode` | Children from `EmphasisInlineNode.Children` (the `new` shadowed property). |
 | `MonoRun` | `MonospaceInlineNode` | Children from `MonospaceInlineNode.Children` (the `new` shadowed property). |
-| `LinkRun` | `LinkInlineNode`, `InlineLinkMacroNode` | `LinkInlineNode`: Href = `Url`, display = URL text. `InlineLinkMacroNode`: Href = `Url`, display = `Label`. |
+| `LinkRun` | `LinkInlineNode`, `InlineLinkMacroNode`, `CrossReferenceInlineNode`, `InterDocumentXrefNode`, `TocEntry` | `LinkInlineNode`: Href = `Url`, display = URL text. `InlineLinkMacroNode`: Href = `Url`, display = `Label`. Cross reference in this document (`<<id>>`, `xref:id[]`): Href = `#id`, display = `Label`, else the target's reftext or title, else `[id]`. A reference to another document stays a `TextRun`. TOC entry: Href = `#Id`, display = `Title`. |
 | `LineBreakRun` | `HardBreakInlineNode` | Also emitted between source lines when `ParagraphNode.HasHardbreaks` is true, or in literal and verse paragraphs. |
 
 ### AST Types NOT Mapped (deferred to later phases or out of scope)
@@ -208,11 +208,9 @@ Caution
 | `DescriptionListNode`, `DescriptionItemNode` | Deferred — can be added as a block type later |
 | `BlockImageNode`, `InlineImageNode` | Deferred — image rendering |
 | `VideoNode`, `AudioNode` | Deferred — media rendering |
-| `TocNode` | Deferred — TOC rendering |
 | `BibliographyEntryNode` | Deferred — niche feature |
 | `IndexNode`, `IndexTermNode`, `IndexTermHiddenNode` | Deferred — index rendering |
 | `ThematicBreakNode`, `PageBreakNode` | Deferred — simple additions later |
-| `CrossReferenceInlineNode`, `InterDocumentXrefNode` | Deferred — internal links |
 | `FootnoteInlineNode` | Deferred — footnote rendering |
 | `PassthroughInlineNode` | Deferred — passthrough handling |
 | `SuperscriptInlineNode`, `SubscriptInlineNode` | Deferred — can be added as inline types later |

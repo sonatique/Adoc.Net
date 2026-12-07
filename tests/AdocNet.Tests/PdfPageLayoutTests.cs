@@ -83,6 +83,24 @@ public class PdfPageLayoutTests
     }
 
     [Test]
+    public void Toc_lines_link_to_their_sections()
+    {
+        var doc = AdocParser.Parse("= Doc\n:toc: macro\n\ntoc::[]\n\n<<<\n== Alpha\n\nText.\n\n=== Beta\n\nMore.\n").Document;
+        var texts = new PdfRenderer().LayoutPages(doc).Pages.SelectMany(p => p.Items).OfType<PdfPageText>().ToList();
+
+        Assert.That(texts.Single(t => t.Text == "Table of Contents").Href, Is.Null);
+        Assert.That(texts.Select(t => t.Href).OfType<string>().Distinct(), Is.EqualTo(new[] { "#_alpha", "#_beta" }));
+        foreach (var (href, title) in new[] { ("#_alpha", "Alpha"), ("#_beta", "Beta") })
+        {
+            var line = texts.Where(t => t.Href == href).Select(t => t.Text).ToList();
+            Assert.That(line, Has.Count.EqualTo(3), $"{title}: title, dot leader, page number");
+            Assert.That(line[0], Is.EqualTo(title));
+            Assert.That(line[1], Does.StartWith(". "));
+            Assert.That(line[2], Is.EqualTo("2"));
+        }
+    }
+
+    [Test]
     public void Svg_and_raster_title_page_images_are_recorded()
     {
         var dir = Path.Combine(Path.GetTempPath(), "adocnet-pagelayout-" + Guid.NewGuid().ToString("N"));

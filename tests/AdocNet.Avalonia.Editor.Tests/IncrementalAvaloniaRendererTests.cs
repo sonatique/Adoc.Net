@@ -2,6 +2,7 @@ using System.Text;
 using global::Avalonia.Controls;
 using global::Avalonia.Controls.Documents;
 using global::Avalonia.Headless.NUnit;
+using global::Avalonia.LogicalTree;
 using AdocNet.Ast;
 using AdocNet.Avalonia;
 using AdocNet.Parser;
@@ -38,6 +39,27 @@ public class IncrementalAvaloniaRendererTests
     }
 
     private static DocumentNode Parse(string text) => AdocParser.Parse(text).Document;
+
+    [AvaloniaTest]
+    public void A_cross_reference_to_another_section_shows_its_title_and_links_to_it()
+    {
+        var doc = Parse("= Doc\n\n[[first]]\n== First Section\n\nText.\n\n== Second\n\nSee <<first>>.\n");
+
+        var panel = TopPanel(new IncrementalAvaloniaRenderer(new AvaloniaRenderer { WrapInScrollViewer = false }).Render(doc));
+
+        var link = panel.Children.OfType<StackPanel>().Last().Children.OfType<TextBlock>().Last().Inlines!.OfType<LinkSpan>().Single();
+        Assert.That(link.Href, Is.EqualTo("#first"));
+        Assert.That(link.Inlines.OfType<Run>().Single().Text, Is.EqualTo("First Section"));
+    }
+
+    [AvaloniaTest]
+    public void Children_are_laid_out_with_the_document_attributes()
+    {
+        var panel = TopPanel(new IncrementalAvaloniaRenderer(new AvaloniaRenderer { WrapInScrollViewer = false })
+            .Render(Parse(":note-caption: Hinweis\n\nNOTE: noted\n")));
+
+        Assert.That(panel.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text), Does.Contain("HINWEIS"));
+    }
 
     [AvaloniaTest]
     public void Initial_render_tags_each_top_level_child_with_section_tag()
