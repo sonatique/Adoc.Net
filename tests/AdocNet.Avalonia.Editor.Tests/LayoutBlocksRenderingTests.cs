@@ -248,16 +248,14 @@ public class LayoutBlocksRenderingTests
     }
 
     [AvaloniaTest]
-    public void Relative_image_without_base_directory_and_svg_are_not_loaded()
+    public void Relative_image_without_base_directory_is_not_loaded()
     {
         var dir = Path.Combine(Path.GetTempPath(), "adocnet-img-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             File.WriteAllBytes(Path.Combine(dir, "dot.png"), Png);
-            File.WriteAllText(Path.Combine(dir, "a.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
             Assert.That(All<Image>(Render("image::dot.png[x]")), Is.Empty, "no base directory");
-            Assert.That(All<Image>(Render("image::a.svg[x]", dir)), Is.Empty, "svg");
             var absolute = Render("image::" + Path.Combine(dir, "dot.png") + "[x]");
             Settle(() => All<Image>(absolute).Any());
             Assert.That(All<Image>(absolute), Has.Exactly(1).Items, "absolute path");
@@ -298,4 +296,116 @@ public class LayoutBlocksRenderingTests
             Directory.Delete(dir, recursive: true);
         }
     }
+    [AvaloniaTest]
+    public void Svg_images_are_drawn_unless_they_reach_out()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "adocnet-img-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "box.svg"),
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\"><rect width=\"20\" height=\"10\" fill=\"red\"/></svg>");
+            var panel = Render("image::box.svg[A box]\n\nInline image:box.svg[box] here.", dir);
+            var inlineHost = (Decorator)panel.Children.OfType<TextBlock>().Last().Inlines!.OfType<InlineUIContainer>().Single().Child!;
+            Settle(() => All<Image>(panel).Any() && inlineHost.Child is Image);
+            Assert.That(All<Image>(panel).Single().Source!.Size, Is.EqualTo(new Size(20, 10)));
+            Assert.That(((Image)inlineHost.Child!).Source!.Size, Is.EqualTo(new Size(20, 10)));
+
+            foreach (var (name, svg) in new[]
+            {
+                ("remote.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"><image href=\"https://example.com/a.png\" width=\"9\" height=\"9\"/></svg>"),
+                ("styled.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"><rect width=\"9\" height=\"9\" style=\"fill:url( 'https://example.com/p.svg#a')\"/></svg>"),
+                ("empty.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
+                ("broken.svg", "not svg"),
+            })
+            {
+                File.WriteAllText(Path.Combine(dir, name), svg);
+                var refused = Render($"image::{name}[Alt of {name}]", dir);
+                Settle(() => All<TextBlock>(refused).Any());
+                Assert.That(All<Image>(refused), Is.Empty, name);
+                Assert.That(All<TextBlock>(refused).Single().Text, Is.EqualTo("Alt of " + name), name);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public void Inline_images_are_drawn_at_their_width()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "adocnet-img-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "dot.png"), Png);
+            var paragraph = Render("A image:dot.png[d,1] b image:dot.png[d,width=2,height=3] c.", dir).Children.OfType<TextBlock>().Single();
+            var hosts = paragraph.Inlines!.OfType<InlineUIContainer>().Select(c => (Decorator)c.Child!).ToList();
+            Settle(() => hosts.All(h => h.Child is Image));
+            Assert.That(hosts.Select(h => (((Image)h.Child!).MaxWidth, ((Image)h.Child!).MaxHeight)),
+                Is.EqualTo(new[] { (1.0, double.PositiveInfinity), (2.0, 3.0) }));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public void Table_cells_are_aligned_as_their_columns()
+    {
+        var table = Render("[cols=\"<,^,>\"]\n|===\n|a |b |c\n|===\n");
+        var cells = All<Border>(table).Where(b => b.Child is TextBlock).Select(b => (TextBlock)b.Child!).ToList();
+        Assert.That(cells.Select(c => c.TextAlignment), Is.EqualTo(new[] { TextAlignment.Left, TextAlignment.Center, TextAlignment.Right }));
+    }
+
+    [AvaloniaTest]
+    public void Source_callouts_show_their_numbers_and_explanations()
+    {
+        var panel = Render("[source,c]\n----\nint main() // <1>\n{\n  return 0; // <2>\n}\n----\n<1> The entry point.\n<2> Success.\n");
+        var texts = All<TextBlock>(panel).ToList();
+        var code = texts.Single(t => t.FontFamily == new AvaloniaRenderer().Theme.MonospaceFont && t.Inlines!.Count > 0);
+        Assert.That(PlainText(code), Is.EqualTo("int main() // \u2460\n{\n  return 0; // \u2461\n}"));
+        Assert.That(texts.Select(PlainText), Does.Contain("\u2460 The entry point.").And.Contain("\u2461 Success."));
+    }
+
+    [AvaloniaTest]
+    public void Keys_have_the_key_look()
+    {
+        var renderer = new AvaloniaRenderer { WrapInScrollViewer = false };
+        var root = (StackPanel)renderer.Render(new LayoutBuilder().Build(AdocParser.Parse(":experimental:\n\nPress kbd:[Ctrl+S] now.").Document));
+        var paragraph = root.Children.OfType<TextBlock>().Single();
+        Assert.That(PlainText(paragraph), Is.EqualTo("Press \u2009Ctrl\u2009+\u2009S\u2009 now."));
+        var keys = paragraph.Inlines!.OfType<Span>().Single().Inlines.OfType<Span>().ToList();
+        Assert.That(keys, Has.Count.EqualTo(2));
+        Assert.That(keys.Select(k => k.Background), Is.All.SameAs(renderer.Theme.CodeBlockBackground));
+        Assert.That(keys.Select(k => k.FontFamily), Is.All.EqualTo(renderer.Theme.MonospaceFont));
+    }
+
+    [AvaloniaTest]
+    public void Example_and_sidebar_blocks_are_framed_with_their_titles()
+    {
+        var panel = Render(".Results\n====\nOne.\n====\n\n.Aside\n****\nNote.\n****\n");
+        var example = panel.Children[0];
+        var sidebar = panel.Children[1];
+        Assert.That(All<TextBlock>(example).Select(PlainText), Is.EqualTo(new[] { "Example 1. Results", "One." }));
+        Assert.That(All<Border>(example).Single().BorderThickness, Is.EqualTo(new Thickness(1)));
+        Assert.That(All<TextBlock>(sidebar).Select(PlainText), Is.EqualTo(new[] { "Aside", "Note." }));
+        var sidebarFrame = All<Border>(sidebar).First();
+        Assert.That(sidebarFrame.BorderThickness, Is.EqualTo(new Thickness(1)));
+        Assert.That(sidebarFrame.Background, Is.Not.Null);
+    }
+
+    /// <summary>The text of a TextBlock, its inlines flattened (a line break as a newline).</summary>
+    private static string PlainText(TextBlock textBlock) =>
+        textBlock.Inlines is { Count: > 0 } inlines ? PlainText(inlines) : textBlock.Text ?? "";
+
+    private static string PlainText(IEnumerable<global::Avalonia.Controls.Documents.Inline> inlines) => string.Concat(inlines.Select(inline => inline switch
+    {
+        Run run => run.Text,
+        LineBreak => "\n",
+        Span span => PlainText(span.Inlines),
+        _ => "",
+    }));
 }

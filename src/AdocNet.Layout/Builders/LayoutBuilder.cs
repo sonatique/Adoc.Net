@@ -41,11 +41,21 @@ public class LayoutBuilder
     /// <summary>Target ids by that text, for a cross reference that names a title (<c>&lt;&lt;Section Title&gt;&gt;</c>).</summary>
     private readonly Dictionary<string, string> _idsByRefText = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The number of each titled example block, in document order ("Example 2.").</summary>
+    private readonly Dictionary<DelimitedBlockNode, int> _exampleNumbers = new();
+
     /// <summary>
-    /// The document whose cross reference texts are still to collect: the first cross reference does,
-    /// so a build without one (each child of an incremental render) doesn't walk the whole document.
+    /// The document whose cross reference texts and example numbers are still to collect: the first
+    /// cross reference or titled example does, so a build without one (each child of an incremental
+    /// render) doesn't walk the whole document.
     /// </summary>
     private DocumentNode? _uncollected;
+
+    /// <summary>
+    /// True while building inlines whose source position is unknown (a callout's explanation, after
+    /// its block): they get no source range rather than one relative to the wrong place.
+    /// </summary>
+    private bool _unplaced;
 
     /// <summary>
     /// Builds a <see cref="DocumentLayout"/> from the given AST document.
@@ -66,9 +76,11 @@ public class LayoutBuilder
     {
         _footnotes = new FootnoteCollector();
         _keepLineBreaks = false;
+        _unplaced = false;
         _attributes = document.Attributes;
         _refTexts.Clear();
         _idsByRefText.Clear();
+        _exampleNumbers.Clear();
         _uncollected = document;
 
         var blocks = new List<BlockLayout>();
@@ -86,16 +98,31 @@ public class LayoutBuilder
         _attributes = NoAttributes;
         _refTexts.Clear();
         _idsByRefText.Clear();
+        _exampleNumbers.Clear();
         _uncollected = null;
         return new DocumentLayout(document.Title, blocks);
+    }
+
+    /// <summary>Collects the document-wide texts and numbers on first use (see <see cref="_uncollected"/>).</summary>
+    private void CollectOnce()
+    {
+        if (_uncollected is { } document)
+        {
+            _uncollected = null;
+            CollectRefTexts(document);
+        }
     }
 
     /// <summary>
     /// Fills the cross reference texts as the HTML converter does: a section's reftext or title, a
     /// block's reftext, else a delimited block's title or an image's alt, and inline anchors' reftext.
+    /// Numbers the titled example blocks, as Asciidoctor does.
     /// </summary>
     private void CollectRefTexts(AstNode node)
     {
+        if (node is DelimitedBlockNode { BlockKind: DelimitedBlockKind.Example, Title: not null, IsCollapsible: false } example)
+            _exampleNumbers[example] = _exampleNumbers.Count + 1;
+
         if (node is BlockNode { Id: { } id } block
             && (block.Reftext ?? node switch
             {
@@ -134,12 +161,8 @@ public class LayoutBuilder
     /// </summary>
     private LinkRun CrossReference(string target, string? label)
     {
-        if (_uncollected is { } document)
-        {
-            _uncollected = null;
-            CollectRefTexts(document);
-        }
-        var id =!_refTexts.ContainsKey(target) && _idsByRefText.TryGetValue(target, out var titled) ? titled : target;
+        CollectOnce();
+        var id = !_refTexts.ContainsKey(target) && _idsByRefText.TryGetValue(target, out var titled) ? titled : target;
         var text = label ?? (_refTexts.TryGetValue(id, out var refText) ? refText : "[" + target + "]");
         return new LinkRun("#" + id, new InlineLayout[] { new TextRun(text) });
     }
@@ -277,6 +300,7 @@ public class LayoutBuilder
                 output.Add(new CodeBlockLayout(delimited.Content ?? string.Empty, delimited.Language)
                 {
                     Source = delimited.Source,
+                    Callouts = BuildCallouts(delimited.Callouts),
                 });
                 break;
             case DelimitedBlockKind.Quote:
@@ -296,7 +320,11 @@ public class LayoutBuilder
                 });
                 break;
             case DelimitedBlockKind.Example:
+                output.Add(new ExampleLayout(BuildBlocks(delimited.Children)) { Title = ExampleTitle(delimited), Source = delimited.Source });
+                break;
             case DelimitedBlockKind.Sidebar:
+                output.Add(new SidebarLayout(BuildBlocks(delimited.Children)) { Title = delimited.Title, Source = delimited.Source });
+                break;
             case DelimitedBlockKind.Open:
                 foreach (var child in delimited.Children)
                 {
@@ -304,6 +332,38 @@ public class LayoutBuilder
                 }
                 break;
         }
+    }
+
+    /// <summary>
+    /// A titled example's caption, number and title ("Example 1. Results"), as Asciidoctor writes it;
+    /// a collapsible one's title alone, as the HTML converter shows it.
+    /// </summary>
+    private string? ExampleTitle(DelimitedBlockNode example)
+    {
+        if (example.Title is not { } title)
+            return null;
+        CollectOnce();
+        if (!_exampleNumbers.TryGetValue(example, out var number))
+            return title;
+        var caption = _attributes.TryGetValue("example-caption", out var own) ? own : "Example";
+        return caption + " " + number + ". " + title;
+    }
+
+    private IReadOnlyList<CalloutLayout> BuildCallouts(IReadOnlyList<CalloutEntry>? callouts)
+    {
+        if (callouts is not { Count: > 0 })
+            return Array.Empty<CalloutLayout>();
+        // A list of numbers without explanations (markers with no list after the block) shows no list, as in HTML.
+        bool explained = false;
+        foreach (var callout in callouts)
+            explained |= callout.Text.Length > 0;
+        var result = new List<CalloutLayout>(callouts.Count);
+        _unplaced = true;
+        foreach (var callout in callouts)
+            result.Add(new CalloutLayout(callout.Number, callout.LineNumber,
+                explained ? BuildInlines(callout.Inlines, SourcePosition.None) : Array.Empty<InlineLayout>()));
+        _unplaced = false;
+        return result;
     }
 
     /// <summary>
@@ -361,15 +421,16 @@ public class LayoutBuilder
             if (table.Children[i] is TableRowNode rowNode)
             {
                 bool isHeaderRow = table.HasHeader && i == 0;
-                rows.Add(BuildTableRow(rowNode, isHeaderRow));
+                rows.Add(BuildTableRow(rowNode, isHeaderRow, table.Columns));
             }
         }
         return new TableLayout(table.Title, table.HasHeader, table.HasFooter, rows) { Source = table.Source };
     }
 
-    private TableRowLayout BuildTableRow(TableRowNode rowNode, bool isHeaderRow)
+    private TableRowLayout BuildTableRow(TableRowNode rowNode, bool isHeaderRow, IReadOnlyList<TableColumnSpec>? columns)
     {
         var cells = new List<TableCellLayout>();
+        int column = 0; // as the HTML converter counts: by column spans, not rows spanned from above
         foreach (var child in rowNode.Children)
         {
             if (child is TableCellNode cellNode)
@@ -389,7 +450,9 @@ public class LayoutBuilder
                 cells.Add(new TableCellLayout(inlines, cellNode.ColSpan, cellNode.RowSpan, isHeader)
                 {
                     Source = cellNode.Source,
+                    Alignment = cellNode.Alignment ?? (columns is not null && column < columns.Count ? columns[column].Alignment : TableAlignment.Left),
                 });
+                column += Math.Max(1, cellNode.ColSpan);
             }
         }
         return new TableRowLayout(cells) { Source = rowNode.Source };
@@ -535,7 +598,7 @@ public class LayoutBuilder
         // line of the document (issue #38).
         var layout = BuildInlineCore(node, contentOrigin);
         if (layout is not null)
-            layout.Source = ToAbsolute(node.Source, contentOrigin);
+            layout.Source = _unplaced ? SourceRange.None : ToAbsolute(node.Source, contentOrigin);
         return layout;
     }
 
@@ -679,10 +742,10 @@ public class LayoutBuilder
                 return null;
 
             case InlineMacroNode macro:
-                return new TextRun(macro.Content);
+                return BuildMacro(macro);
 
             case InlineImageNode image:
-                return new ImageRun(image.Target, image.Alt);
+                return new ImageRun(image.Target, image.Alt) { Width = image.Width, Height = image.Height };
 
             case StemInlineNode stem:
                 return new StemRun(stem.Content, stem.StemType);
@@ -695,6 +758,33 @@ public class LayoutBuilder
 
             default:
                 return null;
+        }
+    }
+
+    /// <summary>
+    /// The UI macros as Asciidoctor shows them: a menu path in bold with › between its items, a button
+    /// in bold brackets, keys as keys. Other macros show their text.
+    /// </summary>
+    private static InlineLayout BuildMacro(InlineMacroNode macro)
+    {
+        switch (macro.Name)
+        {
+            case "menu":
+                var path = macro.Target;
+                if (!string.IsNullOrWhiteSpace(macro.Content))
+                    foreach (var item in macro.Content.Split('>'))
+                        path += "\u00a0\u203a " + item.Trim();
+                return new BoldRun(new InlineLayout[] { new TextRun(path) });
+            case "btn":
+                return new BoldRun(new InlineLayout[] { new TextRun("[" + macro.Content + "]") });
+            case "kbd":
+                // Split as the HTML converter does.
+                var keys = macro.Content.Split('+');
+                for (int k = 0; k < keys.Length; k++)
+                    keys[k] = keys[k].Trim();
+                return new KeyboardRun(keys);
+            default:
+                return new TextRun(macro.Content);
         }
     }
 

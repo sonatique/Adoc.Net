@@ -410,7 +410,7 @@ Focused assemblies, each with a single responsibility:
 | AdocNet.Converters.Revealjs | `AdocNet.Converters.Revealjs` | Reveal.js slides renderer |
 | AdocNet.Emitter | `AdocNet.Emitter` | AST-to-AsciiDoc emitter (round-trip; in progress) |
 | AdocNet.Layout | `AdocNet.Layout` | UI-agnostic layout model and AST-to-layout builder |
-| AdocNet.Avalonia | `AdocNet.Avalonia` | Avalonia UI renderer (layout tree to controls) |
+| AdocNet.Avalonia | `AdocNet.Avalonia` | Avalonia UI renderer (layout tree to controls); SVG images through Svg.Skia |
 | AdocNet.Stem | `AdocNet.Stem` | STEM typesetting (CSharpMath, Latin Modern Math); AsciiMath to LaTeX |
 | AdocNet.LanguageServer | — | LSP server (`adocnet-lsp`); build-from-source |
 

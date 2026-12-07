@@ -360,6 +360,14 @@ public class LayoutBuilderTests
 
     private static string PlainText(ParagraphLayout para) => PlainText(para.Inlines);
 
+    /// <summary>The blocks, with the content of example and sidebar blocks in place of those blocks.</summary>
+    private static IEnumerable<BlockLayout> Flat(IEnumerable<BlockLayout> blocks) => blocks.SelectMany(block => block switch
+    {
+        ExampleLayout example => Flat(example.Blocks),
+        SidebarLayout sidebar => Flat(sidebar.Blocks),
+        _ => new[] { block },
+    });
+
     [Test]
     public void Footnote_reference_renders_as_numbered_marker_not_body()
     {
@@ -651,8 +659,8 @@ public class LayoutBuilderTests
     [TestCase("--")]
     public void Paragraph_inside_compound_block_has_absolute_source(string delimiter)
     {
-        var para = Build($"Intro.\n\n{delimiter}\nInside example.\n{delimiter}\n")
-            .Children.OfType<ParagraphLayout>().Last();
+        var para = Flat(Build($"Intro.\n\n{delimiter}\nInside example.\n{delimiter}\n").Children)
+            .OfType<ParagraphLayout>().Last();
         Assert.That(para.Source, Is.EqualTo(Range(4, 1, 15)));
         Assert.That(para.Inlines.OfType<TextRun>().Single().Source, Is.EqualTo(Range(4, 1, 15)));
     }
@@ -755,17 +763,17 @@ public class LayoutBuilderTests
     [Test]
     public void Paragraph_inside_nested_compound_blocks_has_absolute_source()
     {
-        var para = Build("Intro.\n\n====\nfirst\n\n****\nInside sidebar.\n****\n====\n")
-            .Children.OfType<ParagraphLayout>().Last();
+        var para = Flat(Build("Intro.\n\n====\nfirst\n\n****\nInside sidebar.\n****\n====\n").Children)
+            .OfType<ParagraphLayout>().Last();
         Assert.That(para.Inlines.OfType<TextRun>().Single().Source, Is.EqualTo(Range(7, 1, 15)));
     }
 
     [Test]
     public void Code_and_table_inside_example_block_have_absolute_source()
     {
-        var layout = Build("Intro.\n\n====\n----\ncode\n----\n\n|===\n|cell\n|===\n====\n");
-        Assert.That(layout.Children.OfType<CodeBlockLayout>().Single().Source.Start.Line, Is.EqualTo(4));
-        var table = layout.Children.OfType<TableLayout>().Single();
+        var blocks = Flat(Build("Intro.\n\n====\n----\ncode\n----\n\n|===\n|cell\n|===\n====\n").Children).ToList();
+        Assert.That(blocks.OfType<CodeBlockLayout>().Single().Source.Start.Line, Is.EqualTo(4));
+        var table = blocks.OfType<TableLayout>().Single();
         Assert.That(table.Source.Start.Line, Is.EqualTo(8));
         var cell = table.Rows.Single().Cells.Single();
         Assert.That(cell.Source.Start.Line, Is.EqualTo(9));
@@ -805,8 +813,8 @@ public class LayoutBuilderTests
     [Test]
     public void List_item_inside_example_block_has_absolute_columns()
     {
-        var item = Build("Intro.\n\n====\n* item\n====\n")
-            .Children.OfType<ListLayout>().Single().Items.Single();
+        var item = Flat(Build("Intro.\n\n====\n* item\n====\n").Children)
+            .OfType<ListLayout>().Single().Items.Single();
         Assert.That(item.Inlines.OfType<TextRun>().Single().Source, Is.EqualTo(Range(4, 3, 6)));
     }
 
@@ -1269,5 +1277,101 @@ public class LayoutBuilderTests
             Assert.That((block.Content, block.StemType, block.Title), Is.EqualTo(("x + y", "latexmath", "Sum")));
             Assert.That(block.Source.Start.Line, Is.EqualTo(7), "the ++++ line");
         });
+    }
+
+    // ── Images, tables, callouts, macros, examples and sidebars ─────
+
+    [Test]
+    public void Inline_images_keep_their_size()
+    {
+        var images = Build("A image:a.png[alt,48] b image:b.png[alt,width=32,height=16] c image:c.png[alt].")
+            .Children.OfType<ParagraphLayout>().Single().Inlines.OfType<ImageRun>().ToList();
+        Assert.That(images.Select(i => (i.Width, i.Height)),
+            Is.EqualTo(new (string?, string?)[] { ("48", null), ("32", "16"), (null, null) }));
+    }
+
+    [Test]
+    public void Table_cells_take_their_column_alignment()
+    {
+        var table = Build("[cols=\"<,^,>\",options=\"header\"]\n|===\n|L |C |R\n|1 |2 |3\n|===\n")
+            .Children.OfType<TableLayout>().Single();
+        Assert.That(table.Rows.Select(r => r.Cells.Select(c => c.Alignment)), Is.EqualTo(new[]
+        {
+            new[] { Ast.TableAlignment.Left, Ast.TableAlignment.Center, Ast.TableAlignment.Right },
+            new[] { Ast.TableAlignment.Left, Ast.TableAlignment.Center, Ast.TableAlignment.Right },
+        }));
+
+        var spanned = Build("[cols=\"<,^,>\"]\n|===\n2+|wide |r\n|===\n").Children.OfType<TableLayout>().Single();
+        Assert.That(spanned.Rows.Single().Cells.Select(c => c.Alignment),
+            Is.EqualTo(new[] { Ast.TableAlignment.Left, Ast.TableAlignment.Right }), "a cell after a column span takes the column it lands in");
+    }
+
+    [Test]
+    public void Source_callouts_mark_their_lines_and_keep_their_explanations()
+    {
+        var code = Build("[source,c]\n----\nint main() // <1>\n{\n  return 0; // <2>\n}\n----\n<1> The *entry* point.\n<2> Success.\n")
+            .Children.OfType<CodeBlockLayout>().Single();
+        Assert.That(code.Text, Is.EqualTo("int main() //\n{\n  return 0; //\n}"));
+        Assert.That(code.Callouts.Select(c => (c.Number, c.Line)), Is.EqualTo(new[] { (1, 0), (2, 2) }));
+        Assert.That(PlainText(code.Callouts[0].Inlines), Is.EqualTo("The entry point."));
+        Assert.That(code.Callouts[0].Inlines.OfType<BoldRun>(), Has.Exactly(1).Items);
+
+        var bare = Build("----\nx // <1>\n----\n").Children.OfType<CodeBlockLayout>().Single();
+        Assert.That(bare.Callouts.Select(c => (c.Number, c.Line, c.Inlines.Count)), Is.EqualTo(new[] { (1, 0, 0) }),
+            "a marker without an explanation list still shows");
+        Assert.That(Build("----\nx\n----\n").Children.OfType<CodeBlockLayout>().Single().Callouts, Is.Empty);
+    }
+
+    [Test]
+    public void Mailto_macro_links_its_text()
+    {
+        var links = Build("Write mailto:someone@example.com[write to us] or mailto:ann@example.org[].")
+            .Children.OfType<ParagraphLayout>().Single().Inlines.OfType<LinkRun>().ToList();
+        Assert.That(links.Select(l => (l.Href, PlainText(l.Children))), Is.EqualTo(new[]
+        {
+            ("mailto:someone@example.com", "write to us"),
+            ("mailto:ann@example.org", "ann@example.org"),
+        }));
+    }
+
+    [Test]
+    public void Menu_button_and_keyboard_macros_are_styled()
+    {
+        var inlines = Build(":experimental:\n\nmenu:File[Save As] menu:View[Zoom > Reset] menu:Help[] btn:[OK] kbd:[Ctrl+S] kbd:[F1]")
+            .Children.OfType<ParagraphLayout>().Single().Inlines;
+        Assert.That(inlines.OfType<BoldRun>().Select(b => PlainText(b.Children)), Is.EqualTo(new[]
+        {
+            "File\u00a0\u203a Save As", "View\u00a0\u203a Zoom\u00a0\u203a Reset", "Help", "[OK]",
+        }));
+        Assert.That(inlines.OfType<KeyboardRun>().Select(k => k.Keys), Is.EqualTo(new[] { new[] { "Ctrl", "S" }, new[] { "F1" } }));
+    }
+
+    [Test]
+    public void Example_and_sidebar_blocks_keep_their_title_and_content()
+    {
+        var layout = Build(".First\n====\nOne.\n====\n\n====\nUntitled.\n====\n\n.Second\n====\nTwo.\n====\n\n.Aside\n****\nNote.\n****\n");
+        var examples = layout.Children.OfType<ExampleLayout>().ToList();
+        Assert.That(examples.Select(e => e.Title), Is.EqualTo(new[] { "Example 1. First", null, "Example 2. Second" }),
+            "only titled examples are numbered, as in Asciidoctor");
+        Assert.That(PlainText((ParagraphLayout)examples[0].Blocks.Single()), Is.EqualTo("One."));
+        Assert.That(examples[0].Source.IsNone, Is.False);
+        var sidebar = layout.Children.OfType<SidebarLayout>().Single();
+        Assert.That(sidebar.Title, Is.EqualTo("Aside"));
+        Assert.That(PlainText((ParagraphLayout)sidebar.Blocks.Single()), Is.EqualTo("Note."));
+
+        Assert.That(Build(":example-caption: Exemple\n\n.Un\n====\nx\n====\n").Children.OfType<ExampleLayout>().Single().Title,
+            Is.EqualTo("Exemple 1. Un"));
+
+        var collapsible = Build("[%collapsible]\n.More\n====\nx\n====\n\n.Next\n====\ny\n====\n").Children.OfType<ExampleLayout>();
+        Assert.That(collapsible.Select(e => e.Title), Is.EqualTo(new[] { "More", "Example 1. Next" }),
+            "a collapsible example shows its title alone and takes no number, as in the HTML");
+    }
+
+    [Test]
+    public void Examples_are_numbered_across_the_document_when_children_are_laid_out_alone()
+    {
+        var document = AdocParser.Parse(".A\n====\na\n====\n\n.B\n====\nb\n====\n").Document;
+        var second = _builder.Build(document, new[] { document.Children[1] }).Children.OfType<ExampleLayout>().Single();
+        Assert.That(second.Title, Is.EqualTo("Example 2. B"));
     }
 }

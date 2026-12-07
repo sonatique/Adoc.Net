@@ -12,6 +12,12 @@ public sealed class ImageRun : InlineLayout
     /// <summary>Alternative text, shown when the image cannot be displayed.</summary>
     public string Alt { get; }
 
+    /// <summary>Width as written (<c>48</c>, <c>48px</c>, <c>50%</c>), or null.</summary>
+    public string? Width { get; init; }
+
+    /// <summary>Height as written, or null.</summary>
+    public string? Height { get; init; }
+
     public ImageRun(string target, string alt)
     {
         Target = target;

@@ -255,6 +255,9 @@ public static class TableColumnWeights
                 case StemRun stem:
                     sb.Append(stem.Content);
                     break;
+                case KeyboardRun keyboard:
+                    sb.Append(string.Join("+", keyboard.Keys));
+                    break;
             }
         }
     }

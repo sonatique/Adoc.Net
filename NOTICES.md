@@ -73,6 +73,17 @@ application that ships `AdocNet.Stem` ships these too.
 | `AMS-Capital-Blackboard-Bold.otf` | Extracted from the AMS fonts (MSBM), American Mathematical Society | SIL Open Font License 1.1 |
 | `cyrillic-modern-nmr10.otf` | Cyrillic Modern, Andrey V. Panov, after the AMS CMR10 | SIL Open Font License 1.1 |
 
+## Used by `AdocNet.Avalonia`
+
+`AdocNet.Avalonia` draws SVG images with the Svg.Controls.Skia.Avalonia package
+(a NuGet dependency, not bundled in the AdocNet package itself). An
+application that ships `AdocNet.Avalonia` ships these too.
+
+| Component | Source | License |
+|-----------|--------|---------|
+| Svg.Controls.Skia.Avalonia, Svg.Skia, Svg.Model, ShimSkiaSharp | github.com/wieslawsoltes/Svg.Skia | MIT |
+| Svg.Custom (a build of the SVG library) | github.com/svg-net/SVG | Microsoft Public License (Ms-PL) |
+
 ## Derived in `AdocNet.Converters.Html`
 
 The `HtmlTheme.Asciidoctor` stylesheet is a port of Asciidoctor's default
