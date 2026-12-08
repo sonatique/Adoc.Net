@@ -20,6 +20,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
     a caret (insert, delete, move, sort) and writes it back aligned, keeping the
     header first and the indentation of the table's first row.
 
+- **Parser** (`AdocNet.Parser`): `AsciiDocBlocks` exposes the verbatim-block
+  detection an editor needs (listing, literal, passthrough and fenced code
+  blocks), moved here from the Ascolotl editor so AsciiDoc's block grammar has
+  one home. Aliases: `AsciiDocVerbatim`, `AsciiDocContext`, `VerbatimBlocks`,
+  `AsciiDocContextAnalyzer`, and methods on `AdocParser`.
+
 ## [1.0.54] - 2026-12-08
 
 ### Fixed
