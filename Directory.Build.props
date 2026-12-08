@@ -1,5 +1,9 @@
 <Project>
   <PropertyGroup>
+    <!-- Fallback for projects that target a single framework. A multi-target library
+         clears this with an empty <TargetFramework /> element and sets <TargetFrameworks>
+         instead (see any src/AdocNet.*.csproj). The empty element is required: with both
+         properties set, MSBuild fails with NETSDK1127. -->
     <TargetFramework>net10.0</TargetFramework>
     <!-- Use the latest released C# version, not 'preview'. Preview language features have no
          compatibility guarantee, and shipping a 1.x library built with them is a red flag for

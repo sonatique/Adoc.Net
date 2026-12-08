@@ -5,6 +5,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Core** (`AdocEngine.ConvertFile`): the file's date attributes are set on the
+  parsed document instead of being prepended to the source text. Diagnostic line
+  numbers now match the file, `:skip-front-matter:` works through this entry
+  point, and `:doctime:` / `:docdatetime:` are populated exactly as
+  `AdocParser.Parse` populates them. A file conversion also salts its render
+  cache key with the file's identity and last-write time, so a cached render
+  cannot outlive a change to the file's timestamp.
+- **Caching**: an unwritable persistent cache (read-only or redirected profile
+  directory, entries held by another process) degrades to a cache miss instead
+  of failing a conversion that has already succeeded. Cache writes now use a
+  uniquely named temp file and an atomic replace on .NET 5+.
+- **Emitter**: `toc::[]`, `index::[]` and bibliography entries are emitted as
+  their source form instead of a `// [emitter: unhandled …]` marker, so editing a
+  document through the emitter no longer corrupts those blocks.
+- **Extensions**: hot-reload serialises its debounce timer against disposal, so a
+  concurrent watcher event can no longer drop or leak a reload.
+
+### Changed
+
+- Literal `StartsWith` / `EndsWith` comparisons in the parser and the HTML,
+  DocBook and man renderers use `StringComparison.Ordinal` instead of the current
+  culture.
+- The PDF writer's in-document link prefix has a single definition instead of a
+  literal repeated across the renderer and the writer.
+- Uncached rendering and render-to-string no longer copy the whole document
+  buffer, and cache-key building caches the options property list per type.
+
 ## [1.0.53] - 2026-12-08
 
 ### Fixed

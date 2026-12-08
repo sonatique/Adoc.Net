@@ -1,7 +1,7 @@
 # Agent Handoff — AdocNet
 
 Working notes for any AI agent picking up work on this repo. Consolidates
-the lessons accumulated across the beta → v1.0.0 arc. Read this once at
+the lessons accumulated across the beta → v1.x arc. Read this once at
 session start; refer back when in doubt.
 
 ## 1. Context
@@ -9,9 +9,10 @@ session start; refer back when in doubt.
 **AdocNet** is a pure-managed C# AsciiDoc library. Parses AsciiDoc to a
 typed AST and renders to HTML5, PDF, DocBook 5, EPUB 3, man pages, and
 reveal.js slides. Zero external runtime dependencies. Dual-targets
-`netstandard2.0` and `net10.0`.
+`netstandard2.0`, `net8.0`, and `net10.0`.
 
-**Status**: v1.0.0 shipped 2026-05-17. Byte-identical output to
+**Status**: v1.0.x shipped (v1.0.0 on 2026-05-17; the current version is
+`<Version>` in `Directory.Build.props`). Byte-identical output to
 Asciidoctor for HTML, DocBook, and Reveal.js across the 36-document
 conformance corpus. Man is structurally equivalent (cleaner roff). EPUB
 ships the full asciidoctor-epub3 asset payload + a dedicated chapter
@@ -44,8 +45,10 @@ disclaimers that would weaken the codebase's professional appearance.
 ```bash
 git ls-files | xargs -I {} grep -l -i -E '\b(Claude|Anthropic|OpenAI|ChatGPT|Copilot|Codex|Letta|Mempalace|sniffer|Bluetooth|FPGA|ASIC|Wireshark|firmware|BLE|HCI)\b' "{}" 2>/dev/null
 ```
-The only legitimate hits should be `.gitignore` (excluding `.claude/`
-and `.letta/` IDE directories).
+Expected hits: `.gitignore` (its ignore entries), this file (the rule above
+lists the words), and binary assets whose glyph tables contain them (for
+example `src/AdocNet.Converters.Pdf/Resources/Symbola.ttf`). A hit anywhere
+else is a leak.
 
 ### 2.2 Commit discipline
 
@@ -72,6 +75,10 @@ src/
   AdocNet.Ast/                   typed AST node types (zero deps)
   AdocNet.Core/                  base classes, RenderContext, extensions
   AdocNet.Parser/                AsciiDoc → AST
+  AdocNet.Emitter/               AST → AsciiDoc source (synthesis + source-anchored)
+  AdocNet.Stem/                  STEM expression rendering
+  AdocNet.Importers/             HTML / Markdown → AsciiDoc
+  AdocNet.Importers.Docx/        Word → AsciiDoc
   AdocNet.Converters.Html/       HTML5 renderer
   AdocNet.Converters.Pdf/        pure-managed PDF 1.4 writer
   AdocNet.Converters.DocBook/    DocBook 5 XML renderer
@@ -80,12 +87,21 @@ src/
   AdocNet.Converters.Revealjs/   reveal.js HTML renderer
   AdocNet.Cli/                   `adocnet` CLI tool (HTML default)
   AdocNet.Cli.{Pdf,Epub,…}/      format-specialized CLI tools
+  AdocNet.Cli.Docx/              `adocnet-docx` Word import CLI
   AdocNet.Layout/                UI-agnostic layout model
   AdocNet.Avalonia/              Avalonia renderer for live preview
   AdocNet.LanguageServer/        LSP server (`adocnet-lsp`)
 tests/
   AdocNet.Tests/                 NUnit, 3000+ tests
-  AdocNet.Layout.Tests/          layout/Avalonia tests
+  AdocNet.Emitter.Tests/         emitter round-trip + synthesis coverage
+  AdocNet.Layout.Tests/          layout tests
+  AdocNet.Avalonia.Editor.Tests/ editor/Avalonia tests
+  AdocNet.Importers.Tests/       HTML / Markdown importer tests
+  AdocNet.Importers.Docx.Tests/  Word importer tests
+  AdocNet.TestExtension*/        extension-loading fixtures (plain/signed/empty)
+samples/                         Avalonia viewer + editor samples
+benchmarks/                      BenchmarkDotNet suites
+editors/                         editor integration assets
 spec/conformance/                36 .adoc fixtures driving parity sweep
 tools/
   parity-sweep.py                full-corpus diff orchestrator
@@ -285,12 +301,14 @@ Concrete v1.0 phrasing template:
 - **Repository remote**: `git@github.com:sonatique/Adoc.Net.git`.
   `gh` CLI is configured.
 
-## 10. Reference state at consolidation
+## 10. Reference state (v1.0 baseline)
 
 - Current branch: `main`
-- v1.0.0 tag: pushed and shipped (CI green, Release green)
-- Test suite: 3081 pass / 0 fail / 21 skipped
-- Parity sweep last result:
+- Latest release: read `<Version>` in `Directory.Build.props` and `CHANGELOG.md`
+  (1.0.53 at the last consolidation); the `v1.0.0` tag is pushed and shipped.
+- Test suite: run `dotnet test` for the current count. Do not quote a stale
+  number in commits or docs.
+- Parity sweep last result (the CI gate is authoritative):
   - HTML: 0 lines, 36/36 perfect
   - DocBook: 0 lines, 36/36 perfect
   - Reveal.js: 0 lines, 36/36 perfect
