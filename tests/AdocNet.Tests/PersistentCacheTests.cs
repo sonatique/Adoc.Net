@@ -157,6 +157,41 @@ public class PersistentCacheTests
             "Should evict oldest entries to stay within max");
     }
 
+    // ── An unusable cache location must not fail the render ────────────
+
+    [Test]
+    public void UnwritableCacheDirectory_DoesNotBreakRender()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("POSIX directory permissions are needed to make the cache unwritable");
+            return;
+        }
+
+        var cacheRoot = Path.Combine(_tempDir, "readonly");
+        Directory.CreateDirectory(cacheRoot);
+
+        var engine = new AdocEngine(new HtmlRenderer(), s => AdocParser.Parse(s).Document)
+        {
+            EnableCaching = true,
+            EnablePersistentCache = true,
+            PersistentCacheDirectory = cacheRoot
+        };
+
+        File.SetUnixFileMode(cacheRoot, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var bytes = RenderToBytes(engine, SimpleDoc);
+            Assert.That(bytes.Length, Is.GreaterThan(0),
+                "a cache that cannot be written must degrade to a miss, not fail the conversion");
+        }
+        finally
+        {
+            File.SetUnixFileMode(cacheRoot,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private AdocEngine CreateEngine(bool persistent = false)

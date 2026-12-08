@@ -4,7 +4,10 @@ namespace AdocNet.Caching;
 
 /// <summary>
 /// Disk-based cache store for render output. One file per cache entry.
-/// Uses atomic writes (temp file + rename) to prevent corruption.
+/// Writes go through a uniquely named temp file and (on .NET 5+) an atomic rename, so
+/// a reader never observes a partially written entry. Every operation is best-effort:
+/// an unwritable, missing or locked cache location degrades to a cache miss and must
+/// never fail the render that populated it.
 /// Thread-safe via lock — single-user tool, no cross-process locking.
 /// </summary>
 internal sealed class PersistentCacheStore
@@ -60,7 +63,7 @@ internal sealed class PersistentCacheStore
                 value = content;
                 return true;
             }
-            catch (IOException)
+            catch (Exception ex) when (IsCacheIoFailure(ex))
             {
                 return false;
             }
@@ -75,19 +78,20 @@ internal sealed class PersistentCacheStore
     {
         lock (_lock)
         {
-            EnsureDirectory();
-
+            // Unique per write: two processes sharing a cache directory must not
+            // interleave into the same temp file.
             var path = GetEntryPath(key);
-            var tempPath = path + ".tmp";
+            var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
             try
             {
+                EnsureDirectory();
                 var data = BuildEntry(value);
                 File.WriteAllBytes(tempPath, data);
                 MoveFile(tempPath, path);
                 EvictExcess();
             }
-            catch (IOException)
+            catch (Exception ex) when (IsCacheIoFailure(ex))
             {
                 TryDeleteFile(tempPath);
             }
@@ -115,7 +119,7 @@ internal sealed class PersistentCacheStore
                 foreach (var temp in temps)
                     TryDeleteFile(temp);
             }
-            catch (IOException)
+            catch (Exception ex) when (IsCacheIoFailure(ex))
             {
                 // Best-effort cleanup
             }
@@ -205,7 +209,7 @@ internal sealed class PersistentCacheStore
             for (int i = 0; i < toDelete; i++)
                 TryDeleteFile(files[i].FullName);
         }
-        catch (IOException)
+        catch (Exception ex) when (IsCacheIoFailure(ex))
         {
             // Best-effort eviction
         }
@@ -224,14 +228,32 @@ internal sealed class PersistentCacheStore
 
     private static void MoveFile(string source, string destination)
     {
-        // Delete destination first if it exists (File.Move doesn't overwrite on all platforms)
+#if NET5_0_OR_GREATER
+        // Atomic replace: a reader sees either the old entry or the new one, never a gap.
+        File.Move(source, destination, overwrite: true);
+#else
+        // netstandard2.0 has no overwriting File.Move, so this deletes then renames:
+        // a reader can observe a missing entry, but never a partially written one.
         TryDeleteFile(destination);
         File.Move(source, destination);
+#endif
     }
 
     private static void TryDeleteFile(string path)
     {
         try { File.Delete(path); }
-        catch (IOException) { }
+        catch (Exception ex) when (IsCacheIoFailure(ex)) { }
     }
+
+    /// <summary>
+    /// True for the failures a cache may swallow. A cache that cannot be read, written or
+    /// pruned — read-only or redirected profile directory, another process holding the file,
+    /// an invalid path — is a cache miss, not a render failure.
+    /// </summary>
+    private static bool IsCacheIoFailure(Exception ex)
+        => ex is IOException
+            or UnauthorizedAccessException
+            or System.Security.SecurityException
+            or NotSupportedException
+            or ArgumentException;
 }
