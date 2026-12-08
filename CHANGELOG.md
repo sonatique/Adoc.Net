@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Paged Avalonia preview (`PagedAvaloniaRenderer`): a block after a picture
+  shown for the first time starts below it. The picture was still decoding
+  when its block was measured, so the next blocks were placed over it, and
+  its caption below them. Pages now wait for each picture before measuring
+  its block.
+
 ## [1.0.52] - 2026-12-07
 
 ### Added

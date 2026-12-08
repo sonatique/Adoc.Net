@@ -36,7 +36,10 @@ public sealed partial class PagedAvaloniaRenderer
     /// <param name="document">Layout of the same document <paramref name="pdfPages"/> was made from.</param>
     /// <param name="pdfPages">From <c>PdfRenderer.LayoutPages(document, pdfOptions)</c>.</param>
     /// <param name="options">Page chrome and geometry; use <see cref="PageLayoutOptions.FromPdf"/> with the same PDF options.</param>
-    public IReadOnlyList<Border> RenderPages(DocumentLayout document, PdfPageLayout pdfPages, PageLayoutOptions options)
+    public IReadOnlyList<Border> RenderPages(DocumentLayout document, PdfPageLayout pdfPages, PageLayoutOptions options) =>
+        WaitingForImages(() => PlacePages(document, pdfPages, options));
+
+    private IReadOnlyList<Border> PlacePages(DocumentLayout document, PdfPageLayout pdfPages, PageLayoutOptions options)
     {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (pdfPages is null) throw new ArgumentNullException(nameof(pdfPages));

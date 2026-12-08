@@ -866,10 +866,16 @@ public class AvaloniaRenderer
     }
 
     /// <summary>
-    /// Puts the image into <paramref name="host"/> once decoded (at once when already cached),
-    /// or the fallback when it cannot be loaded.
+    /// Set while <see cref="PagedAvaloniaRenderer"/> lays out pages: an image is shown before its
+    /// block is returned, waiting for it to decode, as the page places the block by its measured height.
     /// </summary>
-    private static void ShowImage(Task<object?>? load, Decorator host, Func<IImage, Control> image, Func<Control> fallback)
+    internal bool WaitForImages { get; set; }
+
+    /// <summary>
+    /// Puts the image into <paramref name="host"/> once decoded (at once when already cached or
+    /// <see cref="WaitForImages"/>), or the fallback when it cannot be loaded.
+    /// </summary>
+    private void ShowImage(Task<object?>? load, Decorator host, Func<IImage, Control> image, Func<Control> fallback)
     {
         // An SvgImage is an AvaloniaObject: made here, on the UI thread, around the source decoded on a worker.
         Control Show(object? decoded) => decoded switch
@@ -880,8 +886,8 @@ public class AvaloniaRenderer
         };
         if (load is null)
             host.Child = fallback();
-        else if (load.IsCompleted)
-            host.Child = Show(load.Result);
+        else if (load.IsCompleted || WaitForImages)
+            host.Child = Show(load.Result); // decoded on a worker that never needs this thread: no deadlock
         else
             load.ContinueWith(done => Dispatcher.UIThread.Post(() => host.Child = Show(done.Result)), TaskScheduler.Default);
     }

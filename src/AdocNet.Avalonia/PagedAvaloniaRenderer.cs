@@ -65,7 +65,29 @@ public sealed partial class PagedAvaloniaRenderer
     /// least one page. Each page is a fixed-size <see cref="Border"/> whose
     /// child stacks the blocks assigned to that page.
     /// </summary>
-    public IReadOnlyList<Border> RenderPages(DocumentLayout document, PageLayoutOptions options)
+    public IReadOnlyList<Border> RenderPages(DocumentLayout document, PageLayoutOptions options) =>
+        WaitingForImages(() => FlowPages(document, options));
+
+    /// <summary>
+    /// Runs <paramref name="layOut"/> with the renderer waiting for each picture: a block is measured
+    /// once to place it, so a picture that arrived later would draw over the blocks after it.
+    /// </summary>
+    // ponytail: the first layout of a document waits for its pictures to decode, on the UI thread.
+    private T WaitingForImages<T>(Func<T> layOut)
+    {
+        var waiting = _renderer.WaitForImages;
+        _renderer.WaitForImages = true;
+        try
+        {
+            return layOut();
+        }
+        finally
+        {
+            _renderer.WaitForImages = waiting;
+        }
+    }
+
+    private IReadOnlyList<Border> FlowPages(DocumentLayout document, PageLayoutOptions options)
     {
         if (document is null) throw new ArgumentNullException(nameof(document));
         if (options is null) throw new ArgumentNullException(nameof(options));
