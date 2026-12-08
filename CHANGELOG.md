@@ -19,8 +19,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   of failing a conversion that has already succeeded. Cache writes now use a
   uniquely named temp file and an atomic replace on .NET 5+.
 - **Emitter**: `toc::[]`, `index::[]` and bibliography entries are emitted as
-  their source form instead of a `// [emitter: unhandled …]` marker, so editing a
-  document through the emitter no longer corrupts those blocks.
+  their source form instead of a `// [emitter: unhandled …]` marker, and inline
+  nodes handed to the public `Emit(AstNode)` entry point are serialised through
+  the inline emitter instead of that marker, so editing a document through the
+  emitter no longer corrupts those nodes.
 - **Extensions**: hot-reload serialises its debounce timer against disposal, so a
   concurrent watcher event can no longer drop or leak a reload.
 

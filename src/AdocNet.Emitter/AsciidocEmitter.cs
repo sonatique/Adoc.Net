@@ -33,6 +33,8 @@ public sealed class AsciidocEmitter
 {
     /// <summary>
     /// Emits <paramref name="node"/> to a string using the given options.
+    /// Block nodes emit whole lines ending in a line feed; inline nodes emit exactly
+    /// their inline source with no terminator.
     /// </summary>
     public string Emit(AstNode node, EmitOptions? options = null)
     {
@@ -133,6 +135,13 @@ public sealed class AsciidocEmitter
                 break;
             case BibliographyEntryNode bibliography:
                 NavigationBlockEmitter.EmitBibliographyEntry(bibliography, ctx);
+                break;
+            case InlineNode inline:
+                // This entry point takes any AstNode, so callers can serialise a single
+                // piece of inline content. Inline kinds have no block syntax; dispatch them
+                // to the inline emitter instead of the marker below, which would write a
+                // comment into the middle of a line.
+                InlineEmitter.Emit(inline, ctx);
                 break;
             default:
                 // Every block kind the parser produces has a case above (guarded by
