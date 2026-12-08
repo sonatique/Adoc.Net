@@ -18,7 +18,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.53</Version>
+    <Version>1.0.54</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -27,7 +27,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.53: The paged Avalonia preview places the blocks after a picture shown for the first time below it: pages wait for each picture to decode before measuring its block, instead of drawing the next blocks over it. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.54: AdocEngine.ConvertFile sets the file's date attributes on the parsed document, so diagnostic line numbers match the file; an unwritable persistent cache degrades to a cache miss; the AsciiDoc emitter writes every AST node kind (TOC, index, bibliography, list and description items, table rows and cells, index terms); extension hot-reload is safe against disposal. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->

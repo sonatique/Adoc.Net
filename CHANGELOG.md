@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.54] - 2026-12-08
+
 ### Fixed
 
 - **Core** (`AdocEngine.ConvertFile`): the file's date attributes are set on the
