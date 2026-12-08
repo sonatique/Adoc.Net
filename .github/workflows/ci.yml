@@ -71,9 +71,15 @@ jobs:
           set -euo pipefail
           version=$(grep -m1 '<Version>' Directory.Build.props | sed 's/.*<Version>\(.*\)<\/Version>.*/\1/')
           dotnet tool install -g AdocNet.Tool --add-source artifacts/ --version "$version"
-          output=$(printf '= Title\n\nHello *world*.\n' | adocnet /dev/stdin)
-          printf '%s' "$output" | grep -q '<h1' || { echo "CLI emitted no document title"; exit 1; }
-          printf '%s' "$output" | grep -q '<strong>world</strong>' || { echo "CLI emitted no inline markup"; exit 1; }
+          # -o - writes to stdout (the default is <input>.html next to the input);
+          # -e writes the whole document, so the title's <h1> is in it.
+          input="$RUNNER_TEMP/smoke.adoc"
+          printf '= Title\n\nHello *world*.\n' > "$input"
+          output=$(adocnet -e -o - "$input")
+          # Here-strings, not pipes: under pipefail a grep -q that stops reading early
+          # can fail the writer with SIGPIPE once the output outgrows the pipe buffer.
+          grep -q '<h1' <<<"$output" || { echo "CLI emitted no document title"; exit 1; }
+          grep -q '<strong>world</strong>' <<<"$output" || { echo "CLI emitted no inline markup"; exit 1; }
           dotnet tool uninstall -g AdocNet.Tool
 
   parity-sweep:
