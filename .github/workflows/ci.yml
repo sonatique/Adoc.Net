@@ -64,10 +64,16 @@ jobs:
             artifacts/*.snupkg
 
       - name: Tool install test
+        # End-to-end smoke test of the packaged tool. Every step asserts: a missing
+        # tool, a crashed run or empty output must fail the job, not be swallowed.
         if: matrix.os == 'ubuntu-latest'
         run: |
-          dotnet tool install -g AdocNet.Tool --add-source artifacts/ --version $(grep '<Version>' Directory.Build.props | sed 's/.*<Version>\(.*\)<\/Version>.*/\1/')
-          echo '= Test' | adocnet /dev/stdin || true
+          set -euo pipefail
+          version=$(grep -m1 '<Version>' Directory.Build.props | sed 's/.*<Version>\(.*\)<\/Version>.*/\1/')
+          dotnet tool install -g AdocNet.Tool --add-source artifacts/ --version "$version"
+          output=$(printf '= Title\n\nHello *world*.\n' | adocnet /dev/stdin)
+          printf '%s' "$output" | grep -q '<h1' || { echo "CLI emitted no document title"; exit 1; }
+          printf '%s' "$output" | grep -q '<strong>world</strong>' || { echo "CLI emitted no inline markup"; exit 1; }
           dotnet tool uninstall -g AdocNet.Tool
 
   parity-sweep:
