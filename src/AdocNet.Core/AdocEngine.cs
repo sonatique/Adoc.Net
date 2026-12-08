@@ -207,12 +207,22 @@ public sealed partial class AdocEngine : IDisposable
     /// <param name="output">The stream to write the rendered output to.</param>
     /// <param name="options">Optional render options. Uses <see cref="RenderOptions.Default"/> when null.</param>
     public void Convert(string input, Stream output, RenderOptions? options = null)
+        => ConvertInternal(input, output, options, sourceFilePath: null);
+
+    /// <summary>
+    /// Shared conversion core. <paramref name="sourceFilePath"/> carries the file context that
+    /// <see cref="ConvertFile"/> adds (the mtime-derived date attributes) and doubles as a render
+    /// cache salt: the same text can render differently once the file's mtime changes, so a cache
+    /// entry keyed on the text alone would serve a stale date.
+    /// </summary>
+    private void ConvertInternal(string input, Stream output, RenderOptions? options, string? sourceFilePath)
     {
         var opts = options ?? RenderOptions.Default;
+        var cacheSalt = sourceFilePath is null ? null : BuildFileCacheSalt(sourceFilePath);
 
         if (!_enableCaching)
         {
-            ConvertUncached(input, output, opts);
+            ConvertUncached(input, output, opts, sourceFilePath);
             return;
         }
 
@@ -223,7 +233,7 @@ public sealed partial class AdocEngine : IDisposable
         // Check render cache first (skips parse + extensions + render)
         if (useRenderCache)
         {
-            var renderKey = CacheKeyBuilder.ComputeRenderKey(inputHash, Renderer.Format, opts);
+            var renderKey = CacheKeyBuilder.ComputeRenderKey(inputHash, Renderer.Format, opts, cacheSalt);
             if (_renderCache!.TryGet(renderKey, out var cachedBytes))
             {
                 var finalCached = RunOutputProcessors(cachedBytes);
@@ -251,7 +261,9 @@ public sealed partial class AdocEngine : IDisposable
         var hasExtensions = _documentProcessors.Count > 0 ||
                             _blockProcessors.Count > 0 ||
                             _inlineProcessors.Count > 0;
-        var useParseCache = !hasExtensions;
+        // A file context writes date attributes onto the document itself, so the parse cache
+        // must not hand out a shared AST for a file conversion.
+        var useParseCache = !hasExtensions && sourceFilePath is null;
 
         DocumentNode doc;
         if (useParseCache && _parseCache!.TryGet(inputHash, out var cachedDoc))
@@ -261,6 +273,8 @@ public sealed partial class AdocEngine : IDisposable
         else
         {
             doc = Parser(input);
+            if (sourceFilePath is not null)
+                FileDateAttributes.Apply(doc, sourceFilePath);
             if (useParseCache)
                 _parseCache!.Set(inputHash, doc);
         }
@@ -270,10 +284,19 @@ public sealed partial class AdocEngine : IDisposable
         // Render to buffer, optionally cache, run output processors, write
         using var buffer = new MemoryStream();
         Renderer.Render(doc, buffer, opts);
+
+        // Nothing needs an exact-length array here, so write the buffer in place instead of
+        // copying the whole document a second time.
+        if (!useRenderCache && _outputProcessors.Count == 0 && buffer.TryGetBuffer(out var segment))
+        {
+            output.Write(segment.Array!, segment.Offset, segment.Count);
+            return;
+        }
+
         var bytes = buffer.ToArray();
         if (useRenderCache)
         {
-            var rk = CacheKeyBuilder.ComputeRenderKey(inputHash, Renderer.Format, opts);
+            var rk = CacheKeyBuilder.ComputeRenderKey(inputHash, Renderer.Format, opts, cacheSalt);
             _renderCache!.Set(rk, bytes);
             GetPersistentCache()?.Save(rk, bytes);
         }
@@ -296,49 +319,28 @@ public sealed partial class AdocEngine : IDisposable
     /// <param name="options">Optional render options. Uses <see cref="RenderOptions.Default"/> when null.</param>
     public void ConvertFile(string inputPath, Stream output, RenderOptions? options = null)
     {
-        var text = File.ReadAllText(inputPath);
+        // The date attributes are set on the parsed document (FileDateAttributes), not injected
+        // into the text: injection shifted every diagnostic by the injected line count, defeated
+        // :skip-front-matter: detection, and produced a different attribute set from
+        // AdocParser.Parse with SourceFilePath.
+        ConvertInternal(File.ReadAllText(inputPath), output, options, inputPath);
+    }
 
-        // Inject :docdate: from file mtime UNLESS the source explicitly sets a date attribute
-        // or opts out via :reproducible:. Done as text injection so the parser's normal
-        // attribute-precedence rules apply (explicit source attributes still win).
-        if (!HasDateAttribute(text) && !HasReproducible(text))
+    /// <summary>
+    /// Render-cache salt for a file conversion: its identity plus last-write time.
+    /// </summary>
+    private static string BuildFileCacheSalt(string inputPath)
+    {
+        // A salt that cannot be built still has to be stable for identical input, and
+        // ConvertFile has already read the file, so the path itself is a safe fallback.
+        try
         {
-            var mtime = File.GetLastWriteTime(inputPath);
-            var dateStr = mtime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-            text = $":docdate: {dateStr}\n:docyear: {mtime.Year}\n" + text;
+            return $"{Path.GetFullPath(inputPath)}|{File.GetLastWriteTimeUtc(inputPath).Ticks}";
         }
-
-        Convert(text, output, options);
-    }
-
-    /// <summary>True if the source contains a <c>:docdate:</c> or <c>:revdate:</c> attribute entry.</summary>
-    private static bool HasDateAttribute(string text)
-    {
-        // Cheap line scan: matches start-of-line `:docdate:` or `:revdate:` (with optional !).
-        return ContainsAttributeEntry(text, "docdate") || ContainsAttributeEntry(text, "revdate");
-    }
-
-    /// <summary>True if the source contains a <c>:reproducible:</c> attribute entry.</summary>
-    private static bool HasReproducible(string text)
-    {
-        return ContainsAttributeEntry(text, "reproducible");
-    }
-
-    private static bool ContainsAttributeEntry(string text, string name)
-    {
-        // Match `:name:` (set) or `:!name:` / `:name!:` (unset) at start of any line
-        // (after optional leading whitespace). Plain string ops for netstandard2.0 portability.
-        foreach (var line in text.Split('\n'))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            var trimmed = line.TrimStart();
-            if (trimmed.Length < name.Length + 2 || trimmed[0] != ':') continue;
-            var inner = trimmed[1] == '!' ? trimmed.Substring(2) : trimmed.Substring(1);
-            if (inner.Length > name.Length &&
-                inner.StartsWith(name, StringComparison.Ordinal) &&
-                (inner[name.Length] == ':' || inner[name.Length] == '!'))
-                return true;
+            return inputPath;
         }
-        return false;
     }
 
     /// <summary>

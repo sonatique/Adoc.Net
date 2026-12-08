@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -12,6 +13,11 @@ namespace AdocNet.Caching;
 internal static class CacheKeyBuilder
 {
     /// <summary>
+    /// Reflected property lists, cached per options type: the reflection walk otherwise runs on
+    /// every cached conversion, and the metadata never changes for a given type.
+    /// </summary>
+    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> OptionsProperties = new();
+    /// <summary>
     /// Computes a SHA-256 hex string from the input text.
     /// Used as the parse cache key.
     /// </summary>
@@ -25,10 +31,19 @@ internal static class CacheKeyBuilder
     /// Computes a composite cache key from input hash, renderer format, and render options.
     /// Used as the render cache key.
     /// </summary>
-    internal static string ComputeRenderKey(string inputHash, string format, RenderOptions options)
+    /// <param name="inputHash">The input text hash.</param>
+    /// <param name="format">The renderer format.</param>
+    /// <param name="options">The render options.</param>
+    /// <param name="salt">
+    /// Extra state that changes the output without changing the text (a file conversion's
+    /// identity and last-write time, which drive the date attributes).
+    /// </param>
+    internal static string ComputeRenderKey(string inputHash, string format, RenderOptions options, string? salt = null)
     {
         var optionsHash = ComputeOptionsHash(options);
-        var composite = $"{inputHash}|{format}|{optionsHash}";
+        var composite = salt is null
+            ? $"{inputHash}|{format}|{optionsHash}"
+            : $"{inputHash}|{format}|{optionsHash}|{salt}";
         var bytes = Encoding.UTF8.GetBytes(composite);
         return ComputeSha256Hex(bytes);
     }
@@ -42,9 +57,13 @@ internal static class CacheKeyBuilder
         var sb = new StringBuilder();
         sb.Append(options.GetType().FullName);
 
-        var properties = options.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        // Sort by name for deterministic ordering across platforms
-        Array.Sort(properties, (a, b) => string.Compare(a.Name, b.Name, StringComparison.Ordinal));
+        var properties = OptionsProperties.GetOrAdd(options.GetType(), static type =>
+        {
+            var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+            // Sort by name for deterministic ordering across platforms.
+            Array.Sort(props, (a, b) => string.Compare(a.Name, b.Name, StringComparison.Ordinal));
+            return props;
+        });
 
         foreach (var prop in properties)
         {

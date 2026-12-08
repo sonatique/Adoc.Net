@@ -19,7 +19,10 @@ public static class DocumentRendererExtensions
     {
         using var ms = new MemoryStream();
         renderer.Render(doc, ms, options ?? RenderOptions.Default);
-        return Encoding.UTF8.GetString(ms.ToArray());
+        // Read the rendered bytes in place rather than copying the whole document to a new array.
+        return ms.TryGetBuffer(out var segment)
+            ? Encoding.UTF8.GetString(segment.Array!, segment.Offset, segment.Count)
+            : Encoding.UTF8.GetString(ms.ToArray());
     }
 
     /// <summary>

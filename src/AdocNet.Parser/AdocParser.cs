@@ -159,32 +159,8 @@ public static class AdocParser
         // document header (which already won via attribute precedence).
         if (filePath is not null)
         {
-            var attrs = parseResult.Document.Attributes;
-            bool reproducible = attrs.ContainsKey("reproducible");
-            bool explicitDocdate = attrs.TryGetValue("docdate", out var dd) &&
-                                   !string.IsNullOrWhiteSpace(dd) &&
-                                   !LooksLikeParserDefault(dd);
-            if (!reproducible && !explicitDocdate)
-            {
-                try
-                {
-                    var mtime = System.IO.File.GetLastWriteTime(filePath);
-                    var inv = System.Globalization.CultureInfo.InvariantCulture;
-                    // .NET "zzz" formats UTC offset as "+01:00"; asciidoctor (Ruby
-                    // strftime %z) formats it as "+0100" with no colon. Strip.
-                    var tz = mtime.ToString("zzz", inv).Replace(":", "");
-                    parseResult.Document.SetAttribute("docdate",
-                        mtime.ToString("yyyy-MM-dd", inv));
-                    parseResult.Document.SetAttribute("docyear",
-                        mtime.Year.ToString(inv));
-                    parseResult.Document.SetAttribute("doctime",
-                        mtime.ToString("HH:mm:ss", inv) + " " + tz);
-                    parseResult.Document.SetAttribute("docdatetime",
-                        mtime.ToString("yyyy-MM-dd HH:mm:ss", inv) + " " + tz);
-                }
-                catch (System.IO.IOException) { /* file moved/deleted between read+stat */ }
-                catch (UnauthorizedAccessException) { /* unreadable */ }
-            }
+            // Single shared implementation, also used by AdocEngine.ConvertFile.
+            FileDateAttributes.Apply(parseResult.Document, filePath);
 
             // Asciidoctor parity: file-path-derived intrinsic attributes.
             // docname     = basename without extension          (e.g. "chapter1")
@@ -281,17 +257,6 @@ public static class AdocParser
             shifted[i] = o.IsSynthetic ? o : o with { SourceLine = o.SourceLine + offset };
         }
         return shifted;
-    }
-
-    /// <summary>
-    /// True if the docdate string looks like a parser-default (today's date in YYYY-MM-DD).
-    /// Used to detect whether the document explicitly set :docdate: or whether it was
-    /// auto-populated by the parser — only the latter should be overridden by file mtime.
-    /// </summary>
-    private static bool LooksLikeParserDefault(string value)
-    {
-        var today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        return value == today;
     }
 
     /// <summary>

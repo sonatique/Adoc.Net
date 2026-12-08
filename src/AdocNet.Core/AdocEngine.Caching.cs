@@ -158,9 +158,11 @@ public sealed partial class AdocEngine
         return result;
     }
 
-    private void ConvertUncached(string input, Stream output, RenderOptions opts)
+    private void ConvertUncached(string input, Stream output, RenderOptions opts, string? sourceFilePath)
     {
         var doc = Parser(input);
+        if (sourceFilePath is not null)
+            FileDateAttributes.Apply(doc, sourceFilePath);
         RunExtensions(doc, opts);
 
         if (_outputProcessors.Count == 0)
