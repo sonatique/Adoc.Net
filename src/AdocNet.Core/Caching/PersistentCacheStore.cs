@@ -198,7 +198,18 @@ internal sealed class PersistentCacheStore
     {
         try
         {
-            var files = new DirectoryInfo(_cacheDir).GetFiles("*.bin");
+            var dir = new DirectoryInfo(_cacheDir);
+
+            // A process that ended between writing and renaming left its temp file, which
+            // nothing reads. The age check spares another process's write in progress.
+            var staleBefore = DateTime.UtcNow - TimeSpan.FromMinutes(10);
+            foreach (var temp in dir.GetFiles("*.tmp"))
+            {
+                if (temp.LastWriteTimeUtc < staleBefore)
+                    TryDeleteFile(temp.FullName);
+            }
+
+            var files = dir.GetFiles("*.bin");
             if (files.Length <= _maxEntries)
                 return;
 

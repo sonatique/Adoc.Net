@@ -157,6 +157,27 @@ public class PersistentCacheTests
             "Should evict oldest entries to stay within max");
     }
 
+    // ── Temp files left by an interrupted write ────────────────────────
+
+    [Test]
+    public void Save_DeletesTempFilesLeftByAnInterruptedWrite()
+    {
+        var cacheSubDir = Path.Combine(_tempDir, "v1");
+        Directory.CreateDirectory(cacheSubDir);
+        var orphan = Path.Combine(cacheSubDir, "old.bin.0123.tmp");
+        var inProgress = Path.Combine(cacheSubDir, "new.bin.4567.tmp");
+        File.WriteAllBytes(orphan, new byte[] { 1 });
+        File.WriteAllBytes(inProgress, new byte[] { 1 });
+        File.SetLastWriteTimeUtc(orphan, DateTime.UtcNow.AddHours(-1));
+
+        CreateStore().Save("key", new byte[] { 1, 2, 3 });
+
+        Assert.That(File.Exists(orphan), Is.False,
+            "a temp file nobody renamed is never read, so it must not pile up");
+        Assert.That(File.Exists(inProgress), Is.True,
+            "a recent temp file may be another process's write in progress");
+    }
+
     // ── An unusable cache location must not fail the render ────────────
 
     [Test]

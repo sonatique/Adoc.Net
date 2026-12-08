@@ -17,7 +17,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Caching**: an unwritable persistent cache (read-only or redirected profile
   directory, entries held by another process) degrades to a cache miss instead
   of failing a conversion that has already succeeded. Cache writes now use a
-  uniquely named temp file and an atomic replace on .NET 5+.
+  uniquely named temp file and an atomic replace on .NET 5+. A temp file left by
+  a write that was cut short is deleted by a later write once it is ten minutes
+  old.
 - **Emitter**: `toc::[]`, `index::[]`, bibliography entries, list and description
   items, table rows and cells, and every inline kind (index terms included) are
   emitted as their source form instead of an `// [emitter: unhandled …]` marker,
