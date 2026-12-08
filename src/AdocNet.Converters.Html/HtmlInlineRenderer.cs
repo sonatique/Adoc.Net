@@ -183,7 +183,7 @@ public sealed partial class HtmlRenderer
                                     SubstitutionKind.Replacements |
                                     SubstitutionKind.PostReplacements;
                     if (state.DocumentAttributes.ContainsKey("smartquotes")
-                        && state.DocumentAttributes.TryGetValue("smartquotes", out var sq) && sq.StartsWith("!"))
+                        && state.DocumentAttributes.TryGetValue("smartquotes", out var sq) && sq.StartsWith("!", StringComparison.Ordinal))
                         labelSubs &= ~SubstitutionKind.PostReplacements;
                     var labelInlines = InlineParser.Parse(linkMacro.Label!, labelSubs, state.DocumentAttributes);
                     RenderInlines(sb, labelInlines, linkMacro.Label!, footnotes, state);
@@ -304,7 +304,7 @@ public sealed partial class HtmlRenderer
                         var ixSubs = SubstitutionKind.Quotes |
                                      SubstitutionKind.Replacements |
                                      SubstitutionKind.PostReplacements;
-                        if (state.DocumentAttributes.TryGetValue("smartquotes", out var sq2) && sq2.StartsWith("!"))
+                        if (state.DocumentAttributes.TryGetValue("smartquotes", out var sq2) && sq2.StartsWith("!", StringComparison.Ordinal))
                             ixSubs &= ~SubstitutionKind.PostReplacements;
                         var ixLabelInlines = InlineParser.Parse(interXref.Label, ixSubs, state.DocumentAttributes);
                         RenderInlines(sb, ixLabelInlines, interXref.Label, footnotes, state);

@@ -206,7 +206,7 @@ internal static class InlineParser
                 if (doMacros)
                 {
                     var escSpan = text.AsSpan(i + 1, Math.Min(8, endIndex - i - 1));
-                    if (escSpan.StartsWith("https://") || escSpan.StartsWith("http://"))
+                    if (escSpan.StartsWith("https://", StringComparison.Ordinal) || escSpan.StartsWith("http://", StringComparison.Ordinal))
                     {
                         // Skip the backslash, let the URL pass through as plain text
                         i++; // skip '\', next iteration will see 'h' but we need to prevent autolink
@@ -354,7 +354,7 @@ internal static class InlineParser
             if (doMacros && c == 'p')
             {
                 var remaining = text.AsSpan(i, Math.Min(6, endIndex - i));
-                if (remaining.StartsWith("pass:"))
+                if (remaining.StartsWith("pass:", StringComparison.Ordinal))
                 {
                     // Find the opening bracket to determine if there are substitution names
                     int openBracket = IndexOf(text, '[', i + 5, endIndex);
@@ -466,10 +466,10 @@ internal static class InlineParser
             if (doMacros && c == 'h')
             {
                 var remaining = text.AsSpan(i, Math.Min(8, endIndex - i));
-                if (remaining.StartsWith("https://") || remaining.StartsWith("http://"))
+                if (remaining.StartsWith("https://", StringComparison.Ordinal) || remaining.StartsWith("http://", StringComparison.Ordinal))
                 {
                     // Determine scheme length to check for host component
-                    int schemeEnd = i + (remaining.StartsWith("https://") ? 8 : 7);
+                    int schemeEnd = i + (remaining.StartsWith("https://", StringComparison.Ordinal) ? 8 : 7);
                     // Don't auto-link bare scheme-only URLs (e.g., "https://" with no host)
                     if (schemeEnd >= endIndex || char.IsWhiteSpace(text[schemeEnd]) || text[schemeEnd] == '_' || text[schemeEnd] == '*' || text[schemeEnd] == '[')
                     {
@@ -792,7 +792,7 @@ internal static class InlineParser
                         var attrStr = text[(i + 1)..closeBracket];
                         string? spanId = null;
                         List<string> roles;
-                        if (attrStr.StartsWith("#"))
+                        if (attrStr.StartsWith("#", StringComparison.Ordinal))
                         {
                             // Extract id: everything from # to the first . or end
                             int dotPos = attrStr.IndexOf('.', 1);
@@ -1252,22 +1252,22 @@ internal static class InlineParser
         string? macroName = null;
         int colonOffset = 0;
 
-        if (span.StartsWith("link:") && (span.Length < 6 || span[5] != ':'))
+        if (span.StartsWith("link:", StringComparison.Ordinal) && (span.Length < 6 || span[5] != ':'))
         {
             macroName = "link";
             colonOffset = 5; // position after "link:"
         }
-        else if (span.StartsWith("image:") && (span.Length < 7 || span[6] != ':'))
+        else if (span.StartsWith("image:", StringComparison.Ordinal) && (span.Length < 7 || span[6] != ':'))
         {
             macroName = "image";
             colonOffset = 6; // position after "image:"
         }
-        else if (span.StartsWith("anchor:") && (span.Length < 8 || span[7] != ':'))
+        else if (span.StartsWith("anchor:", StringComparison.Ordinal) && (span.Length < 8 || span[7] != ':'))
         {
             macroName = "anchor";
             colonOffset = 7; // position after "anchor:"
         }
-        else if (span.StartsWith("mailto:") && (span.Length < 8 || span[7] != ':'))
+        else if (span.StartsWith("mailto:", StringComparison.Ordinal) && (span.Length < 8 || span[7] != ':'))
         {
             macroName = "mailto";
             colonOffset = 7; // position after "mailto:"
@@ -1406,7 +1406,7 @@ internal static class InlineParser
         endPos = pos;
 
         var span = text.AsSpan(pos, Math.Min(10, endIndex - pos));
-        if (!span.StartsWith("footnote:")) return false;
+        if (!span.StartsWith("footnote:", StringComparison.Ordinal)) return false;
 
         // Ensure it's not a block macro (footnote::)
         int afterColon = pos + 9; // position after "footnote:"
@@ -1460,7 +1460,7 @@ internal static class InlineParser
         endPos = pos;
 
         var span = text.AsSpan(pos, Math.Min(5, endIndex - pos));
-        if (!span.StartsWith("xref:")) return false;
+        if (!span.StartsWith("xref:", StringComparison.Ordinal)) return false;
 
         // Ensure it's not a block macro (xref::)
         int afterColon = pos + 5;

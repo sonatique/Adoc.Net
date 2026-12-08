@@ -630,14 +630,14 @@ internal static class IncludeExpander
     private static bool TryHandleConditional(string line, Stack<bool> condStack, IReadOnlyDictionary<string, string>? attributes)
     {
         // endif::[] or endif::name[]
-        if (line.StartsWith("endif::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]"))
+        if (line.StartsWith("endif::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]", StringComparison.Ordinal))
         {
             if (condStack.Count > 0) condStack.Pop();
             return true;
         }
 
         // ifdef::name[] (block form only — empty brackets)
-        if (line.StartsWith("ifdef::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]"))
+        if (line.StartsWith("ifdef::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]", StringComparison.Ordinal))
         {
             var attrName = ExtractConditionalAttribute(line, "ifdef::".Length);
             bool active = attributes?.ContainsKey(attrName) == true;
@@ -646,7 +646,7 @@ internal static class IncludeExpander
         }
 
         // ifndef::name[]
-        if (line.StartsWith("ifndef::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]"))
+        if (line.StartsWith("ifndef::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]", StringComparison.Ordinal))
         {
             var attrName = ExtractConditionalAttribute(line, "ifndef::".Length);
             bool active = attributes?.ContainsKey(attrName) != true;
@@ -819,7 +819,7 @@ internal static class IncludeExpander
                     {
                         var nameAndBracket = afterPrefix["tag::".Length..];
                         var bracketIdx = nameAndBracket.IndexOf('[');
-                        if (bracketIdx > 0 && nameAndBracket.EndsWith("[]"))
+                        if (bracketIdx > 0 && nameAndBracket.EndsWith("[]", StringComparison.Ordinal))
                         {
                             markerTag = nameAndBracket[..bracketIdx];
                             isStartMarker = true;
@@ -829,7 +829,7 @@ internal static class IncludeExpander
                     {
                         var nameAndBracket = afterPrefix["end::".Length..];
                         var bracketIdx = nameAndBracket.IndexOf('[');
-                        if (bracketIdx > 0 && nameAndBracket.EndsWith("[]"))
+                        if (bracketIdx > 0 && nameAndBracket.EndsWith("[]", StringComparison.Ordinal))
                         {
                             markerTag = nameAndBracket[..bracketIdx];
                             isEndMarker = true;

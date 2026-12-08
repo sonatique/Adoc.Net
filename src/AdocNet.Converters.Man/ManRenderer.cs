@@ -80,7 +80,7 @@ public sealed partial class ManRenderer : IDocumentRenderer
         {
             var title = document.Title;
             var parenIdx = title.LastIndexOf('(');
-            if (parenIdx > 0 && title.EndsWith(")"))
+            if (parenIdx > 0 && title.EndsWith(")", StringComparison.Ordinal))
             {
                 name = title.Substring(0, parenIdx).Trim().ToUpperInvariant();
                 section = title.Substring(parenIdx + 1, title.Length - parenIdx - 2);

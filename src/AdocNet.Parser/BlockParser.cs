@@ -625,7 +625,7 @@ internal static class BlockParser
                 int lastNonEmpty = quoteLines.Count - 1;
                 while (lastNonEmpty >= 0 && string.IsNullOrWhiteSpace(quoteLines[lastNonEmpty]))
                     lastNonEmpty--;
-                if (lastNonEmpty >= 0 && quoteLines[lastNonEmpty].StartsWith("-- "))
+                if (lastNonEmpty >= 0 && quoteLines[lastNonEmpty].StartsWith("-- ", StringComparison.Ordinal))
                 {
                     quoteAttribution = quoteLines[lastNonEmpty][3..].Trim();
                     quoteLines.RemoveAt(lastNonEmpty);
@@ -919,7 +919,7 @@ internal static class BlockParser
             }
 
             // [quote] or [quote, attribution] or [quote, attribution, citation source] attribute line.
-            if (line.StartsWith("[quote") && line.EndsWith("]") && (line.Length == 7 || line[6] is ',' or ']'))
+            if (line.StartsWith("[quote", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal) && (line.Length == 7 || line[6] is ',' or ']'))
             {
                 FlushParagraph(currentContainer, paragraphLines, ref paragraphStartLine, lineNumber - 1, document.Attributes);
                 listFrames.Clear();
@@ -940,7 +940,7 @@ internal static class BlockParser
             }
 
             // [verse] or [verse, attribution] or [verse, attribution, citation source] attribute line.
-            if (line.StartsWith("[verse") && line.EndsWith("]") && (line.Length == 7 || line[6] is ',' or ']'))
+            if (line.StartsWith("[verse", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal) && (line.Length == 7 || line[6] is ',' or ']'))
             {
                 FlushParagraph(currentContainer, paragraphLines, ref paragraphStartLine, lineNumber - 1, document.Attributes);
                 listFrames.Clear();
@@ -961,7 +961,7 @@ internal static class BlockParser
             }
 
             // [example] block style attribute — sets pending flag for chameleon routing.
-            if (line.StartsWith("[example") && line.EndsWith("]") && (line.Length == 9 || line[8] is ',' or '%' or ']'))
+            if (line.StartsWith("[example", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal) && (line.Length == 9 || line[8] is ',' or '%' or ']'))
             {
                 FlushParagraph(currentContainer, paragraphLines, ref paragraphStartLine, lineNumber - 1, document.Attributes);
                 listFrames.Clear();
@@ -976,7 +976,7 @@ internal static class BlockParser
             // inner content emits as a <div class="exampleblock"> wrapper. The
             // primary/secondary role handling on inner [source,...,role="..."]
             // blocks already works via the standard attribute parser.
-            if (line == "[tabs]" || (line.StartsWith("[tabs,") && line.EndsWith("]")))
+            if (line == "[tabs]" || (line.StartsWith("[tabs,", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal)))
             {
                 FlushParagraph(currentContainer, paragraphLines, ref paragraphStartLine, lineNumber - 1, document.Attributes);
                 listFrames.Clear();
@@ -986,7 +986,7 @@ internal static class BlockParser
             }
 
             // [listing] block style attribute.
-            if (line.StartsWith("[listing") && line.EndsWith("]") && (line.Length == 9 || line[8] is ',' or '%' or ']'))
+            if (line.StartsWith("[listing", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal) && (line.Length == 9 || line[8] is ',' or '%' or ']'))
             {
                 FlushParagraph(currentContainer, paragraphLines, ref paragraphStartLine, lineNumber - 1, document.Attributes);
                 listFrames.Clear();
@@ -996,7 +996,7 @@ internal static class BlockParser
             }
 
             // [literal] block style attribute.
-            if (line.StartsWith("[literal") && line.EndsWith("]") && (line.Length == 9 || line[8] is ',' or '%' or ']'))
+            if (line.StartsWith("[literal", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal) && (line.Length == 9 || line[8] is ',' or '%' or ']'))
             {
                 FlushParagraph(currentContainer, paragraphLines, ref paragraphStartLine, lineNumber - 1, document.Attributes);
                 listFrames.Clear();
@@ -1006,7 +1006,7 @@ internal static class BlockParser
             }
 
             // [sidebar] block style attribute.
-            if (line.StartsWith("[sidebar") && line.EndsWith("]") && (line.Length == 9 || line[8] is ',' or '%' or ']'))
+            if (line.StartsWith("[sidebar", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal) && (line.Length == 9 || line[8] is ',' or '%' or ']'))
             {
                 FlushParagraph(currentContainer, paragraphLines, ref paragraphStartLine, lineNumber - 1, document.Attributes);
                 listFrames.Clear();
@@ -1759,18 +1759,7 @@ internal static class BlockParser
                         }
                     }
 
-                    for (int cl = 0; cl < strippedLines.Length; cl++)
-                    {
-                        if (strippedLines[cl].StartsWith('\\') &&
-                            (strippedLines[cl].AsSpan(1).StartsWith("ifdef::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("ifndef::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("endif::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("ifeval::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("include::")))
-                        {
-                            strippedLines[cl] = strippedLines[cl][1..];
-                        }
-                    }
+                    PreprocessorDirectiveEscapes.Strip(strippedLines);
 
                     fenceContent = string.Join("\n", strippedLines);
                 }
@@ -2017,19 +2006,7 @@ internal static class BlockParser
                         }
                     }
 
-                    // Strip escaped preprocessor directives in verbatim blocks
-                    for (int cl = 0; cl < strippedLines.Length; cl++)
-                    {
-                        if (strippedLines[cl].StartsWith('\\') &&
-                            (strippedLines[cl].AsSpan(1).StartsWith("ifdef::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("ifndef::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("endif::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("ifeval::") ||
-                             strippedLines[cl].AsSpan(1).StartsWith("include::")))
-                        {
-                            strippedLines[cl] = strippedLines[cl][1..];
-                        }
-                    }
+                    PreprocessorDirectiveEscapes.Strip(strippedLines);
 
                     rawContent = string.Join("\n", strippedLines);
                 }
@@ -2234,11 +2211,11 @@ internal static class BlockParser
                 {
                     var nextLine = lines[i + 1];
                     // Stop if the next line is a structural element
-                    if (nextLine.StartsWith("= ") || nextLine.StartsWith("== ") || nextLine.StartsWith("=== ")
-                        || nextLine.StartsWith("==== ") || nextLine.StartsWith("===== ")
-                        || nextLine.StartsWith("* ") || nextLine.StartsWith(". ") || nextLine.StartsWith("- ")
-                        || nextLine.StartsWith("----") || nextLine.StartsWith("....", StringComparison.Ordinal)
-                        || nextLine.StartsWith("|===")
+                    if (nextLine.StartsWith("= ", StringComparison.Ordinal) || nextLine.StartsWith("== ", StringComparison.Ordinal) || nextLine.StartsWith("=== ", StringComparison.Ordinal)
+                        || nextLine.StartsWith("==== ", StringComparison.Ordinal) || nextLine.StartsWith("===== ", StringComparison.Ordinal)
+                        || nextLine.StartsWith("* ", StringComparison.Ordinal) || nextLine.StartsWith(". ", StringComparison.Ordinal) || nextLine.StartsWith("- ", StringComparison.Ordinal)
+                        || nextLine.StartsWith("----", StringComparison.Ordinal) || nextLine.StartsWith("....", StringComparison.Ordinal)
+                        || nextLine.StartsWith("|===", StringComparison.Ordinal)
                         || TryParseInlineAdmonition(nextLine, out _, out _))
                         break;
                     admonLines.Add(nextLine);
@@ -3014,9 +2991,9 @@ internal static class BlockParser
 
                         // Stop at section headings (= ...)
                         if (peekLine.Length >= 3 && peekLine[0] == '=' && peekLine[1] == '=' && peekLine[2] == ' ') break;
-                        if (peekLine.Length >= 4 && peekLine.StartsWith("=== ")) break;
-                        if (peekLine.Length >= 5 && peekLine.StartsWith("==== ")) break;
-                        if (peekLine.Length >= 6 && peekLine.StartsWith("===== ")) break;
+                        if (peekLine.Length >= 4 && peekLine.StartsWith("=== ", StringComparison.Ordinal)) break;
+                        if (peekLine.Length >= 5 && peekLine.StartsWith("==== ", StringComparison.Ordinal)) break;
+                        if (peekLine.Length >= 6 && peekLine.StartsWith("===== ", StringComparison.Ordinal)) break;
 
                         // Stop at description list items (term::)
                         if (TryParseDescriptionItem(peekLine, out _, out _, out _)) break;
@@ -3031,12 +3008,12 @@ internal static class BlockParser
                         if (peekLine.Trim() == "+") break;
 
                         // Stop at admonitions (NOTE:, TIP:, etc.)
-                        if (peekLine.StartsWith("NOTE:") || peekLine.StartsWith("TIP:") ||
-                            peekLine.StartsWith("IMPORTANT:") || peekLine.StartsWith("WARNING:") ||
-                            peekLine.StartsWith("CAUTION:")) break;
+                        if (peekLine.StartsWith("NOTE:", StringComparison.Ordinal) || peekLine.StartsWith("TIP:", StringComparison.Ordinal) ||
+                            peekLine.StartsWith("IMPORTANT:", StringComparison.Ordinal) || peekLine.StartsWith("WARNING:", StringComparison.Ordinal) ||
+                            peekLine.StartsWith("CAUTION:", StringComparison.Ordinal)) break;
 
                         // Stop at attribute entries ([source], [,lang], etc.)
-                        if (peekLine.StartsWith("[") && peekLine.EndsWith("]")) break;
+                        if (peekLine.StartsWith("[", StringComparison.Ordinal) && peekLine.EndsWith("]", StringComparison.Ordinal)) break;
 
                         // This is a continuation line
                         continuationLines.Add(peekLine);
@@ -3551,20 +3528,20 @@ internal static class BlockParser
         blockId = null;
         roles = null;
         highlight = null;
-        if (!line.EndsWith("]"))
+        if (!line.EndsWith("]", StringComparison.Ordinal))
         {
             language = null;
             return false;
         }
 
         // Shorthand: [,lang] is equivalent to [source,lang]
-        if (line.StartsWith("[,") && line.Length > 3)
+        if (line.StartsWith("[,", StringComparison.Ordinal) && line.Length > 3)
         {
             language = line[2..^1].Trim();
             return true;
         }
 
-        if (!line.StartsWith("[source"))
+        if (!line.StartsWith("[source", StringComparison.Ordinal))
         {
             language = null;
             return false;
@@ -3616,7 +3593,7 @@ internal static class BlockParser
             language = null;
             return true;
         }
-        if (content.StartsWith("source,"))
+        if (content.StartsWith("source,", StringComparison.Ordinal))
         {
             var langPart = content[7..];
             // Only take the first positional parameter (the language);
@@ -3748,12 +3725,12 @@ internal static class BlockParser
         var itemText = text;
         if (kind == ListKind.Unordered && text.Length >= 3)
         {
-            if (text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("[*] "))
+            if (text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("[*] ", StringComparison.Ordinal))
             {
                 checkedState = true;
                 itemText = text[4..];
             }
-            else if (text.StartsWith("[ ] "))
+            else if (text.StartsWith("[ ] ", StringComparison.Ordinal))
             {
                 checkedState = false;
                 itemText = text[4..];
@@ -4759,7 +4736,7 @@ internal static class BlockParser
 
         int width = 1;
         // "20%" is a percentage width; Asciidoctor uses the number as the column's weight.
-        if (widthStr.EndsWith("%")) widthStr = widthStr[..^1];
+        if (widthStr.EndsWith("%", StringComparison.Ordinal)) widthStr = widthStr[..^1];
         if (widthStr.Length > 0 && int.TryParse(widthStr, out int parsed) && parsed > 0)
             width = parsed;
 
@@ -5559,9 +5536,9 @@ internal static class BlockParser
     /// </summary>
     private static string ApplyLineContinuation(string value, string[] lines, ref int i)
     {
-        while (value.EndsWith(" \\") || value == "\\")
+        while (value.EndsWith(" \\", StringComparison.Ordinal) || value == "\\")
         {
-            value = value.EndsWith(" \\") ? value[..^2] : "";
+            value = value.EndsWith(" \\", StringComparison.Ordinal) ? value[..^2] : "";
             if (i + 1 >= lines.Length)
                 break;
             var nextLine = lines[i + 1].Trim();
@@ -5573,7 +5550,7 @@ internal static class BlockParser
             i++;
             // " + \" keeps a hard line break (Asciidoctor joins with LF after a trailing " +").
             value = value.Length == 0 ? nextLine
-                : value.EndsWith(" +") ? value + "\n" + nextLine
+                : value.EndsWith(" +", StringComparison.Ordinal) ? value + "\n" + nextLine
                 : value + " " + nextLine;
         }
         return value;
@@ -5820,11 +5797,11 @@ internal static class BlockParser
     private static bool IsSectionHeader(string line)
     {
         return (line.Length >= 3 && line[0] == '='
-            && (line.StartsWith("= ") || line.StartsWith("== ") || line.StartsWith("=== ")
-                || line.StartsWith("==== ") || line.StartsWith("===== ")))
+            && (line.StartsWith("= ", StringComparison.Ordinal) || line.StartsWith("== ", StringComparison.Ordinal) || line.StartsWith("=== ", StringComparison.Ordinal)
+                || line.StartsWith("==== ", StringComparison.Ordinal) || line.StartsWith("===== ", StringComparison.Ordinal)))
             || (line.Length >= 3 && line[0] == '#'
-            && (line.StartsWith("# ") || line.StartsWith("## ") || line.StartsWith("### ")
-                || line.StartsWith("#### ") || line.StartsWith("##### ") || line.StartsWith("###### ")));
+            && (line.StartsWith("# ", StringComparison.Ordinal) || line.StartsWith("## ", StringComparison.Ordinal) || line.StartsWith("### ", StringComparison.Ordinal)
+                || line.StartsWith("#### ", StringComparison.Ordinal) || line.StartsWith("##### ", StringComparison.Ordinal) || line.StartsWith("###### ", StringComparison.Ordinal)));
     }
 
     /// <summary>
@@ -5987,7 +5964,7 @@ internal static class BlockParser
         text = string.Empty;
 
         // Must start with "- [[["
-        if (!line.StartsWith("- [[["))
+        if (!line.StartsWith("- [[[", StringComparison.Ordinal))
             return false;
 
         // Find closing ]]]

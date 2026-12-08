@@ -1668,7 +1668,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
     private static string StripTrailingCommentMarker(string line)
     {
         var trimmed = line.TrimEnd();
-        if (trimmed.EndsWith("//"))
+        if (trimmed.EndsWith("//", StringComparison.Ordinal))
             return trimmed[..^2];
         if (trimmed.EndsWith('#'))
             return trimmed[..^1];
