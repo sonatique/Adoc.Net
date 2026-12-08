@@ -12,8 +12,10 @@ internal sealed class ExtensionHotReloader : IDisposable
     private readonly string _extensionDirectory;
     private readonly Action<string>? _onWarning;
     private readonly FileSystemWatcher _watcher;
+    /// <summary>Serializes the debounce-timer swap against FileSystemWatcher callbacks and Dispose.</summary>
+    private readonly object _gate = new();
     private Timer? _debounceTimer;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     /// <summary>Debounce delay in milliseconds.</summary>
     internal const int DebounceMs = 500;
@@ -46,9 +48,16 @@ internal sealed class ExtensionHotReloader : IDisposable
 
     private void OnDllChanged(object sender, FileSystemEventArgs e)
     {
-        // Reset debounce timer on every event
-        _debounceTimer?.Dispose();
-        _debounceTimer = new Timer(OnDebounceElapsed, null, DebounceMs, Timeout.Infinite);
+        // Reset the debounce timer on every event. Watcher callbacks arrive on thread-pool
+        // threads and can overlap, so the swap is serialized with Dispose: without the lock a
+        // concurrent Dispose can free the timer another callback just installed (lost reload),
+        // or install one after the field was cleared (timer leak).
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _debounceTimer?.Dispose();
+            _debounceTimer = new Timer(OnDebounceElapsed, null, DebounceMs, Timeout.Infinite);
+        }
     }
 
     private void OnDebounceElapsed(object? state)
@@ -68,17 +77,20 @@ internal sealed class ExtensionHotReloader : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
 
-        _watcher.EnableRaisingEvents = false;
-        _watcher.Changed -= OnDllChanged;
-        _watcher.Created -= OnDllChanged;
-        _watcher.Deleted -= OnDllChanged;
-        _watcher.Dispose();
+            _watcher.EnableRaisingEvents = false;
+            _watcher.Changed -= OnDllChanged;
+            _watcher.Created -= OnDllChanged;
+            _watcher.Deleted -= OnDllChanged;
+            _watcher.Dispose();
 
-        _debounceTimer?.Dispose();
-        _debounceTimer = null;
+            _debounceTimer?.Dispose();
+            _debounceTimer = null;
+        }
     }
 }
 #endif
