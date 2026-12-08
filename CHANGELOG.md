@@ -21,7 +21,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Emitter**: `toc::[]`, `index::[]`, bibliography entries, list and description
   items, table rows and cells, and every inline kind (index terms included) are
   emitted as their source form instead of an `// [emitter: unhandled …]` marker,
-  so editing a document through the emitter no longer corrupts those nodes.
+  so editing a document through the emitter no longer corrupts those nodes. A
+  section holding bibliography entries keeps its `[bibliography]` line, so the
+  entries parse back as bibliography entries.
   `Emit(AstNode)` is now complete for every concrete AST node type, and a
   reflection-driven test fails if a new node type is added without an emitter.
 - **Extensions**: hot-reload serialises its debounce timer against disposal, so a

@@ -1,3 +1,4 @@
+using AdocNet.Ast;
 using AdocNet.Emitter;
 using AdocNet.Parser;
 
@@ -64,5 +65,17 @@ public class EmitterSynthesisCoverageTests
 
         Assert.That(emitted, Does.Contain(expected),
             $"[{name}] emitted source does not carry {expected}:\n{emitted}");
+    }
+
+    [Test]
+    public void Bibliography_entries_stay_bibliography_entries_after_a_round_trip()
+    {
+        var doc = AdocParser.Parse(
+            "[bibliography]\n== References\n\n- [[[knuth]]] Knuth, D. _The Art of Computer Programming_.").Document;
+        var again = AdocParser.Parse(Emitter.Emit(doc)).Document;
+
+        var section = again.Children.OfType<SectionNode>().Single();
+        Assert.That(section.Children.OfType<BibliographyEntryNode>().Select(e => e.RefId), Is.EqualTo(new[] { "knuth" }),
+            "the section must keep its [bibliography] line, or its entries re-parse as a plain list");
     }
 }
