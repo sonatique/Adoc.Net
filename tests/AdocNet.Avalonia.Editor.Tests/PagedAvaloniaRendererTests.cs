@@ -255,6 +255,30 @@ public class PagedAvaloniaRendererTests
     }
 
     [AvaloniaTest]
+    public void Pdf_pages_place_the_block_after_a_new_picture_below_it()
+    {
+        // A file never shown before: its picture is still decoding when the page is laid out.
+        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "adocnet-paged-" + System.Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "tall.svg"),
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"300\"><rect width=\"40\" height=\"300\" fill=\"red\"/></svg>");
+            var (layout, pdf, options) = Themed("= Doc\n\nimage::tall.svg[Tall]\n\nAfter.\n", new PdfRenderOptions { BaseDirectory = dir });
+
+            var page = new PagedAvaloniaRenderer(new AvaloniaRenderer { BaseDirectory = dir }).RenderPages(layout, pdf, options)[0];
+
+            var tops = Pieces(page).ToDictionary(p => (SourceRange)p.Tag!, Canvas.GetTop);
+            Assert.That(tops[layout.Children[1].Source] - tops[layout.Children[0].Source], Is.GreaterThanOrEqualTo(300),
+                "the paragraph starts below the picture, not over it");
+        }
+        finally
+        {
+            System.IO.Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
     public void A_block_split_by_the_pdf_continues_on_the_next_page_between_lines()
     {
         // Hard line breaks: headless drawing does not wrap, but it does lay out explicit lines.
