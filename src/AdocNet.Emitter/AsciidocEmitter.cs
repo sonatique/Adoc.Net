@@ -34,7 +34,8 @@ public sealed class AsciidocEmitter
     /// <summary>
     /// Emits <paramref name="node"/> to a string using the given options.
     /// Block nodes emit whole lines ending in a line feed; inline nodes emit exactly
-    /// their inline source with no terminator.
+    /// their inline source with no terminator; a table cell emits its cell fragment
+    /// (for example <c>|value</c>) with no terminator.
     /// </summary>
     public string Emit(AstNode node, EmitOptions? options = null)
     {
@@ -135,6 +136,20 @@ public sealed class AsciidocEmitter
                 break;
             case BibliographyEntryNode bibliography:
                 NavigationBlockEmitter.EmitBibliographyEntry(bibliography, ctx);
+                break;
+            case ListItemNode listItem:
+                // A bare item has no parent list to read the marker style from, so it is
+                // emitted at depth 1 with the default unordered marker (EmitOptions).
+                ListEmitter.EmitItem(listItem, ctx, depth: 1, ListKind.Unordered);
+                break;
+            case DescriptionItemNode descriptionItem:
+                ListEmitter.EmitDescriptionItem(descriptionItem, ctx);
+                break;
+            case TableRowNode tableRow:
+                TableEmitter.EmitRow(tableRow, ctx);
+                break;
+            case TableCellNode tableCell:
+                TableEmitter.EmitCell(tableCell, ctx);
                 break;
             case InlineNode inline:
                 // This entry point takes any AstNode, so callers can serialise a single

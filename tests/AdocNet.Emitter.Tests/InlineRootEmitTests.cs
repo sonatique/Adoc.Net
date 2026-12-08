@@ -129,6 +129,16 @@ public class InlineRootEmitTests
             Is.EqualTo("latexmath:[x^2]"));
 
     [Test]
+    public void Visible_index_term_uses_double_parentheses()
+        => Assert.That(Emit(new IndexTermNode { Terms = ["term", "sub"] }),
+            Is.EqualTo("((term, sub))"));
+
+    [Test]
+    public void Hidden_index_term_uses_triple_parentheses()
+        => Assert.That(Emit(new IndexTermHiddenNode { Terms = ["term"] }),
+            Is.EqualTo("(((term)))"));
+
+    [Test]
     public void No_inline_kind_reaches_an_unhandled_marker()
     {
         foreach (var node in EveryInlineKind())
@@ -164,5 +174,7 @@ public class InlineRootEmitTests
         yield return new FootnoteInlineNode { Text = "f" };
         yield return new InlineAnchorNode { Id = "a" };
         yield return new StemInlineNode { StemType = "latexmath", Content = "x" };
+        yield return new IndexTermNode { Terms = ["term"] };
+        yield return new IndexTermHiddenNode { Terms = ["term"] };
     }
 }

@@ -162,6 +162,14 @@ internal static class InlineEmitter
                 ctx.Output.Append(']');
                 break;
 
+            case IndexTermNode indexTerm:
+                EmitIndexTerm(indexTerm.Terms, "((", "))", ctx);
+                break;
+
+            case IndexTermHiddenNode hiddenIndexTerm:
+                EmitIndexTerm(hiddenIndexTerm.Terms, "(((", ")))", ctx);
+                break;
+
             default:
                 // Unknown inline type: emit a sentinel that round-trip tests
                 // will surface as a structural diff.
@@ -170,6 +178,16 @@ internal static class InlineEmitter
                 ctx.Output.Append('>');
                 break;
         }
+    }
+
+    private static void EmitIndexTerm(
+        IReadOnlyList<string> terms, string open, string close, EmitContext ctx)
+    {
+        // The parser splits the bracketed text on commas and trims each term, so the
+        // ", "-joined form re-parses to the same term list.
+        ctx.Output.Append(open);
+        ctx.Output.Append(string.Join(", ", terms));
+        ctx.Output.Append(close);
     }
 
     private static void EmitInlineRolePrefix(IReadOnlyList<string>? roles, EmitContext ctx)

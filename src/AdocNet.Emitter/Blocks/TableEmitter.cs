@@ -32,7 +32,7 @@ internal static class TableEmitter
         ctx.Output.Append("|===\n");
     }
 
-    private static void EmitRow(TableRowNode row, EmitContext ctx)
+    internal static void EmitRow(TableRowNode row, EmitContext ctx)
     {
         foreach (var child in row.Children)
         {
@@ -42,7 +42,7 @@ internal static class TableEmitter
         ctx.Output.Append('\n');
     }
 
-    private static void EmitCell(TableCellNode cell, EmitContext ctx)
+    internal static void EmitCell(TableCellNode cell, EmitContext ctx)
     {
         bool hasPrefix = cell.ColSpan > 1 || cell.RowSpan > 1
             || cell.Alignment is not null

@@ -18,55 +18,66 @@ internal static class ListEmitter
 
     private static void EmitItems(ListNode list, EmitContext ctx, int depth)
     {
-        char marker = list.ListKind == ListKind.Unordered
-            ? ctx.Options.UnorderedListMarker
-            : '.';
-
         foreach (var child in list.Children)
         {
             if (child is not ListItemNode item) continue;
+            EmitItem(item, ctx, depth, list.ListKind);
+        }
+    }
 
-            // Marker line: marker × depth + space + item text.
-            for (int i = 0; i < depth; i++)
-                ctx.Output.Append(marker);
-            ctx.Output.Append(' ');
+    /// <summary>
+    /// Emits one list item at <paramref name="depth"/>, including any nested lists or
+    /// continuation blocks attached to it. Shared with the root dispatch in
+    /// <see cref="AsciidocEmitter"/>, which can be handed a bare <see cref="ListItemNode"/>
+    /// with no parent list to read the marker style from, so the caller supplies
+    /// <paramref name="kind"/>.
+    /// </summary>
+    internal static void EmitItem(ListItemNode item, EmitContext ctx, int depth, ListKind kind)
+    {
+        char marker = kind == ListKind.Unordered
+            ? ctx.Options.UnorderedListMarker
+            : '.';
 
-            // Optional checklist prefix.
-            if (item.Checked is bool checkedState)
-                ctx.Output.Append(checkedState ? "[x] " : "[ ] ");
+        // Marker line: marker × depth + space + item text.
+        for (int i = 0; i < depth; i++)
+            ctx.Output.Append(marker);
+        ctx.Output.Append(' ');
 
-            // Prefer the raw Text over synthesised inlines for the same
-            // reason as ParagraphEmitter — the parser keeps literal source
-            // there (e.g. `--` vs the post-replacement em-dash) and using
-            // it directly gives a byte-faithful round-trip.
-            if (!string.IsNullOrEmpty(item.Text))
-                ctx.Output.Append(item.Text);
-            else if (item.Inlines.Count > 0)
-                InlineEmitter.EmitAll(item.Inlines, ctx);
-            ctx.Output.Append('\n');
+        // Optional checklist prefix.
+        if (item.Checked is bool checkedState)
+            ctx.Output.Append(checkedState ? "[x] " : "[ ] ");
 
-            // Nested content. Children of a ListItemNode may be:
-            //   - nested ListNode (deeper marker)
-            //   - DescriptionListNode (nested description list)
-            //   - paragraph / delimited block / etc. as a list continuation
-            for (int i = 0; i < item.Children.Count; i++)
+        // Prefer the raw Text over synthesised inlines for the same
+        // reason as ParagraphEmitter — the parser keeps literal source
+        // there (e.g. `--` vs the post-replacement em-dash) and using
+        // it directly gives a byte-faithful round-trip.
+        if (!string.IsNullOrEmpty(item.Text))
+            ctx.Output.Append(item.Text);
+        else if (item.Inlines.Count > 0)
+            InlineEmitter.EmitAll(item.Inlines, ctx);
+        ctx.Output.Append('\n');
+
+        // Nested content. Children of a ListItemNode may be:
+        //   - nested ListNode (deeper marker)
+        //   - DescriptionListNode (nested description list)
+        //   - paragraph / delimited block / etc. as a list continuation
+        for (int i = 0; i < item.Children.Count; i++)
+        {
+            var nested = item.Children[i];
+            if (nested is ListNode subList)
             {
-                var nested = item.Children[i];
-                if (nested is ListNode subList)
-                {
-                    // A nested list carries its own numbering style/start, so
-                    // its attribute line goes immediately above its first item;
-                    // without it a `[loweralpha]` sub-list would re-parse as a
-                    // plain arabic one.
-                    EmitListMetaAttributes(subList, ctx);
-                    EmitItems(subList, ctx, depth + 1);
-                }
-                else
-                {
-                    // Continuation block: separator '+' on its own line, then the block.
-                    ctx.Output.Append("+\n");
-                    AsciidocEmitter.EmitNode(nested, ctx);
-                }
+                // A nested list carries its own numbering style/start, so
+                // its attribute line goes immediately above its first item;
+                // without it a `[loweralpha]` sub-list would re-parse as a
+                // plain arabic one.
+                EmitListMetaAttributes(subList, ctx);
+                EmitItems(subList, ctx, depth + 1);
+            }
+            else
+            {
+                // Continuation block: separator '+' on its own line, then the block.
+                ctx.Output.Append("+\n");
+                AsciidocEmitter.EmitNode(nested, ctx);
             }
         }
     }
@@ -107,7 +118,7 @@ internal static class ListEmitter
         }
     }
 
-    private static void EmitDescriptionItem(DescriptionItemNode item, EmitContext ctx)
+    internal static void EmitDescriptionItem(DescriptionItemNode item, EmitContext ctx)
     {
         // Each term gets its own "term::" line (single-term items are the
         // common case; multi-term items emit one line per term followed by a
