@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.53] - 2026-12-08
+
 ### Fixed
 
 - Paged Avalonia preview (`PagedAvaloniaRenderer`): a block after a picture

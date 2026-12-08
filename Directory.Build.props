@@ -14,7 +14,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.52</Version>
+    <Version>1.0.53</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -23,7 +23,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.52: The Avalonia preview draws SVG images (through Svg.Controls.Skia.Avalonia, never fetching linked files), inline image sizes, table column alignment, source callouts and their list, menu/btn/kbd macros, and titled, framed example and sidebar blocks; mailto: macros link their text in every converter; Markdown headings get GitHub's ids. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.53: The paged Avalonia preview places the blocks after a picture shown for the first time below it: pages wait for each picture to decode before measuring its block, instead of drawing the next blocks over it. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->
