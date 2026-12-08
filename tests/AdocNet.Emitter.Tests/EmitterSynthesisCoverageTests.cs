@@ -37,6 +37,9 @@ public class EmitterSynthesisCoverageTests
     [TestCase("thematic-break", "before\n\n'''\n\nafter")]
     [TestCase("page-break", "before\n\n<<<\n\nafter")]
     [TestCase("stem-block", "[stem]\n++++\nsqrt(x)\n++++")]
+    [TestCase("toc-macro", ":toc: macro\n\ntoc::[]")]
+    [TestCase("index-macro", "index::[]")]
+    [TestCase("bibliography-entry", "[bibliography]\n== References\n\n- [[[knuth]]] Knuth, D. _The Art of Computer Programming_.")]
     [TestCase("formatted-paragraph", "Mix of *bold*, _italic_, `mono` and a https://x.example[link].")]
     public void Synthesis_emits_no_unhandled_sentinel(string name, string source)
     {

@@ -125,10 +125,20 @@ public sealed class AsciidocEmitter
             case StemBlockNode stem:
                 MediaBlockEmitter.EmitStem(stem, ctx);
                 break;
+            case TocNode toc:
+                NavigationBlockEmitter.EmitToc(toc, ctx);
+                break;
+            case IndexNode index:
+                NavigationBlockEmitter.EmitIndex(index, ctx);
+                break;
+            case BibliographyEntryNode bibliography:
+                NavigationBlockEmitter.EmitBibliographyEntry(bibliography, ctx);
+                break;
             default:
-                // TODO: extend with the remaining node kinds. For now,
-                // unhandled nodes are emitted as a single-line marker so
-                // round-trip failures surface clearly during development.
+                // Every block kind the parser produces has a case above (guarded by
+                // EmitterSynthesisCoverageTests). Keep a visible marker for anything a
+                // future parser change introduces: a sentinel in the output is obvious,
+                // whereas silently dropping the node corrupts a mutated document.
                 ctx.Output.Append("// [emitter: unhandled ");
                 ctx.Output.Append(node.Kind);
                 ctx.Output.Append("]\n");
