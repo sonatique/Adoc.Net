@@ -5,6 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **Importers** (`AdocNet.Importers.Editing`): the Markdown editing helpers an
+  editor needs, moved here from the Ascolotl editor so the Markdown grammar has
+  one home:
+  - `MarkdownSyntax` colours one line of Markdown (`Heading`, `Delimiter`,
+    `Comment`, `ListMarker`, `Admonition`, `Macro`, `Monospace` spans), with no
+    block state, so a miss only costs a colour.
+  - `MarkdownBlocks` answers the line-level questions: fences (and the fence
+    that closes one), headings, pipe table delimiter rows and cell splitting,
+    and reference link labels.
+  - `MarkdownTableEditing` applies row and column edits to the pipe table around
+    a caret (insert, delete, move, sort) and writes it back aligned, keeping the
+    header first and the indentation of the table's first row.
+
 ## [1.0.54] - 2026-12-08
 
 ### Fixed
