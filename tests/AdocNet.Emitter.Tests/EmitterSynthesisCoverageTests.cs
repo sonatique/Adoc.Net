@@ -51,4 +51,18 @@ public class EmitterSynthesisCoverageTests
         Assert.That(emitted, Does.Not.Contain(Sentinel),
             $"[{name}] synthesis dropped a node to the unhandled sentinel:\n{emitted}");
     }
+
+    [TestCase("toc-macro", ":toc: macro\n\ntoc::[]", "toc::[]")]
+    [TestCase("index-macro", "index::[]", "index::[]")]
+    [TestCase("bibliography-entry",
+        "[bibliography]\n== References\n\n- [[[knuth]]] Knuth, D. _The Art of Computer Programming_.",
+        "[[[knuth]]]")]
+    public void Synthesis_writes_the_navigation_source_form(string name, string source, string expected)
+    {
+        var doc = AdocParser.Parse(source).Document;
+        var emitted = Emitter.Emit(doc);
+
+        Assert.That(emitted, Does.Contain(expected),
+            $"[{name}] emitted source does not carry {expected}:\n{emitted}");
+    }
 }
