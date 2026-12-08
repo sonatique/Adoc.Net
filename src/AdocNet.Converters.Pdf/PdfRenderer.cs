@@ -568,7 +568,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             var segments = new List<TextSegment>
             {
                 new($"{number}.", _fontRegular, _smallFontSize,
-                    LinkUri: $"#internal#{FootnoteRefDestId(number)}"),
+                    LinkUri: PdfLinkTarget.ForDestination(FootnoteRefDestId(number))),
                 new($" {text}", _fontRegular, _smallFontSize),
             };
             var note = w.BeginTag("Note");
@@ -692,7 +692,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 float rightEdge = w.MarginLeftValue + w.ContentWidth; // fixed content right margin
                 float pageX = rightEdge - pageWidth;        // page number, right-aligned
                 float titleEnd = leftX + titleWidth;
-                string? titleLink = entry.Id is not null ? $"#internal#{entry.Id}" : null;
+                string? titleLink = entry.Id is not null ? PdfLinkTarget.ForDestination(entry.Id) : null;
 
                 if (titleEnd + 2 * spaceWidth >= pageX)
                 {
@@ -749,7 +749,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 // No registered page (e.g. for entries that aren't section anchors).
                 var segments = new List<TextSegment>
                 {
-                    new(displayTitle, font, fontSize, entry.Id is not null ? $"#internal#{entry.Id}" : null)
+                    new(displayTitle, font, fontSize, entry.Id is not null ? PdfLinkTarget.ForDestination(entry.Id) : null)
                 };
                 w.WriteWrappedSegments(segments, tocLeading, justify: false);
             }

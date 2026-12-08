@@ -466,7 +466,7 @@ public sealed partial class PdfRenderer
                     Flush();
                     var (num, isFirst) = footnotes.Register(fn);
                     runs.Add(new CellRun($"[{num}]",
-                        LinkUri: $"#internal#{FootnoteDestId(num)}",
+                        LinkUri: PdfLinkTarget.ForDestination(FootnoteDestId(num)),
                         DestId: isFirst ? FootnoteRefDestId(num) : null));
                     break;
                 case InlineMacroNode macro: sb.Append(macro.Content); break;
@@ -1440,7 +1440,7 @@ public sealed partial class PdfRenderer
                 var xrefLabel = XrefText(xref);
                 // Use internal link for cross-references (resolved in WriteTo)
                 segments.Add(new TextSegment(xrefLabel, defaultFont, defaultFontSize,
-                    $"#internal#{xref.Target}"));
+                    PdfLinkTarget.ForDestination(xref.Target)));
                 break;
 
             case FootnoteInlineNode footnote:
@@ -1449,7 +1449,7 @@ public sealed partial class PdfRenderer
                 // entry; the first reference also anchors the entry's back-link (#64).
                 segments.Add(new TextSegment(
                     $"[{fnNum}]", defaultFont, defaultFontSize * PdfWriter.SuperscriptScale,
-                    LinkUri: $"#internal#{FootnoteDestId(fnNum)}",
+                    LinkUri: PdfLinkTarget.ForDestination(FootnoteDestId(fnNum)),
                     Superscript: true,
                     DestId: fnFirst ? FootnoteRefDestId(fnNum) : null));
                 break;

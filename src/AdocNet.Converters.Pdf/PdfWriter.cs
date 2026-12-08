@@ -1098,9 +1098,9 @@ internal sealed partial class PdfWriter
             if (Tagged) _currentStream.Append("ET\n");
             if (seg.LinkUri is not null && !(Tagged && linkElem is not { Attached: true }))
             {
-                if (seg.LinkUri.StartsWith("#internal#"))
+                if (PdfLinkTarget.IsInternal(seg.LinkUri) && seg.LinkUri is { } internalUri)
                     _currentInternalLinks.Add(new PdfInternalLink(currentX, rectY, segWidth, seg.FontSize + 4,
-                        seg.LinkUri.Substring(10), linkElem, seg.Text));
+                        PdfLinkTarget.DestinationOf(internalUri), linkElem, seg.Text));
                 else
                     _currentAnnotations.Add(new PdfAnnotation(currentX, rectY, segWidth, seg.FontSize + 4, seg.LinkUri, linkElem, seg.Text));
             }
