@@ -227,8 +227,21 @@ public sealed class IncrementalAvaloniaRenderer
         {
             if (e.ChangeType == AstDiffChangeType.Added) return true;
             if (e.ChangeType == AstDiffChangeType.Removed) return true;
+            // Section numbers run across the document: a child whose sections change renumbers the ones after it.
+            if (e.ChangeType == AstDiffChangeType.Modified
+                && !SectionShape(e.OldNode).SequenceEqual(SectionShape(e.NewNode))) return true;
         }
         return false;
+    }
+
+    /// <summary>What numbers the sections in <paramref name="node"/>: each one's level and numbering switches.</summary>
+    private static IEnumerable<(int Level, bool Discrete, bool? Sectnums)> SectionShape(AstNode? node)
+    {
+        if (node is not SectionNode section) yield break;
+        yield return (section.Level, section.IsDiscrete, section.SectnumsEnabled);
+        foreach (var child in section.Children)
+            foreach (var shape in SectionShape(child))
+                yield return shape;
     }
 
     private static bool AllUnchanged(IReadOnlyList<AstDiffEntry> diff)

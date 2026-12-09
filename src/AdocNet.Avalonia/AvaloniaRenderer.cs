@@ -214,6 +214,8 @@ public class AvaloniaRenderer
                 return RenderDescriptionList(descList);
             case ThematicBreakLayout:
                 return RenderThematicBreak();
+            case PageBreakLayout:
+                return RenderPageBreak();
             case ImageLayout image:
                 return RenderImage(image);
             case QuoteLayout quote:
@@ -349,7 +351,7 @@ public class AvaloniaRenderer
         var codeText = new TextBlock
         {
             FontFamily = Theme.MonospaceFont,
-            TextWrapping = TextWrapping.NoWrap,
+            TextWrapping = TextWrapping.Wrap, // a long line goes on below, as in the PDF, not off the edge
         };
         if (codeBlock.Callouts.Count == 0)
             codeText.Text = codeBlock.Text;
@@ -992,6 +994,22 @@ public class AvaloniaRenderer
             Height = 1,
             Background = Theme.ThematicBreakBrush,
             Margin = new Thickness(0, 8, 0, 8),
+        };
+    }
+
+    /// <summary>
+    /// A page break (<c>&lt;&lt;&lt;</c>) in a flow without pages: a dashed rule where the next page
+    /// begins. The paged renderers start a new page instead and never ask for it.
+    /// </summary>
+    private global::Avalonia.Controls.Shapes.Rectangle RenderPageBreak()
+    {
+        return new global::Avalonia.Controls.Shapes.Rectangle
+        {
+            Height = 1,
+            Stroke = Theme.ThematicBreakBrush,
+            StrokeThickness = 1,
+            StrokeDashArray = new global::Avalonia.Collections.AvaloniaList<double> { 4, 4 },
+            Margin = new Thickness(0, 16, 0, 16),
         };
     }
 

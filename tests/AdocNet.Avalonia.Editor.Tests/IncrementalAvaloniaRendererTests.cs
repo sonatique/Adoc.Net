@@ -116,6 +116,18 @@ public class IncrementalAvaloniaRendererTests
     }
 
     [AvaloniaTest]
+    public void A_section_that_stops_being_numbered_renumbers_the_ones_after_it()
+    {
+        var oldDoc = Parse(":sectnums:\n\n== One\n\n== Two\n\n== Three\n");
+        var r = new IncrementalAvaloniaRenderer(new AvaloniaRenderer { WrapInScrollViewer = false });
+        var control = r.Render(oldDoc);
+
+        var updated = r.RenderIncremental(oldDoc, Parse(":sectnums:\n\n== One\n\n[discrete]\n== Two\n\n== Three\n"), control);
+
+        Assert.That(AllText(TopPanel(updated)), Does.Contain("2. Three").And.Not.Contain("3. Three"));
+    }
+
+    [AvaloniaTest]
     public void Adding_a_section_falls_back_to_full_render()
     {
         var oldDoc = Parse("one\n\ntwo");

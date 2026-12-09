@@ -384,6 +384,21 @@ public class LayoutBlocksRenderingTests
     }
 
     [AvaloniaTest]
+    public void Long_source_lines_wrap_and_page_breaks_show_as_a_dashed_rule()
+    {
+        var line = string.Join(" ", Enumerable.Repeat("word", 60));
+        var panel = Render($"Before.\n\n[source,text]\n----\n{line}\n----\n\n<<<\n\nAfter.");
+        panel.Measure(new Size(300, double.PositiveInfinity));
+        panel.Arrange(new Rect(panel.DesiredSize));
+
+        var code = All<TextBlock>(panel).Single(t => t.Text == line);
+        Assert.That(code.TextLayout.TextLines, Has.Count.GreaterThan(1), "the line goes on below, as in the PDF");
+        Assert.That(panel.Children[2], Is.InstanceOf<global::Avalonia.Controls.Shapes.Rectangle>()
+            .With.Property("StrokeDashArray").Not.Empty);
+        Assert.That(All<TextBlock>(panel.Children[3]).Select(PlainText), Is.EqualTo(new[] { "After." }));
+    }
+
+    [AvaloniaTest]
     public void Example_and_sidebar_blocks_are_framed_with_their_titles()
     {
         var panel = Render(".Results\n====\nOne.\n====\n\n.Aside\n****\nNote.\n****\n");

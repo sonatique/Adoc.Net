@@ -330,13 +330,22 @@ public sealed partial class PagedAvaloniaRenderer
         return placeholder;
     }
 
+    /// <summary>True when a line of <paramref name="text"/> goes on below: a drawn line then ends without a line feed.</summary>
+    private static bool Wrapped(TextBlock text)
+    {
+        var lines = text.TextLayout.TextLines;
+        for (int i = 0; i < lines.Count - 1; i++)
+            if (lines[i].NewLineLength == 0) return true;
+        return false;
+    }
+
     /// <summary>
-    /// Keeps in <paramref name="copy"/> only the lines of an unwrapped text that reach into the band: the
-    /// height of the lines above becomes top padding, and the copy keeps the full text's height.
+    /// Keeps in <paramref name="copy"/> only the lines of a text with no wrapped line that reach into the band:
+    /// the height of the lines above becomes top padding, and the copy keeps the full text's height.
     /// </summary>
     private static void KeepLinesInBand(TextBlock laidOut, TextBlock copy, PieceGeometry geometry, double top, double bottom)
     {
-        if (laidOut.TextWrapping != TextWrapping.NoWrap || laidOut.Text is not { } text || copy.Text != text
+        if (Wrapped(laidOut) || laidOut.Text is not { } text || copy.Text != text
             || laidOut.Inlines is { Count: > 0 } || !geometry.Text.TryGetValue(laidOut, out var layout)
             || !geometry.Bounds.TryGetValue(laidOut, out var bounds)) return;
         var lines = geometry.TextLines(laidOut, text);

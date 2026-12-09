@@ -5,6 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Layout** (`LayoutBuilder`): with `:sectnums:`, headings and table of
+  contents entries carry their section number ("1.2. "), as the PDF converter
+  numbers them: `:sectnumlevels:` (3 by default) and a section's own
+  `:sectnums:` state are honoured, discrete headings get none. Numbers run
+  across the whole document, so `Build(document, children)` numbers a section
+  as the full build does.
+- **Avalonia** (`AvaloniaRenderer`): a long line in a listing or source block
+  wraps, as in the PDF, instead of running off the edge. A page break (`<<<`)
+  shows as a dashed rule in the flow preview; the paged renderers still start a
+  new page. `IncrementalAvaloniaRenderer` re-renders the whole document when an
+  edit changes a section's level or numbering, so later sections keep the right
+  numbers.
+
 ## [1.0.55] - 2026-12-09
 
 ### Added

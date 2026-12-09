@@ -315,22 +315,42 @@ public class LayoutBuilderTests
     {
         var layout = Build("= Doc\n:toc: macro\n\ntoc::[]\n\n== Alpha\n\n=== Beta\n\nText.\n\n== Gamma\n\nMore.\n");
 
-        var toc = layout.Children.OfType<ListLayout>().First();
-        var entries = new List<LinkRun>();
-        void Collect(ListLayout list)
-        {
-            foreach (var item in list.Items)
-            {
-                entries.Add((LinkRun)item.Inlines.Single());
-                foreach (var nested in item.Blocks.OfType<ListLayout>())
-                    Collect(nested);
-            }
-        }
-        Collect(toc);
+        var entries = TocEntries(layout.Children.OfType<ListLayout>().First()).ToList();
 
         Assert.That(entries.Select(e => e.Href), Is.EqualTo(new[] { "#_alpha", "#_beta", "#_gamma" }));
         Assert.That(entries.Select(e => PlainText(e.Children)), Is.EqualTo(new[] { "Alpha", "Beta", "Gamma" }));
     }
+
+    [Test]
+    public void Sectnums_number_the_headings_and_toc_entries_as_the_pdf_does()
+    {
+        var document = AdocParser.Parse("= Doc\n:sectnums:\n:sectnumlevels: 2\n:toc: macro\n\ntoc::[]\n\n"
+            + "== Alpha\n\n=== Beta\n\n==== Deep\n\n[discrete]\n=== Aside\n\n== Gamma\n").Document;
+
+        var layout = _builder.Build(document);
+
+        Assert.That(layout.Children.OfType<HeadingLayout>().Skip(1).Select(h => PlainText(h.Inlines)),
+            Is.EqualTo(new[] { "1. Alpha", "1.1. Beta", "Deep", "Aside", "2. Gamma" }));
+        Assert.That(TocEntries(layout.Children.OfType<ListLayout>().First()).Select(e => PlainText(e.Children)),
+            Is.EqualTo(new[] { "1. Alpha", "1.1. Beta", "2. Gamma" }));
+        // Laid out alone, as an incremental preview lays out each child, a section keeps its number in the document.
+        var gamma = document.Children.OfType<AdocNet.Ast.SectionNode>().Last();
+        Assert.That(PlainText(_builder.Build(document, new[] { gamma }).Children.OfType<HeadingLayout>().Single().Inlines),
+            Is.EqualTo("2. Gamma"));
+    }
+
+    [Test]
+    public void Headings_have_no_numbers_without_sectnums()
+    {
+        var layout = Build("= Doc\n:toc: macro\n\ntoc::[]\n\n== Alpha\n");
+
+        Assert.That(PlainText(layout.Children.OfType<HeadingLayout>().Last().Inlines), Is.EqualTo("Alpha"));
+        Assert.That(PlainText(TocEntries(layout.Children.OfType<ListLayout>().First()).Single().Children), Is.EqualTo("Alpha"));
+    }
+
+    /// <summary>The links of a table of contents' entries, nested ones after their parent.</summary>
+    private static IEnumerable<LinkRun> TocEntries(ListLayout list) => list.Items.SelectMany(item =>
+        item.Blocks.OfType<ListLayout>().SelectMany(TocEntries).Prepend((LinkRun)item.Inlines.Single()));
 
     // ── Footnotes (issue #63) ───────────────────────────────────────
 
