@@ -99,6 +99,8 @@ public class MarkdownEditingTests
         Assert.That(MarkdownBlocks.Fence("```csharp")?.Language, Is.EqualTo("csharp"));
         Assert.That(MarkdownBlocks.Fence("  ~~~")?.Marker, Is.EqualTo("~~~"));
         Assert.That(MarkdownBlocks.Fence("text"), Is.Null);
+        // Word characters as regex \w reads them, combining marks included.
+        Assert.That(MarkdownBlocks.Fence("```éx")?.Language, Is.EqualTo("éx"));
     }
 
     [TestCase("```\ncode\n```", 9, true)]   // the fence that closes the block

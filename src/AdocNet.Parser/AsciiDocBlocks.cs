@@ -26,28 +26,45 @@ public static class AsciiDocBlocks
         if (caretLineStart < 0) caretLineStart = 0;
         if (caretLineStart > text.Length) caretLineStart = text.Length;
 
-        string? open = null;
+        // Runs on every caret move over the text above it: no per-line strings.
+        var fence = '\0'; // the open block's fence character; '`' for a code fence, which any ``` line closes
+        var length = 0;
         var i = 0;
         while (i < caretLineStart)
         {
             var end = text.IndexOf('\n', i);
             if (end < 0) end = text.Length;
-            var raw = end > i ? text.Substring(i, end - i) : string.Empty;
-            var line = raw.Trim();
+            var (start, stop) = (i, end);
+            while (start < stop && char.IsWhiteSpace(text[start])) start++;
+            while (stop > start && char.IsWhiteSpace(text[stop - 1])) stop--;
 
-            if (open is null)
+            if (fence == '\0')
             {
-                if (IsVerbatimFence(line)) open = line;
-                else if (line.StartsWith("```", StringComparison.Ordinal)) open = "```"; // ```lang, closed by any ``` line
+                if (IsVerbatimFence(text, start, stop)) { fence = text[start]; length = stop - start; }
+                else if (IsCodeFence(text, start, stop)) fence = '`';
             }
-            else if (open == "```" ? line.StartsWith("```", StringComparison.Ordinal) : line == open)
+            else if (fence == '`' ? IsCodeFence(text, start, stop)
+                     : stop - start == length && text[start] == fence && IsVerbatimFence(text, start, stop))
             {
-                open = null;
+                fence = '\0';
             }
 
             i = end + 1;
         }
-        return open is not null;
+        return fence != '\0';
+    }
+
+    private static bool IsCodeFence(string text, int start, int stop)
+        => stop - start >= 3 && text[start] == '`' && text[start + 1] == '`' && text[start + 2] == '`';
+
+    private static bool IsVerbatimFence(string text, int start, int stop)
+    {
+        if (stop - start < 4) return false;
+        var c = text[start];
+        if (c != '-' && c != '.' && c != '+') return false;
+        for (var k = start + 1; k < stop; k++)
+            if (text[k] != c) return false;
+        return true;
     }
 
     /// <summary>Alias for <see cref="IsInsideVerbatim"/>.</summary>
@@ -62,20 +79,12 @@ public static class AsciiDocBlocks
     /// True when <paramref name="trimmed"/> is a verbatim fence: four or more of
     /// <c>-</c>, <c>.</c> or <c>+</c> with no other character.
     /// </summary>
-    public static bool IsVerbatimFence(string trimmed)
-    {
-        if (trimmed.Length < 4) return false;
-        var c = trimmed[0];
-        if (c != '-' && c != '.' && c != '+') return false;
-        for (var k = 1; k < trimmed.Length; k++)
-            if (trimmed[k] != c) return false;
-        return true;
-    }
+    public static bool IsVerbatimFence(string trimmed) => IsVerbatimFence(trimmed, 0, trimmed.Length);
 
 #if !NETSTANDARD2_0
     /// <summary>Span overload of <see cref="IsVerbatimFence(string)"/>.</summary>
     public static bool IsVerbatimFence(ReadOnlySpan<char> trimmed)
-        => IsVerbatimFence(trimmed.ToString());
+        => trimmed.Length >= 4 && trimmed[0] is '-' or '.' or '+' && trimmed.IndexOfAnyExcept(trimmed[0]) < 0;
 #endif
 }
 

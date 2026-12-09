@@ -15,24 +15,15 @@ public static class MarkdownBlocks
 {
     /// <summary>
     /// The fence a line opens: up to three spaces, three or more backticks or tildes, then the
-    /// language token (letters, digits, <c>_</c>) that follows it.
+    /// language token (word characters, as regex <c>\w</c> reads them) that follows it.
     /// </summary>
     public static MarkdownFence? Fence(string line)
-    {
-        var i = 0;
-        while (i < line.Length && i < 3 && line[i] == ' ') i++;
-        if (i >= line.Length || line[i] is not ('`' or '~')) return null;
-        var marker = line[i];
-        var start = i;
-        while (i < line.Length && line[i] == marker) i++;
-        if (i - start < 3) return null;
-        var languageStart = i;
-        while (i < line.Length && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-        return new MarkdownFence(line.Substring(start, languageStart - start), line.Substring(languageStart, i - languageStart), languageStart);
-    }
+        => FenceLine.Match(line) is { Success: true } m
+            ? new MarkdownFence(m.Groups[1].Value, m.Groups[2].Value, m.Groups[2].Index)
+            : null;
 
     /// <summary>A line that opens or closes a backtick or tilde fence, up to the column a fence may start at.</summary>
-    public static bool IsFence(string line) => Fence(line) is not null;
+    public static bool IsFence(string line) => FenceLine.IsMatch(line);
 
     /// <summary>
     /// True when the line starting at <paramref name="lineStart"/> is inside a fenced code block, or is
@@ -129,6 +120,8 @@ public static class MarkdownBlocks
         => LinkDefinition.Matches(text).Cast<Match>().Select(m => m.Groups[1].Value)
             .Where(l => !l.Contains('$'))
             .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly Regex FenceLine = new(@"^ {0,3}(`{3,}|~{3,})(\w*)", RegexOptions.Compiled);
 
     private static readonly Regex Heading = new(@"^ {0,3}#{1,6}(\s|$)", RegexOptions.Compiled);
 
