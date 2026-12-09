@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.56] - 2026-12-09
+
 ### Fixed
 
 - **Layout** (`LayoutBuilder`): with `:sectnums:`, headings and table of

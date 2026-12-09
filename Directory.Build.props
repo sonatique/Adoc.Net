@@ -18,7 +18,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.55</Version>
+    <Version>1.0.56</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -27,7 +27,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.55: Editor helpers. AdocNet.Importers.Editing colours Markdown lines (MarkdownSyntax), answers line-level block questions (MarkdownBlocks: fences, headings, pipe table rows, reference link labels) and edits the pipe table around a caret (MarkdownTableEditing: insert, delete, move and sort rows and columns). AdocNet.Parser adds AsciiDocBlocks.IsInsideVerbatim, which tells whether a line is inside a listing, literal, passthrough or fenced code block. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.56: Previews match the PDF. With :sectnums:, LayoutBuilder numbers headings and table of contents entries as the PDF converter does, across the whole document. AvaloniaRenderer wraps long lines in listing and source blocks and shows a page break as a dashed rule in the flow preview; IncrementalAvaloniaRenderer renumbers sections after an edit that changes them. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->
