@@ -18,7 +18,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.54</Version>
+    <Version>1.0.55</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -27,7 +27,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.54: AdocEngine.ConvertFile sets the file's date attributes on the parsed document, so diagnostic line numbers match the file; an unwritable persistent cache degrades to a cache miss; the AsciiDoc emitter writes every AST node kind (TOC, index, bibliography, list and description items, table rows and cells, index terms); extension hot-reload is safe against disposal. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.55: Editor helpers. AdocNet.Importers.Editing colours Markdown lines (MarkdownSyntax), answers line-level block questions (MarkdownBlocks: fences, headings, pipe table rows, reference link labels) and edits the pipe table around a caret (MarkdownTableEditing: insert, delete, move and sort rows and columns). AdocNet.Parser adds AsciiDocBlocks.IsInsideVerbatim, which tells whether a line is inside a listing, literal, passthrough or fenced code block. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->
