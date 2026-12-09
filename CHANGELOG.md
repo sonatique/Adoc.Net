@@ -22,9 +22,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 - **Parser** (`AdocNet.Parser`): `AsciiDocBlocks` exposes the verbatim-block
   detection an editor needs (listing, literal, passthrough and fenced code
-  blocks), moved here from the Ascolotl editor so AsciiDoc's block grammar has
-  one home. Aliases: `AsciiDocVerbatim`, `AsciiDocContext`, `VerbatimBlocks`,
-  `AsciiDocContextAnalyzer`, and methods on `AdocParser`.
+  blocks: `IsInsideVerbatim`, `IsVerbatimFence`), moved here from the Ascolotl
+  editor so AsciiDoc's block grammar has one home.
 
 ## [1.0.54] - 2026-12-08
 

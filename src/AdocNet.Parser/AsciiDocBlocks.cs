@@ -1,5 +1,3 @@
-using AdocNet.Internal.Compatibility;
-
 namespace AdocNet.Parser;
 
 /// <summary>
@@ -67,71 +65,9 @@ public static class AsciiDocBlocks
         return true;
     }
 
-    /// <summary>Alias for <see cref="IsInsideVerbatim"/>.</summary>
-    public static bool IsInsideVerbatimBlock(string text, int caretLineStart)
-        => IsInsideVerbatim(text, caretLineStart);
-
-    /// <summary>Alias for <see cref="IsInsideVerbatim"/>.</summary>
-    public static bool IsVerbatimBlock(string text, int caretLineStart)
-        => IsInsideVerbatim(text, caretLineStart);
-
     /// <summary>
     /// True when <paramref name="trimmed"/> is a verbatim fence: four or more of
     /// <c>-</c>, <c>.</c> or <c>+</c> with no other character.
     /// </summary>
     public static bool IsVerbatimFence(string trimmed) => IsVerbatimFence(trimmed, 0, trimmed.Length);
-
-#if !NETSTANDARD2_0
-    /// <summary>Span overload of <see cref="IsVerbatimFence(string)"/>.</summary>
-    public static bool IsVerbatimFence(ReadOnlySpan<char> trimmed)
-        => trimmed.Length >= 4 && trimmed[0] is '-' or '.' or '+' && trimmed.IndexOfAnyExcept(trimmed[0]) < 0;
-#endif
-}
-
-/// <summary>Alias for <see cref="AsciiDocBlocks"/> (verbatim-block detection).</summary>
-public static class AsciiDocVerbatim
-{
-    public static bool IsInsideVerbatim(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsInsideVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimFence(string trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#if !NETSTANDARD2_0
-    public static bool IsVerbatimFence(ReadOnlySpan<char> trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#endif
-}
-
-/// <summary>Alias for <see cref="AsciiDocBlocks"/> (verbatim-block detection).</summary>
-public static class AsciiDocContext
-{
-    public static bool IsInsideVerbatim(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsInsideVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimFence(string trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#if !NETSTANDARD2_0
-    public static bool IsVerbatimFence(ReadOnlySpan<char> trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#endif
-}
-
-/// <summary>Alias for <see cref="AsciiDocBlocks"/> (verbatim-block detection).</summary>
-public static class VerbatimBlocks
-{
-    public static bool IsInsideVerbatim(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsInsideVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimFence(string trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#if !NETSTANDARD2_0
-    public static bool IsVerbatimFence(ReadOnlySpan<char> trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#endif
-}
-
-/// <summary>Alias for <see cref="AsciiDocBlocks"/> (verbatim-block detection), mirroring the editor's analyzer name.</summary>
-public static class AsciiDocContextAnalyzer
-{
-    public static bool IsInsideVerbatim(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsInsideVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimBlock(string text, int caretLineStart) => AsciiDocBlocks.IsInsideVerbatim(text, caretLineStart);
-    public static bool IsVerbatimFence(string trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#if !NETSTANDARD2_0
-    public static bool IsVerbatimFence(ReadOnlySpan<char> trimmed) => AsciiDocBlocks.IsVerbatimFence(trimmed);
-#endif
 }

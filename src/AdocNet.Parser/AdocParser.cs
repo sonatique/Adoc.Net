@@ -25,7 +25,7 @@ namespace AdocNet.Parser;
 /// </code>
 /// </example>
 /// </summary>
-public static partial class AdocParser
+public static class AdocParser
 {
     /// <summary>
     /// Parses AsciiDoc source text with default options (no include expansion).
