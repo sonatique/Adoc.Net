@@ -55,6 +55,15 @@ public class MarkdownImporterTests
     }
 
     [Test]
+    public void GitHub_alerts_become_admonitions_and_other_quotes_stay_quotes()
+    {
+        var adoc = Adoc("> [!WARNING]\n> Hot *plate*.\n>\n> - a\n\n> [!FOO]\n> b\n");
+        Assert.That(adoc, Does.Contain("[WARNING]\n====\nHot _plate_.\n\n* a\n===="));
+        Assert.That(adoc, Does.Contain("!FOO] b\n____"));
+        Assert.That(adoc, Does.Not.Contain("[!WARNING]"));
+    }
+
+    [Test]
     public void Lists_nest_and_task_items_become_checklists()
     {
         var adoc = Adoc("- a\n  - b\n    1. c\n- [x] done\n- [ ] todo\n\n3. three\n4. four\n");

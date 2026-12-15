@@ -24,8 +24,8 @@ namespace AdocNet.Importers;
 /// </summary>
 /// <remarks>
 /// Markdown syntax is the one <see cref="MarkdownImporter"/> reads: CommonMark plus GitHub Flavored
-/// Markdown (pipe tables with alignment, task lists, strikethrough, autolinks, footnotes), grid
-/// tables, definition lists and YAML front matter. Headings map to sections as the importer maps
+/// Markdown (pipe tables with alignment, task lists, strikethrough, autolinks, footnotes, alerts),
+/// grid tables, definition lists and YAML front matter. Headings map to sections as the importer maps
 /// them, so a single leading <c>#</c> heading becomes the document title. Text is literal: AsciiDoc
 /// substitutions never apply.
 /// </remarks>
@@ -232,6 +232,12 @@ public static class MarkdownParser
                         Source = ToRange(code.Span),
                     };
                 case QuoteBlock quote:
+                    if (GitHubAlert.TakeLabel(quote) is { } kind)
+                    {
+                        var note = new AdmonitionNode { AdmonitionType = kind, Source = ToRange(quote.Span) };
+                        AddBlocks(quote, note);
+                        return note;
+                    }
                     var quoteNode = new DelimitedBlockNode { BlockKind = DelimitedBlockKind.Quote, Source = ToRange(quote.Span) };
                     AddBlocks(quote, quoteNode);
                     return quoteNode;

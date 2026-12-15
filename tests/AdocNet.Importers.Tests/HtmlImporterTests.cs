@@ -27,6 +27,15 @@ public class HtmlImporterTests
     }
 
     [Test]
+    public void GitHub_alert_markup_becomes_an_admonition_without_its_title()
+    {
+        var r = Import("<div class='markdown-alert markdown-alert-tip' dir='auto'><p class='markdown-alert-title' dir='auto'>" +
+                       "<svg><path d='M8'></path></svg>Tip</p><p dir='auto'>Use <em>it</em>.</p></div>");
+        Assert.That(r.AsciiDoc, Does.Contain("[TIP]\n====\nUse _it_.\n===="));
+        Assert.That(r.AsciiDoc, Does.Not.Contain("Tip"));
+    }
+
+    [Test]
     public void Lists_nest_and_carry_extra_blocks()
     {
         var r = Import("<ol start=2><li>two<ul><li>inner</li></ul></li><li><p>para</p><p>more</p></li></ol><dl><dt>T</dt><dd>D</dd></dl>");

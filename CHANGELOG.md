@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- **Importers** (`MarkdownParser`, `MarkdownImporter`, `HtmlImporter`): GitHub's
+  alerts are admonitions: a quote whose first line is only `[!NOTE]`, `[!TIP]`,
+  `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, and the `.markdown-alert` HTML
+  GitHub makes of it. The quotes GitHub leaves as quotes stay quotes.
 - **AST**: `AdmonitionNode.ContentStart`, the position of the text past the
   `NOTE: ` marker, and `DelimitedBlockNode.Inlines`, the parsed text of a verse
   and of a quote written as a paragraph.

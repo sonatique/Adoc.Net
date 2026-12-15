@@ -203,6 +203,8 @@ internal sealed class HtmlConverter
 
         if (name == "div" && e.ClassList.Contains("admonitionblock") && Admonition(e, listDepth) is { } admonition)
             return [WithAnchor(e, admonition)];
+        if (e.ClassList.Contains("markdown-alert") && Alert(e, listDepth) is { } alert)
+            return [WithAnchor(e, alert)];
         if (name == "div" && e.ClassList.Contains("hdlist") && HorizontalList(e) is { } horizontal)
             return [WithAnchor(e, horizontal)];
 
@@ -231,7 +233,20 @@ internal sealed class HtmlConverter
     private string? Admonition(IElement e, int listDepth)
     {
         var label = AdmonitionLabels.FirstOrDefault(e.ClassList.Contains);
-        if (label is null || e.QuerySelector("td.content") is not { } content) return null;
+        return label is null || e.QuerySelector("td.content") is not { } content ? null : Admonition(label, content, listDepth);
+    }
+
+    /// <summary>GitHub's <c>.markdown-alert</c> (a title paragraph, then the content) as an AsciiDoc admonition block.</summary>
+    private string? Alert(IElement e, int listDepth)
+    {
+        var label = AdmonitionLabels.FirstOrDefault(l => e.ClassList.Contains("markdown-alert-" + l));
+        if (label is null) return null;
+        e.QuerySelector(".markdown-alert-title")?.Remove();
+        return Admonition(label, e, listDepth);
+    }
+
+    private string Admonition(string label, IElement content, int listDepth)
+    {
         var body = string.Join("\n\n", Blocks(content, listDepth));
         R.Mapped();
         var d = AsciiDocBuilder.Delimiter('=', body);
