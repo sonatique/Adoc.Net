@@ -461,7 +461,7 @@ public class LayoutBuilder
         var blocks = new List<BlockLayout>();
         if (admonition.Inlines.Count > 0)
         {
-            var inlines = BuildInlines(admonition.Inlines, admonition.Source.Start);
+            var inlines = BuildInlines(admonition.Inlines, admonition.ContentStart.IsNone ? admonition.Source.Start : admonition.ContentStart);
             blocks.Add(new ParagraphLayout(inlines) { Source = admonition.Source });
         }
         else

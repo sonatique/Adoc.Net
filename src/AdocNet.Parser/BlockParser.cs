@@ -2230,6 +2230,7 @@ internal static class BlockParser
                     Text = fullText,
                     Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes),
                     Source = new SourceRange(new(admonStartLine, 1), new(i + 1, lines[i].Length)),
+                    ContentStart = TextStart(line, admonText, admonStartLine, admonType.Length),
                 };
                 ApplyPendingId(admonNode, admonStartLine, line.Length);
                 if (pendingBlockRoles is not null)
@@ -2414,8 +2415,11 @@ internal static class BlockParser
                                     lastNestedItem.Inlines = InlineParser.Parse(lastNestedItem.Text, EffectiveNormal(), document.Attributes);
                                 }
                             }
+                            EndAt(nestedListForDlItem.Children[^1], new(nextIdx + 1, lines[nextIdx].Length));
                             nextIdx++;
                         }
+                        nestedListForDlItem.Source = new SourceRange(
+                            nestedListForDlItem.Children[0].Source.Start, nestedListForDlItem.Children[^1].Source.End);
                         i = nextIdx - 1;
                     }
                     else
@@ -2466,13 +2470,13 @@ internal static class BlockParser
                 if (nestedListForDlItem is not null)
                     item.AddChild(nestedListForDlItem);
                 dl.AddChild(item);
-                dl.Source = new SourceRange(
-                    dl.Source.IsNone ? item.Source.Start : dl.Source.Start,
-                    item.Source.End);
+                if (dl.Source.IsNone)
+                    dl.Source = item.Source;
 
                 // Update last item at this depth
                 if (dlFrames.Count > 0)
                     dlFrames[^1] = (dlFrames[^1].List, dlFrames[^1].Depth, item);
+                ExtendDescriptionLists(dlFrames, item.Source.End);
 
                 pendingBlockTitle = null;
                 pendingSourceLang = null;
@@ -2640,6 +2644,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(j + 1, 1), new(contClosingIdx + 1, lines[contClosingIdx].Length)),
                             };
                             lastItem.AddChild(contBlock);
+                            ExtendLists(listFrames, contBlock.Source.End);
                             i = contClosingIdx;
                             pendingSourceLang = null;
                             pendingHighlight = null;
@@ -2677,8 +2682,10 @@ internal static class BlockParser
                             Text = fullText,
                             Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes),
                             Source = new SourceRange(new(j + 1, 1), new(aj, lines[aj - 1].Length)),
+                            ContentStart = TextStart(nextLine, contAdmonText, j + 1, contAdmonType.Length),
                         };
                         lastItem.AddChild(contAdmon);
+                        ExtendLists(listFrames, contAdmon.Source.End);
                         i = aj - 1;
                         continue;
                     }
@@ -2732,6 +2739,7 @@ internal static class BlockParser
                             if (currentPara.Count > 0)
                                 AddOpenParagraph(contClosingIdx - 1);
                             lastItem.AddChild(openBlock);
+                            ExtendLists(listFrames, openBlock.Source.End);
                             i = contClosingIdx;
                             continue;
                         }
@@ -2758,6 +2766,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(contStart + 1, 1), new(j, lines[j - 1].Length)),
                             };
                             lastItem.AddChild(contPara);
+                            ExtendLists(listFrames, contPara.Source.End);
                             i = j - 1; // position at last consumed line
                             continue;
                         }
@@ -2852,6 +2861,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(j + 1, 1), new(contClosingIdx + 1, lines[contClosingIdx].Length)),
                             };
                             continuationTarget.AddChild(contBlock);
+                            ExtendDescriptionLists(dlFrames, contBlock.Source.End, continuationTarget);
                             i = contClosingIdx;
                             pendingSourceLang = null;
                             pendingHighlight = null;
@@ -2889,8 +2899,10 @@ internal static class BlockParser
                             Text = fullText,
                             Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes),
                             Source = new SourceRange(new(j + 1, 1), new(aj, lines[aj - 1].Length)),
+                            ContentStart = TextStart(nextLine, contAdmonText, j + 1, contAdmonType.Length),
                         };
                         continuationTarget.AddChild(contAdmon);
+                        ExtendDescriptionLists(dlFrames, contAdmon.Source.End, continuationTarget);
                         i = aj - 1;
                         continue;
                     }
@@ -2917,6 +2929,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(contStart + 1, 1), new(j, lines[j - 1].Length)),
                             };
                             continuationTarget.AddChild(contPara);
+                            ExtendDescriptionLists(dlFrames, contPara.Source.End, continuationTarget);
                             i = j - 1;
                             continue;
                         }
@@ -3026,6 +3039,7 @@ internal static class BlockParser
                         lastItem.Text = fullText;
                         lastItem.Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes);
                         i = peekIdx - 1; // advance main loop index
+                        ExtendLists(listFrames, new(peekIdx, lines[i].Length));
                     }
                 }
 
@@ -3678,6 +3692,7 @@ internal static class BlockParser
                     targetList.AddChild(mixedItem);
                     targetList.Source = new SourceRange(mixedItem.Source.Start, mixedItem.Source.End);
                     frames[^1] = (targetList, depth, mixedItem);
+                    ExtendLists(frames, mixedItem.Source.End);
                     return;
                 }
                 // No parent item: fall through to fresh start
@@ -3747,14 +3762,44 @@ internal static class BlockParser
         };
         targetList.AddChild(item);
 
-        // Keep the list's source range updated so it spans its first to last direct item.
-        targetList.Source = new SourceRange(
-            targetList.Source.IsNone ? item.Source.Start : targetList.Source.Start,
-            item.Source.End);
+        if (targetList.Source.IsNone)
+            targetList.Source = item.Source;
 
         // Record the last item added at this depth for potential nested-list attachment.
         frames[^1] = (frames[^1].List, frames[^1].Depth, item);
+        ExtendLists(frames, item.Source.End);
     }
+
+    /// <summary>
+    /// Ends the open lists and their last items at <paramref name="end"/>, after something was added to the
+    /// innermost one: an item's range covers its further lines, its attached blocks and its nested lists.
+    /// </summary>
+    private static void ExtendLists(List<(ListNode List, int Depth, ListItemNode? LastItem)> frames, SourcePosition end)
+    {
+        foreach (var (list, _, item) in frames)
+        {
+            EndAt(list, end);
+            if (item is not null) EndAt(item, end);
+        }
+    }
+
+    /// <summary>As <see cref="ExtendLists"/>, for description lists, and the list in the last description when the addition went in there.</summary>
+    private static void ExtendDescriptionLists(
+        List<(DescriptionListNode List, int Depth, DescriptionItemNode? LastItem)> frames, SourcePosition end, AstNode? addedTo = null)
+    {
+        foreach (var (list, _, item) in frames)
+        {
+            EndAt(list, end);
+            if (item is not null) EndAt(item, end);
+        }
+        if (addedTo is ListItemNode && frames[^1].LastItem is { } last)
+        {
+            EndAt(last.Children[^1], end);
+            EndAt(addedTo, end);
+        }
+    }
+
+    private static void EndAt(AstNode node, SourcePosition end) => node.Source = new SourceRange(node.Source.Start, end);
 
     private static bool TryParseListItem(string line, out ListKind kind, out int depth, out string text)
     {
@@ -4141,13 +4186,22 @@ internal static class BlockParser
             int srcLine = i + 1;
             var lineSource = new SourceRange(new SourcePosition(srcLine, 1), new SourcePosition(srcLine, line.Length));
             var row = new TableRowNode { Source = lineSource };
+            int from = 0; // each cell's text is looked for after the one before it
             foreach (var cellText in cellTexts)
             {
+                var cellSource = lineSource;
+                if (TextStart(line, cellText, srcLine, from) is { IsNone: false } start)
+                {
+                    from = start.Column - 1 + cellText.Length;
+                    cellSource = new SourceRange(start, new SourcePosition(srcLine, from));
+                }
+                else if (cellText.Length > 0)
+                    from = line.Length; // escaped quotes: this cell and the rest keep the whole line
                 var cell = new TableCellNode
                 {
                     Text = cellText,
                     Inlines = InlineParser.Parse(cellText, EffectiveNormalSubs(attributes), attributes),
-                    Source = lineSource,
+                    Source = cellSource,
                 };
                 row.AddChild(cell);
             }
@@ -4584,6 +4638,8 @@ internal static class BlockParser
         node.Source = ShiftRangeByOrigin(node.Source, origin);
         if (node is ListItemNode listItem)
             listItem.ContentStart = ShiftPositionByOrigin(listItem.ContentStart, origin);
+        else if (node is AdmonitionNode admonition)
+            admonition.ContentStart = ShiftPositionByOrigin(admonition.ContentStart, origin);
         else if (node is DescriptionItemNode descItem)
             descItem.DescriptionStart = ShiftPositionByOrigin(descItem.DescriptionStart, origin);
         foreach (var child in node.Children)

@@ -1394,4 +1394,34 @@ public class LayoutBuilderTests
         var second = _builder.Build(document, new[] { document.Children[1] }).Children.OfType<ExampleLayout>().Single();
         Assert.That(second.Title, Is.EqualTo("Example 2. B"));
     }
+
+    [TestCase("NOTE: Some *bold*\nand _more_", 1, 12)]
+    [TestCase("* a\n+\nNOTE: Some *bold*", 3, 12)]
+    [TestCase("====\nNOTE: Some *bold*\n====", 2, 12)]
+    [TestCase("[NOTE]\nSome *bold*", 2, 6)]
+    public void Inline_admonition_text_is_placed_past_its_marker(string text, int line, int column)
+    {
+        var bold = AllBlocks(Build(text).Children).OfType<AdmonitionLayout>().Single()
+            .Blocks.OfType<ParagraphLayout>().Single().Inlines.OfType<BoldRun>().Single();
+        Assert.That(bold.Source.Start, Is.EqualTo(new SourcePosition(line, column)));
+    }
+
+    private static IEnumerable<BlockLayout> AllBlocks(IEnumerable<BlockLayout> blocks) => blocks.SelectMany(block => AllBlocks(block switch
+    {
+        ListLayout list => list.Items.SelectMany(item => item.Blocks),
+        ExampleLayout example => example.Blocks,
+        _ => Array.Empty<BlockLayout>(),
+    }).Prepend(block));
+
+    [TestCase("[format=csv]\n|===\na, bb *c*,\"d,e\",,a\n|===", "a@1-1 bb c@4-9 d,e@12-14 @1-18 a@18-18")]
+    [TestCase("[format=dsv]\n|===\na:b c\n|===", "a@1-1 b c@3-5")]
+    [TestCase("[format=csv]\n|===\n\"a \"\"b\"\"\",b\n|===", "a \"b\"@1-11 b@1-11")]
+    public void Separated_cells_are_placed_where_their_text_is(string text, string cells)
+    {
+        var row = Build(text).Children.OfType<TableLayout>().Single().Rows.Single();
+        Assert.That(string.Join(" ", row.Cells.Select(cell =>
+                string.Concat(cell.Inlines.Select(run => run is BoldRun bold ? string.Concat(bold.Children.OfType<TextRun>().Select(r => r.Text)) : ((TextRun)run).Text))
+                + "@" + cell.Source.Start.Column + "-" + cell.Source.End.Column)),
+            Is.EqualTo(cells));
+    }
 }

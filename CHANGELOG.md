@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **AST**: `AdmonitionNode.ContentStart`, the position of the text past the
+  `NOTE: ` marker.
+
+### Fixed
+
+- **Parser** (`BlockParser`): the source range of a list and of its items ends
+  with the last line that belongs to them: further lines of the text, blocks
+  attached with `+`, nested lists. It ended on the first line of the last item.
+  The same holds for description lists, and a list nested in a description now
+  has a range. Each cell of a CSV, DSV or TSV table has the range of its own
+  text instead of its whole row's; a cell with escaped quotes, and those after
+  it on the row, keep the row's.
+- **Layout** (`LayoutBuilder`): the text of a one-line admonition (`NOTE: text`)
+  is placed past its marker instead of at the start of the line.
+
 ## [1.0.56] - 2026-12-09
 
 ### Fixed
