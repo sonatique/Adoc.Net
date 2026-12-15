@@ -1629,6 +1629,7 @@ internal static class BlockParser
                     {
                         BlockKind = openKind,
                         Content = openIsStructural ? null : openRawContent,
+                        Inlines = openKind == DelimitedBlockKind.Verse ? InlineParser.Parse(openRawContent, SubstitutionKind.Normal, document.Attributes) : [],
                         Title = pendingBlockTitle,
                         Style = (openKind == DelimitedBlockKind.Open && pendingAbstract) ? "abstract"
                             : openKind is DelimitedBlockKind.Listing or DelimitedBlockKind.Literal ? pendingBlockStyle : null,
@@ -2132,6 +2133,7 @@ internal static class BlockParser
                     {
                         BlockKind = delimKind,
                         Content = isStructural ? null : rawContent,
+                        Inlines = delimKind == DelimitedBlockKind.Verse ? InlineParser.Parse(rawContent, SubstitutionKind.Normal, document.Attributes) : [],
                         Title = pendingBlockTitle,
                         Style = delimKind is DelimitedBlockKind.Listing or DelimitedBlockKind.Literal ? pendingBlockStyle : null,
                         Language = delimKind == DelimitedBlockKind.Source ? pendingSourceLang : null,
@@ -3067,6 +3069,7 @@ internal static class BlockParser
                 {
                     BlockKind = DelimitedBlockKind.Quote,
                     Content = quoteContent,
+                    Inlines = InlineParser.Parse(quoteContent, ResolvePendingSubs(EffectiveNormal()) ?? EffectiveNormal(), document.Attributes),
                     Title = pendingBlockTitle,
                     Attribution = pendingQuoteAttribution,
                     CitationSource = pendingQuoteCitation,

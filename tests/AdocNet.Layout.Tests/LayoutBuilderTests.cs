@@ -1424,4 +1424,14 @@ public class LayoutBuilderTests
                 + "@" + cell.Source.Start.Column + "-" + cell.Source.End.Column)),
             Is.EqualTo(cells));
     }
+
+    [Test]
+    public void Quote_written_as_a_paragraph_keeps_its_text()
+    {
+        var quote = Build("[quote, Jane]\nA *quoted*\nline.").Children.OfType<QuoteLayout>().Single();
+        var text = (ParagraphLayout)quote.Blocks.Single();
+        Assert.That(quote.Attribution, Is.EqualTo("Jane"));
+        Assert.That(text.Inlines.OfType<BoldRun>().Single().Source.Start, Is.EqualTo(new SourcePosition(2, 3)));
+        Assert.That(PlainText(text), Does.StartWith("A ").And.EndWith("line."));
+    }
 }

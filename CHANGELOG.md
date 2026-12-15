@@ -8,7 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 
 - **AST**: `AdmonitionNode.ContentStart`, the position of the text past the
-  `NOTE: ` marker.
+  `NOTE: ` marker, and `DelimitedBlockNode.Inlines`, the parsed text of a verse
+  and of a quote written as a paragraph.
 
 ### Fixed
 
@@ -20,7 +21,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   text instead of its whole row's; a cell with escaped quotes, and those after
   it on the row, keep the row's.
 - **Layout** (`LayoutBuilder`): the text of a one-line admonition (`NOTE: text`)
-  is placed past its marker instead of at the start of the line.
+  is placed past its marker instead of at the start of the line. A quote
+  written as a paragraph (`[quote, Author]` without `____`) keeps its text.
+- **PDF** (`PdfRenderer`): verses, open blocks and the text of a quote written
+  as a paragraph are drawn instead of left out, and quotes and verses end with
+  their author and source.
 
 ## [1.0.56] - 2026-12-09
 

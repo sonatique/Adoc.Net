@@ -1253,8 +1253,14 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
             case DelimitedBlockKind.Example:
             case DelimitedBlockKind.Quote:
+            case DelimitedBlockKind.Verse:
             case DelimitedBlockKind.Sidebar:
                 RenderStructuralBlock(w, block, indentLevel, footnotes);
+                break;
+
+            case DelimitedBlockKind.Open:
+                foreach (var child in block.Children)
+                    RenderBlock(w, child, indentLevel, footnotes);
                 break;
         }
     }
@@ -1364,8 +1370,31 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         float lineTop = w.CursorY + ascent;
         w.SetStrokeColor(0.7f, 0.7f, 0.7f);
 
+        // A verse, and a quote written as a paragraph, hold their text themselves.
+        if (block is { Content: { Length: > 0 } text, Children.Count: 0 })
+        {
+            RenderOwnText(new ParagraphNode
+            {
+                Text = text,
+                Inlines = block.Inlines.Count > 0 ? block.Inlines : new InlineNode[] { new TextInlineNode { Value = text } },
+                HasHardbreaks = block.BlockKind == DelimitedBlockKind.Verse,
+            });
+        }
+
         foreach (var child in block.Children)
             RenderBlock(w, child, indentLevel + 1, footnotes);
+
+        if (block.Attribution is { Length: > 0 } author)
+        {
+            RenderOwnText(new ParagraphNode
+            {
+                Text = "\u2014 " + author + (block.CitationSource is { Length: > 0 } work ? ", " + work : ""),
+            });
+        }
+
+        // Not through RenderBlock, which would record it as a block of its own.
+        void RenderOwnText(ParagraphNode paragraph) =>
+            w.Tag("P", () => RenderParagraph(w, paragraph, indentLevel + 1, footnotes));
 
         // Cursor is _bodyLeading + ParagraphSpacing below the last text baseline.
         // Line bottom = last baseline - descent.

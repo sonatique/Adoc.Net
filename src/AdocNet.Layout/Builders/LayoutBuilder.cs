@@ -366,7 +366,9 @@ public class LayoutBuilder
                 });
                 break;
             case DelimitedBlockKind.Quote:
-                output.Add(new QuoteLayout(BuildBlocks(delimited.Children))
+                var quoted = delimited.Inlines.Count == 0 ? BuildBlocks(delimited.Children)
+                    : new BlockLayout[] { new ParagraphLayout(BuildInlines(delimited.Inlines, delimited.Source.Start)) { Source = delimited.Source } };
+                output.Add(new QuoteLayout(quoted)
                 {
                     Attribution = delimited.Attribution,
                     Citation = delimited.CitationSource,

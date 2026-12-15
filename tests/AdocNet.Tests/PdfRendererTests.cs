@@ -286,6 +286,18 @@ public class PdfRendererTests
         AssertPdfContains(pdf, "To be or not to be.");
     }
 
+    [TestCase("[quote, Jane, Book]\n____\nBlock text.\n____", "Block text.", "Jane, Book")]
+    [TestCase("[quote, Jane]\nParagraph text.", "Paragraph text.", "Jane")]
+    [TestCase("[verse, Jane]\n____\nFirst *line*\nsecond line\n____", "line", "second line", "Jane")]
+    [TestCase("[verse, Jane]\nFirst line\nsecond line", "second line", "Jane")]
+    [TestCase("--\nOpen text.\n\n* An item\n--", "Open text.", "An item")]
+    public void Render_draws_the_text_and_author_of_quotes_verses_and_open_blocks(string adoc, params string[] lines)
+    {
+        var drawn = Converters.Pdf.PdfTextExtractor.ExtractText(new PdfRenderer().RenderToBytes(AdocParser.Parse(adoc).Document));
+        foreach (var line in lines)
+            Assert.That(drawn.Where(text => text.EndsWith(line, StringComparison.Ordinal)), Is.Not.Empty, $"{line} in: {string.Join(" | ", drawn)}");
+    }
+
     [Test]
     public void Render_block_with_title_includes_title()
     {
