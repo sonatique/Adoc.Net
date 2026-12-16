@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AdocNet.Ast;
@@ -1643,6 +1644,75 @@ public class PdfRendererTests
             var text = Encoding.ASCII.GetString(bytes);
             Assert.That(text, Does.Contain("/Subtype /Image"));
             Assert.That(text, Does.Contain("/Filter /FlateDecode"));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [TestCase("photo.png", "Alt", 40, 20, 0)]
+    [TestCase("photo.png", "Alt,200", 200, 100, 0)]
+    [TestCase("photo.png", "Alt,width=200px,align=center", 200, 100, 0.5)]
+    [TestCase("photo.png", "Alt,height=50,align=right", 100, 50, 1)]
+    [TestCase("photo.png", "Alt,200,50", 100, 50, 0)]        // inside both
+    [TestCase("photo.png", "Alt,width=50%", -0.5, -0.25, 0)] // of the text's width
+    [TestCase("photo.png", "Alt,width=9000", -1, -0.5, 0)]   // and no wider
+    [TestCase("photo.png", "Alt,width=wide", 40, 20, 0)]
+    [TestCase("photo.svg", "Alt,200,align=center", 200, 100, 0.5)]
+    public void Image_has_the_size_and_the_place_it_is_given(string file, string attributes, double width, double height, double across)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(tempDir, "photo.png"), CreateMinimalPng(40, 20, colorType: 2));
+            File.WriteAllText(Path.Combine(tempDir, "photo.svg"),
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\" viewBox=\"0 0 40 20\"><path d=\"M 0 0 L 40 0 L 40 20 L 0 20 Z\" fill=\"red\"/></svg>");
+            var options = new PdfRenderOptions { BaseDirectory = tempDir, PageWidth = 600, MarginLeft = 100, MarginRight = 100 };
+            var text = Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(AdocParser.Parse($"image::{file}[{attributes}]").Document, options));
+            // Below zero: a part of the text's 400 points.
+            if (width < 0) (width, height) = (-400 * width, -400 * height);
+            double left = 100 + (400 - width) * across;
+            if (file == "photo.svg")
+            {
+                var corners = Regex.Matches(text, @"([-\d.]+) ([-\d.]+) [ml]\b").Select(m => (X: Number(m, 1), Y: Number(m, 2))).ToList();
+                Assert.That((corners.Min(c => c.X), corners.Max(c => c.X)), Is.EqualTo((left, left + width)).Within(0.1));
+                Assert.That(corners.Max(c => c.Y) - corners.Min(c => c.Y), Is.EqualTo(height).Within(0.1));
+                return;
+            }
+            var placed = Regex.Match(text, @"([-\d.]+) 0 0 ([-\d.]+) ([-\d.]+) [-\d.]+ cm");
+            Assert.That((Number(placed, 1), Number(placed, 2), Number(placed, 3)), Is.EqualTo((width, height, left)).Within(0.1));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    private static double Number(Match match, int group) => double.Parse(match.Groups[group].Value, CultureInfo.InvariantCulture);
+
+    [TestCase(300, 2, 300)]   // not enough room under the text: the next page
+    [TestCase(2000, 2, null)] // taller than a page: as much of it as a page holds
+    [TestCase(100, 1, 100)]
+    public void Image_stays_on_the_page(int height, int page, double? drawn)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(tempDir, "photo.png"), CreateMinimalPng(10, height, colorType: 2));
+            var source = string.Concat(Enumerable.Repeat("A line of text.\n\n", 20)) + ".Caption\nimage::photo.png[Alt]\n";
+            var options = new PdfRenderOptions { BaseDirectory = tempDir };
+            var pages = Regex.Matches(Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(AdocParser.Parse(source).Document, options)), @"stream\n(.*?)endstream", RegexOptions.Singleline)
+                .Select(m => m.Groups[1].Value).Where(s => s.Contains(" Tf\n")).ToList();
+            var placed = Regex.Match(pages[page - 1], @"([-\d.]+) 0 0 ([-\d.]+) ([-\d.]+) ([-\d.]+) cm");
+            Assert.That(placed.Success, Is.True);
+            Assert.That(pages[page - 1], Does.Contain("Caption"));
+            Assert.That(Number(placed, 4), Is.GreaterThanOrEqualTo(options.MarginBottom - 0.1));
+            Assert.That(Number(placed, 4) + Number(placed, 2), Is.LessThanOrEqualTo(options.PageHeight - options.MarginTop));
+            Assert.That(Number(placed, 1) / Number(placed, 2), Is.EqualTo(10.0 / height).Within(0.001));
+            if (drawn is { } tall) Assert.That(Number(placed, 2), Is.EqualTo(tall).Within(0.1));
         }
         finally
         {

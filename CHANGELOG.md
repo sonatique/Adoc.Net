@@ -27,9 +27,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `<strike>`, `<sub>` and `<sup>` pairs in a Markdown text are the nodes
   AsciiDoc has for them, as `MarkdownImporter` already wrote them, so the
   layout, the PDF and the EPUB show the look. They were raw tags.
+- **AST**, **Layout**: `BlockImageNode.Alignment` and `ImageLayout.Alignment`,
+  where `align=` or `float=` puts an image across the page. The page and the PDF
+  put it there; it was always on the left.
 
 ### Fixed
 
+- **PDF** (`PdfRenderer`): images have the `width` and `height` they are given,
+  in pixels or percent, instead of always their own size. An image that does not
+  fit on the rest of the page goes to the next one with its caption, and one
+  taller than a page is made smaller; both ran off the bottom.
+- **Avalonia** (`AvaloniaRenderer`): an image with a size larger than its own is
+  enlarged to it, as in the HTML.
 - **PDF**, **HTML**: coloured source blocks (`PdfRenderOptions.SyntaxColors`,
   `HtmlRenderOptions.EnableSyntaxHighlighting`) keep what plain ones have. In
   the PDF, long lines wrap instead of running off the page, a comment over

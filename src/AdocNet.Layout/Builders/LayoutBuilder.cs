@@ -241,6 +241,7 @@ public class LayoutBuilder
                     Title = image.Title,
                     Width = image.Width,
                     Height = image.Height,
+                    Alignment = image.Alignment,
                     Source = image.Source,
                 });
                 break;

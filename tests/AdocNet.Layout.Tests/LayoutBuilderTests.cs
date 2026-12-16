@@ -724,6 +724,8 @@ public class LayoutBuilderTests
         var image = layout.Children.OfType<ImageLayout>().Single();
         Assert.That((image.Target, image.Alt, image.Title, image.Width), Is.EqualTo(("img/a.png", "Alt text", "Caption", "300")));
         Assert.That(image.Source.Start.Line, Is.EqualTo(4));
+        Assert.That(image.Alignment, Is.Null);
+        Assert.That(Build("image::a.png[Alt,align=center]").Children.OfType<ImageLayout>().Single().Alignment, Is.EqualTo("center"));
 
         var run = layout.Children.OfType<ParagraphLayout>().Last().Inlines.OfType<ImageRun>().Single();
         Assert.That((run.Target, run.Alt), Is.EqualTo(("b.png", "icon")));

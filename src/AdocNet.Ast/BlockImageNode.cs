@@ -26,6 +26,13 @@ public sealed class BlockImageNode : BlockNode
     /// <summary>Optional link URL from <c>link=</c> attribute. Wraps image in a hyperlink.</summary>
     public string? Link { get; init; }
 
+    /// <summary>
+    /// Where the image stands across the page, as its roles say (<c>align=center</c> gives it <c>text-center</c>,
+    /// <c>float=right</c> gives it <c>right</c>): <c>center</c>, <c>right</c>, or <see langword="null"/> for the left.
+    /// </summary>
+    public string? Alignment =>
+        Roles.Contains("text-center") ? "center" : Roles.Contains("text-right") || Roles.Contains("right") ? "right" : null;
+
     public override AstNodeKind Kind => AstNodeKind.BlockImage;
 
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()

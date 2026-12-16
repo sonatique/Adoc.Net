@@ -3,6 +3,7 @@ using global::Avalonia.Controls;
 using global::Avalonia.Controls.Documents;
 using global::Avalonia.Headless;
 using global::Avalonia.Headless.NUnit;
+using global::Avalonia.Layout;
 using global::Avalonia.Media;
 using global::Avalonia.Threading;
 using AdocNet.Avalonia;
@@ -231,6 +232,29 @@ public class LayoutBlocksRenderingTests
             Assert.That(All<Image>(panel).Single().Source, Is.Not.Null);
             Assert.That(All<TextBlock>(panel).Any(t => t.Text == "Caption"), Is.True);
             Assert.That(((Image)inlineHost.Child!).Source, Is.Not.Null);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [AvaloniaTest]
+    public void Images_have_the_size_and_the_place_they_are_given()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "adocnet-img-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(dir, "dot.png"), Png);
+            var panel = Render("image::dot.png[a]\n\nimage::dot.png[b,300,align=center]\n\n.Caption\nimage::dot.png[c,width=50%,align=right]", dir);
+            Settle(() => All<Image>(panel).Count() == 3);
+            var images = All<Image>(panel).ToList();
+            Assert.That(images.Select(i => i.HorizontalAlignment), Is.EqualTo(new[] { HorizontalAlignment.Left, HorizontalAlignment.Center, HorizontalAlignment.Right }));
+            // Larger than it is only where a size says so.
+            Assert.That(images.Select(i => i.StretchDirection), Is.EqualTo(new[] { StretchDirection.DownOnly, StretchDirection.Both, StretchDirection.DownOnly }));
+            Assert.That(images[1].MaxWidth, Is.EqualTo(300));
+            Assert.That(All<TextBlock>(panel).Single(t => t.Text == "Caption").TextAlignment, Is.EqualTo(TextAlignment.Right));
         }
         finally
         {

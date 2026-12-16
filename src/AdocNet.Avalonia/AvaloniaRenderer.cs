@@ -774,6 +774,7 @@ public class AvaloniaRenderer
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         var host = new Decorator();
         panel.Children.Add(host);
+        var across = image.Alignment switch { "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Left };
         var background = Theme.ImageBackground; // this render's theme, not the one current when the image decodes
         ShowImage(LoadImage(image.Target), host,
             picture =>
@@ -783,17 +784,19 @@ public class AvaloniaRenderer
                     Source = picture,
                     Stretch = Stretch.Uniform,
                     StretchDirection = StretchDirection.DownOnly,
-                    HorizontalAlignment = HorizontalAlignment.Left,
+                    HorizontalAlignment = across,
                 };
                 if (PixelSize(image.Width) is { } width) control.MaxWidth = width;
                 if (PixelSize(image.Height) is { } height) control.MaxHeight = height;
+                // A size it is given can be larger than its own.
+                if (!double.IsInfinity(control.MaxWidth) || !double.IsInfinity(control.MaxHeight)) control.StretchDirection = StretchDirection.Both;
                 return OnBackground(control, background);
             },
             () => new Border
             {
                 Background = Theme.CodeBlockBackground,
                 Padding = new Thickness(8),
-                HorizontalAlignment = HorizontalAlignment.Left,
+                HorizontalAlignment = across,
                 Child = new TextBlock
                 {
                     Text = string.IsNullOrEmpty(image.Alt) ? image.Target : image.Alt,
@@ -808,6 +811,7 @@ public class AvaloniaRenderer
                 Text = image.Title,
                 FontStyle = FontStyle.Italic,
                 TextWrapping = TextWrapping.Wrap,
+                TextAlignment = image.Alignment switch { "center" => TextAlignment.Center, "right" => TextAlignment.Right, _ => TextAlignment.Left },
                 Margin = new Thickness(0, 4, 0, 0),
             });
         }

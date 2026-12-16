@@ -1,3 +1,4 @@
+using System.Globalization;
 using AdocNet.Ast;
 namespace AdocNet.Converters.Pdf;
 public sealed partial class PdfRenderer
@@ -968,9 +969,35 @@ public sealed partial class PdfRenderer
     {
         w.EnsurePage();
 
+        // SVG first (vector), then raster images, else a gray placeholder.
+        bool vector = TryLoadSvg(image.Target, out var svg);
+        ImageParser.ImageInfo raster = default;
+        bool found = vector || TryLoadImage(image.Target, out raster);
+        float width = w.ContentWidth, height = 60;
+        if (found)
+        {
+            float own = vector ? svg.Width : raster.Width;
+            float ratio = vector ? svg.ViewBoxHeight / svg.ViewBoxWidth : (float)raster.Height / raster.Width;
+            width = ImageWidth(image, own, own * ratio, w.ContentWidth);
+            height = width * ratio;
+        }
+        // On the next page when it doesn't fit on this one, with its caption.
+        if (w.CursorY - height - (image.Title is null ? 0 : _codeLeading) < w.MarginBottomValue && w.PageHasContent)
+        {
+            w.FinishPage();
+            w.StartPage();
+        }
+
         if (image.Title is not null)
         {
             w.Tag("Caption", () => w.WriteWrappedText(image.Title, _fontItalic, _smallFontSize, _codeLeading));
+        }
+        // Taller than a whole page: as large as fits.
+        float room = w.CursorY - w.MarginBottomValue;
+        if (found && room > 0 && height > room)
+        {
+            width *= room / height;
+            height = room;
         }
 
         // Figure with alternative text: the alt text, else the file name (and a warning).
@@ -979,63 +1006,50 @@ public sealed partial class PdfRenderer
             _warnings.Add($"Image '{image.Target}' has no alt text; its file name is used as the alternative text.");
         var figure = w.BeginTag("Figure", alt: alt);
         w.DrawingFigure = true;
-        try { RenderBlockImageCore(w, image); }
+        try
+        {
+            float left = w.MarginLeftValue + (w.ContentWidth - width) * image.Alignment switch { "center" => 0.5f, "right" => 1f, _ => 0f };
+            if (found) w.MoveCursor(height);
+            if (vector) w.DrawSvg(svg, left, w.CursorY, width, height);
+            else if (found) w.DrawImage(w.EmbedImage(raster), left, w.CursorY, width, height);
+            else RenderMissingImage(w, image);
+        }
         finally { w.DrawingFigure = false; w.EndTag(figure); }
         w.MoveCursor(_paragraphSpacingAfter);
     }
 
-    private void RenderBlockImageCore(PdfWriter w, BlockImageNode image)
+    private void RenderMissingImage(PdfWriter w, BlockImageNode image)
     {
-        // Try SVG first (vector), then raster images
-        if (TryLoadSvg(image.Target, out var svgDoc))
-        {
-            RenderSvgImage(w, svgDoc, w.ContentWidth);
-        }
-        else if (TryLoadImage(image.Target, out var imageInfo))
-        {
-            string imageRef = w.EmbedImage(imageInfo);
+        w.SetFillColor(0.9f, 0.9f, 0.9f);
+        w.DrawRect(w.MarginLeftValue, w.CursorY - 60, w.ContentWidth, 60, fill: true);
+        w.SetFillColor(0, 0, 0);
 
-            // Scale to fit content width, maintaining aspect ratio
-            float imgWidth = imageInfo.Width;
-            float imgHeight = imageInfo.Height;
-            float maxWidth = w.ContentWidth;
-            float scale = Math.Min(1f, maxWidth / imgWidth);
-            float displayWidth = imgWidth * scale;
-            float displayHeight = imgHeight * scale;
-
-            if (w.CursorY - displayHeight < w.MarginBottomValue)
-                w.EnsurePage();
-
-            w.MoveCursor(displayHeight);
-            w.DrawImage(imageRef, w.MarginLeftValue, w.CursorY, displayWidth, displayHeight);
-        }
-        else
-        {
-            // Fallback: gray placeholder
-            w.SetFillColor(0.9f, 0.9f, 0.9f);
-            w.DrawRect(w.MarginLeftValue, w.CursorY - 60, w.ContentWidth, 60, fill: true);
-            w.SetFillColor(0, 0, 0);
-
-            string label = string.IsNullOrEmpty(image.Alt) ? $"[Image: {image.Target}]" : $"[Image: {image.Alt}]";
-            w.WriteText(label, _fontItalic, _bodyFontSize, w.MarginLeftValue + 8, w.CursorY - 35);
-            w.MoveCursor(68f);
-        }
+        string label = string.IsNullOrEmpty(image.Alt) ? $"[Image: {image.Target}]" : $"[Image: {image.Alt}]";
+        w.WriteText(label, _fontItalic, _bodyFontSize, w.MarginLeftValue + 8, w.CursorY - 35);
+        w.MoveCursor(68f);
     }
 
     /// <summary>
-    /// Renders an SVG at the current cursor position, scaling to fit the given max width.
+    /// How wide an image of this size is drawn: as its width and height attributes say, else as wide as it is, and no
+    /// wider than the text. It keeps its proportions: with both attributes it fits inside them.
     /// </summary>
-    private void RenderSvgImage(PdfWriter w, SvgParser.SvgDocument svg, float maxWidth)
+    private static float ImageWidth(BlockImageNode image, float width, float height, float maxWidth)
     {
-        float aspectRatio = svg.ViewBoxHeight / svg.ViewBoxWidth;
-        float displayWidth = Math.Min(svg.Width, maxWidth);
-        float displayHeight = displayWidth * aspectRatio;
+        float? given = ImageLength(image.Width, maxWidth);
+        // ponytail: a height in percent has nothing to be a part of.
+        if (ImageLength(image.Height, null) is { } tall) given = Math.Min(given ?? float.MaxValue, tall * width / height);
+        return Math.Min(given ?? width, maxWidth);
+    }
 
-        if (w.CursorY - displayHeight < w.MarginBottomValue)
-            w.EnsurePage();
-
-        w.MoveCursor(displayHeight);
-        w.DrawSvg(svg, w.MarginLeftValue, w.CursorY, displayWidth, displayHeight);
+    /// <summary>A number of pixels (<c>300</c>, <c>300px</c>), drawn at the scale of an image without attributes, or a part of <paramref name="whole"/> (<c>50%</c>).</summary>
+    private static float? ImageLength(string? value, float? whole)
+    {
+        var text = value?.Trim() ?? "";
+        bool part = text.EndsWith("%", StringComparison.Ordinal);
+        if (part) text = text.Substring(0, text.Length - 1);
+        else if (text.EndsWith("px", StringComparison.OrdinalIgnoreCase)) text = text.Substring(0, text.Length - 2);
+        if (!float.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float number) || number <= 0) return null;
+        return part ? whole * number / 100 : number;
     }
 
     /// <summary>
