@@ -352,6 +352,29 @@ public class MarkdownParserTests
     }
 
     [Test]
+    public void Html_tags_for_looks_are_the_nodes_asciidoc_has()
+    {
+        var inlines = Doc("a <u>b **c** <mark>d</mark></u> <DEL>e</DEL> H<sub>2</sub>O x<sup>n</sup>\n").Children.OfType<ParagraphNode>().Single().Inlines;
+        var underlined = (HighlightInlineNode)inlines[1];
+        Assert.That(underlined.Roles, Is.EqualTo(new[] { "underline" }));
+        Assert.That(underlined.Source, Is.EqualTo(R(1, 3, 31)));
+        Assert.That(underlined.Children.Select(n => n.GetType().Name), Is.EqualTo(new[] { "TextInlineNode", "StrongInlineNode", "TextInlineNode", "HighlightInlineNode" }));
+        Assert.That(((HighlightInlineNode)underlined.Children[3]).Roles, Is.Null);
+        Assert.That(((HighlightInlineNode)inlines[3]).Roles, Is.EqualTo(new[] { "line-through" }));
+        Assert.That((inlines.OfType<SubscriptInlineNode>().Single().Content, inlines.OfType<SuperscriptInlineNode>().Single().Content), Is.EqualTo(("2", "n")));
+        Assert.That(inlines.OfType<SubscriptInlineNode>().Single().Source, Is.EqualTo(R(1, 47, 58)));
+    }
+
+    [TestCase("a <u>b", "a <u>b")]
+    [TestCase("a b</u>", "a b</u>")]
+    [TestCase("a **<u>b** c</u>", "a <strong><u>b</strong> c</u>")]
+    [TestCase("a <u class=\"x\">b</u>", "a <u class=\"x\">b</u>")]
+    [TestCase("a <sub>**b**</sub>", "a <sub><strong>b</strong></sub>")]
+    [TestCase("a <sub></sub>", "a <sub></sub>")]
+    public void Html_tags_without_their_pair_or_node_pass_through(string markdown, string html) =>
+        Assert.That(new HtmlRenderer().RenderToString(Doc(markdown)), Does.Contain($"<p>{html}</p>"));
+
+    [Test]
     public void Scripts_and_styles_never_pass_through()
     {
         var result = MarkdownParser.Parse("<script>\nalert(1)\n</script>\n\nText <script>alert(2)</script> <style>p{}</style> end <i>ok</i>\n");

@@ -23,6 +23,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   and of a quote written as a paragraph.
 - **Layout**, **Avalonia**: the `underline` role underlines (`UnderlineRun`),
   alone or with `line-through`. It showed as bold.
+- **Importers** (`MarkdownParser`): `<u>`, `<ins>`, `<mark>`, `<s>`, `<del>`,
+  `<strike>`, `<sub>` and `<sup>` pairs in a Markdown text are the nodes
+  AsciiDoc has for them, as `MarkdownImporter` already wrote them, so the
+  layout, the PDF and the EPUB show the look. They were raw tags.
 
 ### Fixed
 

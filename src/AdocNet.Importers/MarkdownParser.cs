@@ -474,9 +474,49 @@ public static class MarkdownParser
                     }
                 }
                 if (skipUntil is not null) continue;
+                if (inline is HtmlInline closing && CloseTag(closing, origin, result)) continue;
                 ConvertInline(inline, origin, from, result);
             }
             return MergeText(result);
+        }
+
+        /// <summary>
+        /// Turns what <paramref name="closing"/> ends, back to its opening tag in <paramref name="output"/>, into the
+        /// node AsciiDoc has for it, as the importer does: Markdown has no marks of its own for these looks.
+        /// False when there is no such node, or no opening tag in the same text.
+        /// </summary>
+        private bool CloseTag(HtmlInline closing, SourcePosition origin, List<InlineNode> output)
+        {
+            var match = Regex.Match(closing.Tag, @"^</(u|ins|mark|s|del|strike|sub|sup)\s*>$", RegexOptions.IgnoreCase);
+            if (!match.Success) return false;
+            var tag = match.Groups[1].Value.ToLowerInvariant();
+            int open = output.FindLastIndex(node => node is PassthroughInlineNode opening
+                && opening.Content.Equals($"<{tag}>", StringComparison.OrdinalIgnoreCase));
+            if (open < 0) return false;
+
+            var children = MergeText(output.GetRange(open + 1, output.Count - open - 1));
+            var range = new SourceRange(output[open].Source.Start, Relative(ToRange(closing.Span), origin).End);
+            InlineNode node;
+            if (tag is "sub" or "sup")
+            {
+                // These hold plain text only; with anything else in them the tags stay as they are.
+                if (children.Count != 1 || children[0] is HardBreakInlineNode || children[0] is not TextInlineNode text) return false;
+                node = tag == "sub"
+                    ? new SubscriptInlineNode { Content = text.Value, Source = range }
+                    : new SuperscriptInlineNode { Content = text.Value, Source = range };
+            }
+            else
+            {
+                node = new HighlightInlineNode
+                {
+                    Children = children,
+                    Roles = tag switch { "mark" => null, "u" or "ins" => ["underline"], _ => ["line-through"] },
+                    Source = range,
+                };
+            }
+            output.RemoveRange(open, output.Count - open);
+            output.Add(node);
+            return true;
         }
 
         private void ConvertInline(Inline inline, SourcePosition origin, int from, List<InlineNode> output)
