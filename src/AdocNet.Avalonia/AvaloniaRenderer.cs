@@ -1059,6 +1059,18 @@ public class AvaloniaRenderer
         }
     }
 
+    /// <summary>The lines under and through the text being built: a span with its own loses those around it.</summary>
+    private TextDecorationCollection? _decorations;
+
+    /// <summary>Adds the inlines to <paramref name="span"/> with <paramref name="own"/> lines, on top of those around it.</summary>
+    private void AddDecorated(Span span, TextDecorationCollection own, IReadOnlyList<InlineLayout> inlines)
+    {
+        var outer = _decorations;
+        _decorations = span.TextDecorations = outer is null || outer == own ? own : new TextDecorationCollection(outer.Union(own));
+        AddInlines(span.Inlines, inlines);
+        _decorations = outer;
+    }
+
     /// <summary>Adds the inlines to a block's text, making any link in it clickable.</summary>
     private void AddInlines(TextBlock textBlock, IReadOnlyList<InlineLayout> inlines)
     {
@@ -1215,12 +1227,8 @@ public class AvaloniaRenderer
             {
                 // Part of the text, so it wraps and selects with it; the TextBlock holding it
                 // finds it under the pointer (see WireLinks).
-                var span = new LinkSpan(link.Href)
-                {
-                    Foreground = Theme.LinkBrush,
-                    TextDecorations = global::Avalonia.Media.TextDecorations.Underline,
-                };
-                AddInlines(span.Inlines, link.Children);
+                var span = new LinkSpan(link.Href) { Foreground = Theme.LinkBrush };
+                AddDecorated(span, global::Avalonia.Media.TextDecorations.Underline, link.Children);
                 return span;
             }
 
@@ -1229,8 +1237,15 @@ public class AvaloniaRenderer
 
             case StrikethroughRun strikethrough:
             {
-                var span = new Span { TextDecorations = global::Avalonia.Media.TextDecorations.Strikethrough };
-                AddInlines(span.Inlines, strikethrough.Children);
+                var span = new Span();
+                AddDecorated(span, global::Avalonia.Media.TextDecorations.Strikethrough, strikethrough.Children);
+                return span;
+            }
+
+            case UnderlineRun underline:
+            {
+                var span = new Span();
+                AddDecorated(span, global::Avalonia.Media.TextDecorations.Underline, underline.Children);
                 return span;
             }
 
@@ -1330,6 +1345,9 @@ public class AvaloniaRenderer
                     break;
                 case StrikethroughRun strikethrough:
                     AppendPlainText(sb, strikethrough.Children);
+                    break;
+                case UnderlineRun underline:
+                    AppendPlainText(sb, underline.Children);
                     break;
                 case HighlightRun highlight:
                     AppendPlainText(sb, highlight.Children);

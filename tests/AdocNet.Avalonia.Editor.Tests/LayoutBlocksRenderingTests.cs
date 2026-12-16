@@ -60,6 +60,18 @@ public class LayoutBlocksRenderingTests
     }
 
     [AvaloniaTest]
+    public void Lines_reach_every_word_they_are_for()
+    {
+        var paragraph = Render("a [.underline.line-through]#b *c _d_* https://x.org[e]# f").Children.OfType<TextBlock>().Single();
+        paragraph.Measure(Size.Infinity);
+        var lines = paragraph.TextLayout.TextLines.SelectMany(line => line.TextRuns)
+            .Where(run => !string.IsNullOrWhiteSpace(run.Text.ToString()))
+            .Select(run => run.Text.ToString().Trim() + string.Concat((run.Properties!.TextDecorations ?? [])
+                .Select(line => line.Location.ToString()[0]).Order()));
+        Assert.That(lines, Is.EqualTo(new[] { "a", "bSU", "cSU", "dSU", "eSU", "f" }));
+    }
+
+    [AvaloniaTest]
     public void Marked_text_has_the_highlight_background()
     {
         var renderer = new AvaloniaRenderer { WrapInScrollViewer = false };

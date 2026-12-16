@@ -246,6 +246,15 @@ public static class TableColumnWeights
                 case StrikethroughRun strikethrough:
                     AppendPlainText(sb, strikethrough.Children);
                     break;
+                case UnderlineRun underline:
+                    AppendPlainText(sb, underline.Children);
+                    break;
+                case SuperscriptRun superscript:
+                    AppendPlainText(sb, superscript.Children);
+                    break;
+                case SubscriptRun subscript:
+                    AppendPlainText(sb, subscript.Children);
+                    break;
                 case HighlightRun highlight:
                     AppendPlainText(sb, highlight.Children);
                     break;

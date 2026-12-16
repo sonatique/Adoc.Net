@@ -21,6 +21,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **AST**: `AdmonitionNode.ContentStart`, the position of the text past the
   `NOTE: ` marker, and `DelimitedBlockNode.Inlines`, the parsed text of a verse
   and of a quote written as a paragraph.
+- **Layout**, **Avalonia**: the `underline` role underlines (`UnderlineRun`),
+  alone or with `line-through`. It showed as bold.
 
 ### Fixed
 
@@ -57,6 +59,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   roles their lines, superscript and subscript their size and place.
 - **EPUB**: index terms are no longer left out, and words with a role are
   written with it instead of as marked.
+- **Layout** (`LayoutBuilder`): an index term with a comma shows all its text.
 - **HTML**, **EPUB**: the style sheets show the `underline`, `overline` and
   `line-through` roles.
 

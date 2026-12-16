@@ -775,8 +775,12 @@ public class LayoutBuilder
             case MonospaceInlineNode mono:
                 return new MonoRun(BuildInlines(mono.Children, contentOrigin));
 
-            case HighlightInlineNode highlight when highlight.Roles is { } roles && roles.Contains("line-through"):
-                return new StrikethroughRun(BuildInlines(highlight.Children, contentOrigin));
+            case HighlightInlineNode highlight when highlight.Roles is { } roles && (roles.Contains("line-through") || roles.Contains("underline")):
+                var words = BuildInlines(highlight.Children, contentOrigin);
+                if (!roles.Contains("underline"))
+                    return new StrikethroughRun(words);
+                var underline = new UnderlineRun(words);
+                return roles.Contains("line-through") ? new StrikethroughRun([underline]) : underline;
 
             case HighlightInlineNode { Roles: null or { Count: 0 } } marked:
                 return new HighlightRun(BuildInlines(marked.Children, contentOrigin));
@@ -810,7 +814,7 @@ public class LayoutBuilder
                 return null;
 
             case IndexTermNode indexTerm:
-                return indexTerm.Terms.Count > 0 ? new TextRun(indexTerm.Terms[0]) : null;
+                return new TextRun(string.Join(", ", indexTerm.Terms));
 
             case IndexTermHiddenNode:
                 return null;

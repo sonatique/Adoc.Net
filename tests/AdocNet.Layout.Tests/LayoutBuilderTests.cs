@@ -740,6 +740,22 @@ public class LayoutBuilderTests
     }
 
     [Test]
+    public void Underline_role_is_underlined_and_combines_with_a_strike()
+    {
+        var para = Build("a [.underline]#so# and [.line-through.underline]#both#\n").Children.OfType<ParagraphLayout>().Single();
+        Assert.That(para.Inlines.OfType<UnderlineRun>().Single().Children.OfType<TextRun>().Single().Text, Is.EqualTo("so"));
+        var both = para.Inlines.OfType<StrikethroughRun>().Single().Children.OfType<UnderlineRun>().Single();
+        Assert.That(both.Children.OfType<TextRun>().Single().Text, Is.EqualTo("both"));
+    }
+
+    [Test]
+    public void Index_term_shows_all_its_text()
+    {
+        var para = Build("see ((knights, round table)) here\n").Children.OfType<ParagraphLayout>().Single();
+        Assert.That(string.Concat(para.Inlines.OfType<TextRun>().Select(run => run.Text)), Is.EqualTo("see knights, round table here"));
+    }
+
+    [Test]
     public void Checklist_items_carry_their_state()
     {
         var items = Build("* [x] done\n* [ ] todo\n* plain\n").Children.OfType<ListLayout>().Single().Items;
