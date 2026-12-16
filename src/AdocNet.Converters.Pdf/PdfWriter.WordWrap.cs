@@ -377,26 +377,7 @@ internal sealed partial class PdfWriter
         if (extraSpacing < 0) extraSpacing = 0;
         if (extraSpacing > maxSpacing) extraSpacing = 0; // fall back to left-aligned if gap is too large
 
-        // Draw background rectangles before text
-        float bgX = x;
-        foreach (var seg in segments)
-        {
-            float segW = MeasureSegment(seg);
-            int segSp = 0;
-            foreach (var ch in seg.Text) if (ch == ' ') segSp++;
-            float adjW = segW + segSp * extraSpacing;
-            if (seg.Background is { } bg)
-            {
-                const float pad = 1.5f;
-                BeginArtifact();
-                _currentStream!.Append("q\n");
-                _currentStream.Append($"{FmtColor(bg.R)} {FmtColor(bg.G)} {FmtColor(bg.B)} rg\n");
-                _currentStream.Append($"{Fmt(bgX - pad)} {Fmt(y - 2f)} {Fmt(adjW + pad * 2)} {Fmt(seg.FontSize + 3f)} re f\n");
-                _currentStream.Append("Q\n");
-                EndArtifact();
-            }
-            bgX += adjW;
-        }
+        DrawSegmentBackgrounds(segments, x, y, extraSpacing);
 
         float currentX = x;
         // Tagged output: one text object per segment, so a link's Link element nests inside it.
@@ -423,14 +404,12 @@ internal sealed partial class PdfWriter
             }
             _currentStream!.Append($"/{seg.Font} {Fmt(seg.FontSize)} Tf\n");
 
-            // Raise superscript segments (e.g. footnote markers) above the baseline.
-            float rise = seg.Superscript ? seg.FontSize * SuperscriptRiseFactor : 0f;
+            // Raise superscript segments (e.g. footnote markers) above the baseline, lower subscripts.
+            float rise = seg.Rise;
             if (rise != 0f)
                 _currentStream.Append($"{Fmt(rise)} Ts\n");
 
-            // Check if this segment uses a monospace font (Courier or embedded monospace)
-            bool isMonospaceFnt = seg.Font == "F4" || // Standard Courier
-                (_embeddedFonts.ContainsKey(seg.Font) && _monospaceFonts.Contains(seg.Font));
+            bool isMonospaceFnt = IsMonospaceFont(seg.Font);
 
             // Set appropriate word spacing for this segment
             if (isMonospaceFnt)
@@ -474,11 +453,7 @@ internal sealed partial class PdfWriter
                 _currentStream.Append("0 Ts\n");
 
             float segWidth = MeasureSegment(seg);
-            // Account for extra spacing per space in this segment (only for non-monospace)
-            int segSpaces = 0;
-            foreach (var ch in seg.Text)
-                if (ch == ' ') segSpaces++;
-            float adjustedWidth = segWidth + (isMonospaceFnt ? 0 : segSpaces * extraSpacing);
+            float adjustedWidth = segWidth + SegmentSpacing(seg, extraSpacing);
 
             float rectY = y - 2 + rise;
             if (seg.DestId is not null)
@@ -507,5 +482,6 @@ internal sealed partial class PdfWriter
             _currentStream!.Append("0 Tw\n"); // reset word spacing
             _currentStream.Append("ET\n");
         }
+        DrawSegmentLines(segments, x, y, extraSpacing);
     }
 }

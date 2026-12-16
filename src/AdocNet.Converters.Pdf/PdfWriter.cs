@@ -72,7 +72,9 @@ internal sealed partial class PdfWriter
     /// <summary>Fraction of the surrounding text size used for superscript glyphs.</summary>
     internal const float SuperscriptScale = 0.7f;
     /// <summary>Baseline rise of a superscript segment, as a fraction of its (already reduced) font size.</summary>
-    private const float SuperscriptRiseFactor = 0.45f;
+    internal const float SuperscriptRiseFactor = 0.45f;
+    /// <summary>How far below the baseline a subscript segment sits, as a fraction of its (already reduced) font size.</summary>
+    internal const float SubscriptDropFactor = 0.2f;
 
     // ── Link annotations for the current page ─────────────────────────
     private readonly List<PdfAnnotation> _currentAnnotations = [];
@@ -1010,23 +1012,7 @@ internal sealed partial class PdfWriter
     {
         if (segments.Count == 0) return;
 
-        // Draw background rectangles before text (PDF draws back-to-front)
-        float bgX = x;
-        foreach (var seg in segments)
-        {
-            float segW = MeasureSegment(seg);
-            if (seg.Background is { } bg)
-            {
-                const float pad = 1.5f;
-                BeginArtifact();
-                _currentStream!.Append("q\n");
-                _currentStream.Append($"{FmtColor(bg.R)} {FmtColor(bg.G)} {FmtColor(bg.B)} rg\n");
-                _currentStream.Append($"{Fmt(bgX - pad)} {Fmt(y - 2f)} {Fmt(segW + pad * 2)} {Fmt(seg.FontSize + 3f)} re f\n");
-                _currentStream.Append("Q\n");
-                EndArtifact();
-            }
-            bgX += segW;
-        }
+        DrawSegmentBackgrounds(segments, x, y); // PDF draws back to front
 
         float currentX = x;
         // Tagged output: each segment is its own text object, so a link's marked content (its
@@ -1054,8 +1040,8 @@ internal sealed partial class PdfWriter
             }
             _currentStream!.Append($"/{seg.Font} {Fmt(seg.FontSize)} Tf\n");
 
-            // Raise superscript segments (e.g. footnote markers) above the baseline.
-            float rise = seg.Superscript ? seg.FontSize * SuperscriptRiseFactor : 0f;
+            // Raise superscript segments (e.g. footnote markers) above the baseline, lower subscripts.
+            float rise = seg.Rise;
             if (rise != 0f)
                 _currentStream.Append($"{Fmt(rise)} Ts\n");
 
@@ -1109,6 +1095,53 @@ internal sealed partial class PdfWriter
         }
 
         if (!Tagged) _currentStream!.Append("ET\n");
+        DrawSegmentLines(segments, x, y);
+    }
+
+    /// <summary>The backgrounds of a line's segments, with <paramref name="wordSpacing"/> added to each space.</summary>
+    private void DrawSegmentBackgrounds(List<TextSegment> segments, float x, float y, float wordSpacing = 0)
+    {
+        const float pad = 1.5f;
+        foreach (var seg in segments)
+        {
+            float width = MeasureSegment(seg) + SegmentSpacing(seg, wordSpacing);
+            if (seg.Background is { } bg)
+                FillRect(x - pad, y - 2f, width + pad * 2, seg.FontSize + 3f, bg);
+            x += width;
+        }
+    }
+
+    /// <summary>The lines under and through a line's segments, in the colour of their text.</summary>
+    private void DrawSegmentLines(List<TextSegment> segments, float x, float y, float wordSpacing = 0)
+    {
+        foreach (var seg in segments)
+        {
+            float width = MeasureSegment(seg) + SegmentSpacing(seg, wordSpacing), size = seg.FontSize;
+            var color = seg.Color ?? (seg.LinkUri is not null ? LinkColor : null) ?? BodyColor ?? new PdfColor(0, 0, 0);
+            if (seg.Underline)
+                FillRect(x, y + seg.Rise - size * 0.14f, width, size * 0.05f, color);
+            if (seg.Strike)
+                FillRect(x, y + seg.Rise + size * 0.25f, width, size * 0.05f, color);
+            x += width;
+        }
+    }
+
+    /// <summary>What a justified line adds to a segment: its spaces, but for code and formulas.</summary>
+    private float SegmentSpacing(TextSegment seg, float wordSpacing) =>
+        wordSpacing == 0 || seg.Graphic is not null || IsMonospaceFont(seg.Font) ? 0 : CountSpaces(seg.Text) * wordSpacing;
+
+    /// <summary>Courier, or an embedded font of fixed width.</summary>
+    private bool IsMonospaceFont(string font) =>
+        font == "F4" || (_embeddedFonts.ContainsKey(font) && _monospaceFonts.Contains(font));
+
+    private void FillRect(float x, float y, float width, float height, PdfColor color)
+    {
+        BeginArtifact();
+        _currentStream!.Append("q\n");
+        _currentStream.Append($"{FmtColor(color.R)} {FmtColor(color.G)} {FmtColor(color.B)} rg\n");
+        _currentStream.Append($"{Fmt(x)} {Fmt(y)} {Fmt(width)} {Fmt(height)} re f\n");
+        _currentStream.Append("Q\n");
+        EndArtifact();
     }
 
     /// <summary>Width of a segment: its text in its font, or its formula.</summary>
@@ -1166,7 +1199,7 @@ internal readonly record struct DeferredInternalLink(int PlaceholderObjId, PdfIn
 /// <remarks>
 /// <paramref name="Superscript"/> raises the segment above the baseline (its
 /// <paramref name="FontSize"/> is expected to already be the reduced superscript
-/// size). <paramref name="DestId"/> registers a named destination at the
+/// size), <paramref name="Subscript"/> lowers it below. <paramref name="DestId"/> registers a named destination at the
 /// segment's rendered position — used so a footnote marker can be a GoTo target
 /// for the footnote's back-link (issue #64).
 /// </remarks>
@@ -1174,7 +1207,12 @@ internal readonly record struct DeferredInternalLink(int PlaceholderObjId, PdfIn
 /// <paramref name="Text"/> is the formula source (one unbreakable word, also its alternative text)
 /// and its <paramref name="Font"/> the surrounding text's, for line metrics. Measure segments with
 /// <see cref="PdfWriter.MeasureSegment"/>.
-internal readonly record struct TextSegment(string Text, string Font, float FontSize, string? LinkUri = null, PdfColor? Background = null, PdfColor? Color = null, bool Superscript = false, string? DestId = null, StemGraphic? Graphic = null);
+internal readonly record struct TextSegment(string Text, string Font, float FontSize, string? LinkUri = null, PdfColor? Background = null, PdfColor? Color = null, bool Superscript = false, string? DestId = null, StemGraphic? Graphic = null, bool Subscript = false, bool Underline = false, bool Strike = false)
+{
+    /// <summary>How far above the line's baseline the text stands.</summary>
+    public float Rise =>
+        Superscript ? FontSize * PdfWriter.SuperscriptRiseFactor : Subscript ? -FontSize * PdfWriter.SubscriptDropFactor : 0f;
+}
 
 /// <summary>An outline/bookmark entry for the PDF document outline tree.</summary>
 internal sealed class OutlineEntry

@@ -131,9 +131,16 @@ internal sealed class EpubArchive
             var zipEntry = archive.CreateEntry(entry.Path, entry.Level);
             zipEntry.LastWriteTime = DeterministicTimestamp;
             using var stream = zipEntry.Open();
-            if (resource is not null) resource.CopyTo(stream);
             if (entry.Data is { } data) stream.Write(data, 0, data.Length);
-            if (entry.Appended is { } more) stream.Write(more, 0, more.Length);
+            if (resource is not null && entry.Appended is { } more)
+            {
+                // In one write: what the compressor makes of the same bytes depends on how they come.
+                using var whole = new MemoryStream();
+                resource.CopyTo(whole);
+                whole.Write(more, 0, more.Length);
+                whole.WriteTo(stream);
+            }
+            else if (resource is not null) resource.CopyTo(stream);
         }
     }
 

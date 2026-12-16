@@ -122,6 +122,9 @@ internal static class HtmlThemeCss
         #toc a:hover { color: #2563eb; }
         #footnotes { margin-top: 2em; border-top: 1px solid #e0e0e0; padding-top: 1em; font-size: 0.9em; }
         mark, .highlight { background: #fef08a; padding: 0.1em 0.2em; }
+        .underline { text-decoration: underline; }
+        .overline { text-decoration: overline; }
+        .line-through { text-decoration: line-through; }
         .verseblock pre { font-family: inherit; background: none; border: none; padding: 0; white-space: pre-wrap; }
         .hl-kw { color: #0000C0; font-weight: 600; }
         .hl-s { color: #A31515; }
@@ -446,6 +449,9 @@ internal static class HtmlThemeCss
         ul li p, ol li p { margin-bottom: 0.5em; }
         #footnotes { margin-top: 2em; border-top: 1px solid #ddddd8; padding-top: 0.5em; font-size: 0.875em; }
         mark, .highlight { background: #ffc14f; }
+        .underline { text-decoration: underline; }
+        .overline { text-decoration: overline; }
+        .line-through { text-decoration: line-through; }
         .verseblock pre { font-family: "Noto Serif", "DejaVu Serif", serif; background: none; border: none; padding: 0; white-space: pre-wrap; }
         .hl-kw { color: #7a2518; font-weight: 600; }
         .hl-s { color: #19407c; }
@@ -512,6 +518,9 @@ internal static class HtmlThemeCss
         #toc a { color: #111; }
         #footnotes { margin-top: 3em; border-top: 1px solid #ddd; padding-top: 1em; font-size: 0.85em; }
         mark, .highlight { background: #ff0; }
+        .underline { text-decoration: underline; }
+        .overline { text-decoration: overline; }
+        .line-through { text-decoration: line-through; }
         .verseblock pre { font-family: Georgia, serif; background: none; border: none; padding: 0; white-space: pre-wrap; }
         .hl-kw { color: #333; font-weight: 700; }
         .hl-s { color: #555; }
@@ -597,6 +606,9 @@ internal static class HtmlThemeCss
         #toc a { color: #0969da; }
         #footnotes { margin-top: 2em; border-top: 1px solid #d1d9e0; padding-top: 1em; font-size: 0.85em; }
         mark, .highlight { background: #fff8c5; padding: 0.1em 0.2em; }
+        .underline { text-decoration: underline; }
+        .overline { text-decoration: overline; }
+        .line-through { text-decoration: line-through; }
         .verseblock pre { font-family: inherit; background: none; border: none; padding: 0; white-space: pre-wrap; }
         .hl-kw { color: #cf222e; font-weight: 600; }
         .hl-s { color: #0a3069; }

@@ -50,6 +50,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **PDF** (`PdfRenderer`): verses, open blocks and the text of a quote written
   as a paragraph are drawn instead of left out, and quotes and verses end with
   their author and source.
+- **PDF** (`PdfRenderer`): marked words (`#word#`), words with a role
+  (`[.line-through]#word#`), index terms (`((term))`) and links to other
+  documents are drawn instead of left out, in headings and table cells too.
+  Marked words have a yellow background, the `line-through` and `underline`
+  roles their lines, superscript and subscript their size and place.
+- **EPUB**: index terms are no longer left out, and words with a role are
+  written with it instead of as marked.
+- **HTML**, **EPUB**: the style sheets show the `underline`, `overline` and
+  `line-through` roles.
 
 ## [1.0.56] - 2026-12-09
 

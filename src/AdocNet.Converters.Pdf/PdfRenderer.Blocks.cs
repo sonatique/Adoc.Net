@@ -452,35 +452,43 @@ public sealed partial class PdfRenderer
             return runs;
         }
 
-        foreach (var inline in inlines)
-        {
-            switch (inline)
-            {
-                case TextInlineNode t: sb.Append(t.Value); break;
-                case StrongInlineNode s: sb.Append(s.Content); break;
-                case EmphasisInlineNode e: sb.Append(e.Content); break;
-                case MonospaceInlineNode m: sb.Append(m.Content); break;
-                case LinkInlineNode l: sb.Append(l.Url); break;
-                case InlineLinkMacroNode lm: sb.Append(lm.Label); break;
-                case InlineImageNode img: sb.Append(img.Alt); break;
-                case SuperscriptInlineNode sup: sb.Append(sup.Content); break;
-                case SubscriptInlineNode sub: sb.Append(sub.Content); break;
-                case PassthroughInlineNode pt: sb.Append(pt.Content); break;
-                // ponytail: formulas in table cells stay source text; the cell runs carry no graphics.
-                case StemInlineNode st: sb.Append(st.Content); break;
-                case CrossReferenceInlineNode xref: sb.Append(XrefText(xref)); break;
-                case FootnoteInlineNode fn:
-                    Flush();
-                    var (num, isFirst) = footnotes.Register(fn);
-                    runs.Add(new CellRun($"[{num}]",
-                        LinkUri: PdfLinkTarget.ForDestination(FootnoteDestId(num)),
-                        DestId: isFirst ? FootnoteRefDestId(num) : null));
-                    break;
-                case InlineMacroNode macro: sb.Append(macro.Content); break;
-            }
-        }
+        Append(inlines);
         Flush();
         return runs;
+
+        void Append(IReadOnlyList<InlineNode> nodes)
+        {
+            foreach (var inline in nodes)
+            {
+                switch (inline)
+                {
+                    case TextInlineNode t: sb.Append(t.Value); break;
+                    case StrongInlineNode s: Append(s.Children); break;
+                    case EmphasisInlineNode e: Append(e.Children); break;
+                    case MonospaceInlineNode m: Append(m.Children); break;
+                    case HighlightInlineNode h: Append(h.Children); break;
+                    case IndexTermNode term: sb.Append(string.Join(", ", term.Terms)); break;
+                    case InterDocumentXrefNode other: sb.Append(InterDocumentText(other)); break;
+                    case LinkInlineNode l: sb.Append(l.Url); break;
+                    case InlineLinkMacroNode lm: sb.Append(lm.Label); break;
+                    case InlineImageNode img: sb.Append(img.Alt); break;
+                    case SuperscriptInlineNode sup: sb.Append(sup.Content); break;
+                    case SubscriptInlineNode sub: sb.Append(sub.Content); break;
+                    case PassthroughInlineNode pt: sb.Append(pt.Content); break;
+                    // ponytail: formulas in table cells stay source text; the cell runs carry no graphics.
+                    case StemInlineNode st: sb.Append(st.Content); break;
+                    case CrossReferenceInlineNode xref: sb.Append(XrefText(xref)); break;
+                    case FootnoteInlineNode fn:
+                        Flush();
+                        var (num, isFirst) = footnotes.Register(fn);
+                        runs.Add(new CellRun($"[{num}]",
+                            LinkUri: PdfLinkTarget.ForDestination(FootnoteDestId(num)),
+                            DestId: isFirst ? FootnoteRefDestId(num) : null));
+                        break;
+                    case InlineMacroNode macro: sb.Append(macro.Content); break;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -1363,6 +1371,12 @@ public sealed partial class PdfRenderer
         return segments;
     }
 
+    /// <summary>The yellow behind marked text, as in asciidoctor-pdf's default theme.</summary>
+    private static readonly PdfColor MarkBackground = new(1f, 1f, 0f);
+
+    /// <summary>The text of a link to another document: its label, or the document's path.</summary>
+    private static string InterDocumentText(InterDocumentXrefNode link) => link.Label ?? link.Path;
+
     private void AppendInlineSegments(List<TextSegment> segments, InlineNode node,
         string defaultFont, float defaultFontSize, FootnoteState footnotes,
         PdfColor? background = null, bool isBold = false, bool isItalic = false,
@@ -1431,12 +1445,37 @@ public sealed partial class PdfRenderer
                 segments.Add(new TextSegment(alt, _fontItalic, defaultFontSize));
                 break;
 
+            case HighlightInlineNode highlight:
+                int first = segments.Count;
+                foreach (var child in highlight.Children)
+                    AppendInlineSegments(segments, child, defaultFont, defaultFontSize, footnotes, background, isBold, isItalic, color);
+                for (int i = first; i < segments.Count; i++)
+                    segments[i] = highlight.Roles is { Count: > 0 } roles
+                        ? segments[i] with
+                        {
+                            Underline = segments[i].Underline || roles.Contains("underline"),
+                            Strike = segments[i].Strike || roles.Contains("line-through"),
+                        }
+                        : segments[i] with { Background = segments[i].Background ?? MarkBackground };
+                break;
+
             case SuperscriptInlineNode superscript:
-                segments.Add(new TextSegment(superscript.Content, defaultFont, defaultFontSize));
+                segments.Add(new TextSegment(superscript.Content, defaultFont, defaultFontSize * PdfWriter.SuperscriptScale,
+                    Background: background, Color: color, Superscript: true));
                 break;
 
             case SubscriptInlineNode subscript:
-                segments.Add(new TextSegment(subscript.Content, defaultFont, defaultFontSize));
+                segments.Add(new TextSegment(subscript.Content, defaultFont, defaultFontSize * PdfWriter.SuperscriptScale,
+                    Background: background, Color: color, Subscript: true));
+                break;
+
+            case IndexTermNode term:
+                segments.Add(new TextSegment(string.Join(", ", term.Terms), defaultFont, defaultFontSize, Background: background, Color: color));
+                break;
+
+            // ponytail: plain text; a link would need the name the other document gets as a PDF.
+            case InterDocumentXrefNode other:
+                segments.Add(new TextSegment(InterDocumentText(other), defaultFont, defaultFontSize, Background: background, Color: color));
                 break;
 
             case PassthroughInlineNode passthrough:

@@ -1417,35 +1417,43 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (inlines.Count == 0) return fallback;
 
         var sb = new System.Text.StringBuilder();
-        foreach (var inline in inlines)
+        Append(inlines);
+        return sb.ToString();
+
+        void Append(IReadOnlyList<InlineNode> nodes)
         {
-            switch (inline)
+            foreach (var inline in nodes)
             {
-                case TextInlineNode t: sb.Append(t.Value); break;
-                case StrongInlineNode s: sb.Append(s.Content); break;
-                case EmphasisInlineNode e: sb.Append(e.Content); break;
-                case MonospaceInlineNode m: sb.Append(m.Content); break;
-                case LinkInlineNode l: sb.Append(l.Url); break;
-                case InlineLinkMacroNode lm: sb.Append(lm.Label); break;
-                case InlineImageNode img: sb.Append(img.Alt); break;
-                case SuperscriptInlineNode sup: sb.Append(sup.Content); break;
-                case SubscriptInlineNode sub: sb.Append(sub.Content); break;
-                case PassthroughInlineNode pt: sb.Append(pt.Content); break;
-                case StemInlineNode st: sb.Append(st.Content); break;
-                case CrossReferenceInlineNode xref: sb.Append(XrefText(xref)); break;
-                case FootnoteInlineNode fn:
-                    // When a footnote registry is supplied (table cells, #57), register
-                    // the footnote and emit its [n] marker — matching paragraph rendering
-                    // — instead of inlining the body text and dropping it from the list.
-                    if (footnotes is not null)
-                        sb.Append($"[{footnotes.Register(fn).Number}]");
-                    else
-                        sb.Append(fn.Text ?? string.Empty);
-                    break;
-                case InlineMacroNode macro: sb.Append(macro.Content); break;
+                switch (inline)
+                {
+                    case TextInlineNode t: sb.Append(t.Value); break;
+                    case StrongInlineNode s: Append(s.Children); break;
+                    case EmphasisInlineNode e: Append(e.Children); break;
+                    case MonospaceInlineNode m: Append(m.Children); break;
+                    case HighlightInlineNode h: Append(h.Children); break;
+                    case IndexTermNode term: sb.Append(string.Join(", ", term.Terms)); break;
+                    case InterDocumentXrefNode other: sb.Append(InterDocumentText(other)); break;
+                    case LinkInlineNode l: sb.Append(l.Url); break;
+                    case InlineLinkMacroNode lm: sb.Append(lm.Label); break;
+                    case InlineImageNode img: sb.Append(img.Alt); break;
+                    case SuperscriptInlineNode sup: sb.Append(sup.Content); break;
+                    case SubscriptInlineNode sub: sb.Append(sub.Content); break;
+                    case PassthroughInlineNode pt: sb.Append(pt.Content); break;
+                    case StemInlineNode st: sb.Append(st.Content); break;
+                    case CrossReferenceInlineNode xref: sb.Append(XrefText(xref)); break;
+                    case FootnoteInlineNode fn:
+                        // When a footnote registry is supplied (table cells, #57), register
+                        // the footnote and emit its [n] marker — matching paragraph rendering
+                        // — instead of inlining the body text and dropping it from the list.
+                        if (footnotes is not null)
+                            sb.Append($"[{footnotes.Register(fn).Number}]");
+                        else
+                            sb.Append(fn.Text ?? string.Empty);
+                        break;
+                    case InlineMacroNode macro: sb.Append(macro.Content); break;
+                }
             }
         }
-        return sb.ToString();
     }
 
     /// <summary>

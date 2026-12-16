@@ -298,6 +298,37 @@ public class PdfRendererTests
             Assert.That(drawn.Where(text => text.EndsWith(line, StringComparison.Ordinal)), Is.Not.Empty, $"{line} in: {string.Join(" | ", drawn)}");
     }
 
+    [TestCase("a #marked *bold*# b")]
+    [TestCase("a [.line-through]#struck# b")]
+    [TestCase("a ((index term)) b")]
+    [TestCase("a xref:other.adoc#part[other document] b")]
+    [TestCase("|===\n|a #marked# ((index term)) *bold xref:other.adoc[other document]* b\n|===")]
+    [TestCase("|===\n|a #marked# footnote:[Note.] *((index term))* b\n|===")]
+    [TestCase("== a #marked# ((index term)) xref:other.adoc[other document] b")]
+    public void Render_draws_every_word_the_html_shows(string adoc)
+    {
+        var doc = AdocParser.Parse(adoc).Document;
+        static string Words(string text) => Regex.Replace(text, @"\s+|\[1\]|1\. ?", "");
+        var drawn = Words(string.Concat(Converters.Pdf.PdfTextExtractor.ExtractText(new PdfRenderer().RenderToBytes(doc))));
+        var html = Regex.Replace(new AdocNet.Converters.Html.HtmlRenderer().RenderToString(doc), "<[^>]*>", "");
+        Assert.That(drawn, Does.Contain(Words(html[html.IndexOf('a')..(html.IndexOf(" b", StringComparison.Ordinal) + 2)])));
+    }
+
+    [TestCase("#word#", 1)]
+    [TestCase("[.line-through]#word#", 1)]
+    [TestCase("[.underline]#word#", 1)]
+    [TestCase("[.underline.line-through]#word#", 2)]
+    [TestCase("[.red]#word#", 0)]
+    public void Render_marks_underlines_and_strikes_words(string adoc, int boxes)
+    {
+        static int Boxes(string source, bool tagged) =>
+            Regex.Matches(Encoding.Latin1.GetString(new PdfRenderer().RenderToBytes(
+                AdocParser.Parse(source).Document, new PdfRenderOptions { Accessibility = tagged })), @" re f\n").Count;
+
+        Assert.That(Boxes(adoc, false) - Boxes("word", false), Is.EqualTo(boxes));
+        Assert.That(Boxes(adoc, true) - Boxes("word", true), Is.EqualTo(boxes));
+    }
+
     [Test]
     public void Render_block_with_title_includes_title()
     {

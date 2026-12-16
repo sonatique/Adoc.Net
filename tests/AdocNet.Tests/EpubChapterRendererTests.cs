@@ -73,6 +73,13 @@ public class EpubChapterRendererTests
     // ── Paragraphs ───────────────────────────────────────────────────────
 
     [Test]
+    public void Roles_and_index_terms_are_written_as_in_html()
+    {
+        var html = RenderChapter("= Doc\n\na [.line-through]#b *c*# #d# ((e, f)) g");
+        Assert.That(html, Does.Contain("a <span class=\"line-through\">b <strong>c</strong></span> <mark>d</mark> e, f g"));
+    }
+
+    [Test]
     public void Paragraph_renders_bare_p_no_wrapper_div()
     {
         var html = RenderChapter("Hello world.");
