@@ -17,6 +17,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- **Core** (`SyntaxTokenizer`): SQL is recognised in lower case too; a string
+  left open ends with its line instead of at the next quote, and a long line of
+  escaped quotes, or of spaces in XML, no longer takes minutes; C# and Java strings in `"""` span
+  lines; quotes in the text of XML and HTML are text; a C# indexer (`a[i]`) is
+  not an attribute.
 - **Parser** (`BlockParser`): the source range of a list and of its items ends
   with the last line that belongs to them: further lines of the text, blocks
   attached with `+`, nested lists. It ended on the first line of the last item.
