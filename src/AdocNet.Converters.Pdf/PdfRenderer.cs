@@ -1306,11 +1306,13 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (_prawnMetrics) w.ContentRightIndent = savedRightIndent + _codePadding;
 
         // Render content: highlighted if supported, plain monospace otherwise
+        var language = block.Language;
+        if (language is null) _documentAttributes.TryGetValue("source-language", out language);
         if (_syntaxColors is not null && block.BlockKind == DelimitedBlockKind.Source
-            && block.Language is not null
-            && Highlighting.SyntaxTokenizer.IsLanguageSupported(block.Language))
+            && language is not null
+            && Highlighting.SyntaxTokenizer.IsLanguageSupported(language))
         {
-            RenderHighlightedVerbatim(w, content, block.Language);
+            RenderHighlightedVerbatim(w, content, language);
         }
         else
         {

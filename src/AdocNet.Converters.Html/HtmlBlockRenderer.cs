@@ -195,19 +195,17 @@ public sealed partial class HtmlRenderer
                     ? ParseHighlightLines(block.Highlight) : null;
 
                 // Use server-side syntax highlighting when available and enabled
-                if (!useHighlightJs && state.EnableSyntaxHighlighting
+                var colored = !useHighlightJs && state.EnableSyntaxHighlighting
                     && effectiveLang is not null
-                    && Highlighting.SyntaxTokenizer.IsLanguageSupported(effectiveLang))
+                    && Highlighting.SyntaxTokenizer.IsLanguageSupported(effectiveLang) ? effectiveLang : null;
+
+                if (highlightLines is { Count: > 0 })
                 {
-                    RenderHighlightedContent(sb, block);
-                }
-                else if (highlightLines is { Count: > 0 })
-                {
-                    RenderVerbatimContentWithHighlight(sb, block, state, highlightLines);
+                    RenderVerbatimContentWithHighlight(sb, block, state, highlightLines, colored);
                 }
                 else
                 {
-                    RenderVerbatimContent(sb, block, state);
+                    RenderVerbatimContent(sb, block, state, colored);
                 }
 
                 sb.Append("</code></pre>\n");
@@ -442,30 +440,38 @@ public sealed partial class HtmlRenderer
     // RenderIndex -> HtmlDocumentRenderer.cs
 
     /// <summary>
-    /// Renders source block content with server-side syntax highlighting.
-    /// Each non-plain token is wrapped in a &lt;span class="hl-XX"&gt; element.
+    /// Writes code escaped, and with a language each non-plain token in a &lt;span class="hl-XX"&gt;
+    /// element. A token over several lines has one on each line, so the result can be cut into lines.
     /// </summary>
-    private static void RenderHighlightedContent(StringBuilder sb, DelimitedBlockNode block)
+    private static void AppendCode(StringBuilder sb, string content, string? language)
     {
-        var content = block.Content ?? string.Empty;
-        var tokens = Highlighting.SyntaxTokenizer.Tokenize(content, block.Language);
-
-        foreach (var token in tokens)
+        foreach (var token in Highlighting.SyntaxTokenizer.Tokenize(content, language))
         {
             var cssClass = Highlighting.SyntaxTokenizer.GetCssClass(token.Kind);
-            if (cssClass is not null)
+            if (cssClass is null)
             {
-                sb.Append("<span class=\"");
-                sb.Append(cssClass);
-                sb.Append("\">");
                 EscapeTo(sb, token.Text);
+                continue;
+            }
+            var lines = token.Text.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i > 0) sb.Append('\n');
+                if (lines[i].Length == 0) continue;
+                sb.Append("<span class=\"").Append(cssClass).Append("\">");
+                EscapeTo(sb, lines[i]);
                 sb.Append("</span>");
             }
-            else
-            {
-                EscapeTo(sb, token.Text);
-            }
         }
+    }
+
+    /// <summary>The content's lines as HTML: as they are, or written by <see cref="AppendCode"/>.</summary>
+    private static string[] CodeLines(string content, bool escape, string? language)
+    {
+        if (!escape) return content.Split('\n');
+        var html = new StringBuilder();
+        AppendCode(html, content, language);
+        return html.ToString().Split('\n');
     }
 
     /// <summary>
@@ -473,7 +479,7 @@ public sealed partial class HtmlRenderer
     /// respecting the block's <see cref="BlockNode.Substitutions"/> property.
     /// When <c>Substitutions</c> is null, default behavior (HTML-escape) is used.
     /// </summary>
-    private void RenderVerbatimContent(StringBuilder sb, DelimitedBlockNode block, HtmlRenderState state)
+    private void RenderVerbatimContent(StringBuilder sb, DelimitedBlockNode block, HtmlRenderState state, string? language = null)
     {
         var content = block.Content ?? string.Empty;
         var subs = block.Substitutions;
@@ -506,13 +512,10 @@ public sealed partial class HtmlRenderer
             // plus a bold marker; otherwise as a bold marker only.
             bool iconsFont = state.DocumentAttributes.TryGetValue("icons", out var iconsVal)
                 && string.Equals(iconsVal, "font", StringComparison.Ordinal);
-            var lines = content.Split('\n');
+            var lines = CodeLines(content, escape, language);
             for (int i = 0; i < lines.Length; i++)
             {
-                if (escape)
-                    EscapeTo(sb, lines[i]);
-                else
-                    sb.Append(lines[i]);
+                sb.Append(lines[i]);
 
                 if (conumMap.TryGetValue(i, out var calloutNums))
                 {
@@ -534,14 +537,14 @@ public sealed partial class HtmlRenderer
 
             // Only escape if SpecialCharacters is in the subs set
             if (subs.Value.HasFlag(SubstitutionKind.SpecialCharacters))
-                EscapeTo(sb, content);
+                AppendCode(sb, content, language);
             else
                 sb.Append(content);
         }
         else
         {
             // Default: escape (current behavior)
-            EscapeTo(sb, content);
+            AppendCode(sb, content, language);
         }
     }
 
@@ -592,7 +595,7 @@ public sealed partial class HtmlRenderer
     /// Renders verbatim content with line-level highlighting for source blocks.
     /// </summary>
     private void RenderVerbatimContentWithHighlight(StringBuilder sb, DelimitedBlockNode block,
-        HtmlRenderState state, HashSet<int> highlightLines)
+        HtmlRenderState state, HashSet<int> highlightLines, string? language)
     {
         var content = block.Content ?? string.Empty;
         var subs = block.Substitutions;
@@ -601,7 +604,7 @@ public sealed partial class HtmlRenderer
             content = ExpandAttributes(content, state.DocumentAttributes);
 
         bool escape = !subs.HasValue || subs.Value.HasFlag(SubstitutionKind.SpecialCharacters);
-        var lines = content.Split('\n');
+        var lines = CodeLines(content, escape, language);
         for (int i = 0; i < lines.Length; i++)
         {
             int lineNum = i + 1; // 1-based
@@ -609,10 +612,7 @@ public sealed partial class HtmlRenderer
             if (isHighlighted)
                 sb.Append("<span class=\"highlight\">");
 
-            if (escape)
-                EscapeTo(sb, lines[i]);
-            else
-                sb.Append(lines[i]);
+            sb.Append(lines[i]);
 
             if (isHighlighted)
                 sb.Append("</span>");

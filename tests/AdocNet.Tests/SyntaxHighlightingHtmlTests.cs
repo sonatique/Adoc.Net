@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using AdocNet.Ast;
 using AdocNet.Converters.Html;
+using AdocNet.Parser;
 
 namespace AdocNet.Tests;
 
@@ -22,6 +24,30 @@ public class SyntaxHighlightingHtmlTests
 
         Assert.That(html, Does.Contain("class=\"hl-kw\""), "Should contain keyword span class");
         Assert.That(html, Does.Contain("public"), "Should contain keyword text");
+    }
+
+    private static string Code(string source, bool colored)
+    {
+        var html = new HtmlRenderer().RenderToString(AdocParser.Parse(source).Document, new HtmlRenderOptions { EnableSyntaxHighlighting = colored });
+        return html[html.IndexOf("<pre", StringComparison.Ordinal)..html.IndexOf("</pre>", StringComparison.Ordinal)];
+    }
+
+    [Test]
+    public void A_token_over_several_lines_has_a_span_on_each()
+    {
+        Assert.That(Code("[source,csharp]\n----\n/* a\n\nb */\n----\n", colored: true),
+            Does.EndWith("<span class=\"hl-c\">/* a</span>\n\n<span class=\"hl-c\">b */</span></code>"));
+    }
+
+    [TestCase("[source,csharp]\n----\nint x; <1>\n/* a <2>\nb < c */\n----\n<1> One\n<2> Two\n", "<b class=\"conum\">(2)</b>")]
+    [TestCase("[source,csharp,highlight=\"2\"]\n----\nint x;\n/* a\nb */\n----\n", "<span class=\"highlight\">")]
+    [TestCase(":v: 42\n\n[source,csharp,subs=\"attributes+\"]\n----\nint x = {v};\n----\n", "42")]
+    [TestCase(":source-language: csharp\n\n[source]\n----\nint x;\n----\n", "int")]
+    public void Colors_only_add_spans(string source, string kept)
+    {
+        var colored = Code(source, colored: true);
+        Assert.That(colored, Does.Contain("<span class=\"hl-kw\">int</span>").And.Contain(kept));
+        Assert.That(Regex.Replace(colored, "<span class=\"hl-\\w+\">(.*?)</span>", "$1"), Is.EqualTo(Code(source, colored: false)));
     }
 
     [Test]

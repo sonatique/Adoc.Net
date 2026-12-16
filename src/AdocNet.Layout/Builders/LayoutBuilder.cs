@@ -359,7 +359,10 @@ public class LayoutBuilder
             case DelimitedBlockKind.Literal:
             case DelimitedBlockKind.Listing:
             case DelimitedBlockKind.Source:
-                output.Add(new CodeBlockLayout(delimited.Content ?? string.Empty, delimited.Language)
+                var language = delimited.Language;
+                if (language is null && delimited.BlockKind == DelimitedBlockKind.Source)
+                    _attributes.TryGetValue("source-language", out language);
+                output.Add(new CodeBlockLayout(delimited.Content ?? string.Empty, language)
                 {
                     Source = delimited.Source,
                     Callouts = BuildCallouts(delimited.Callouts),

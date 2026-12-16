@@ -1370,7 +1370,7 @@ public class PdfRendererTests
         Assert.That(text, Does.Not.Contain("Three) /"), "levels beyond toclevels (2) stay out of the outline");
     }
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         var dir = TestContext.CurrentContext.TestDirectory;
         while (dir is not null && !File.Exists(Path.Combine(dir, "AdocNet.slnx")))

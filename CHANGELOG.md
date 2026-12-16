@@ -17,6 +17,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- **PDF**, **HTML**: coloured source blocks (`PdfRenderOptions.SyntaxColors`,
+  `HtmlRenderOptions.EnableSyntaxHighlighting`) keep what plain ones have. In
+  the PDF, long lines wrap instead of running off the page, a comment over
+  several lines keeps its colour, and the text after the block has the body
+  colour instead of black. In the HTML, callout numbers, `highlight="…"` lines
+  and expanded attributes are no longer dropped.
+- **PDF**, **Layout**: a `[source]` block without a language takes the one of
+  `:source-language:`, as in the HTML.
 - **Core** (`SyntaxTokenizer`): SQL is recognised in lower case too; a string
   left open ends with its line instead of at the next quote, and a long line of
   escaped quotes, or of spaces in XML, no longer takes minutes; C# and Java strings in `"""` span

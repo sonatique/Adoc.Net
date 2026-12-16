@@ -3,27 +3,34 @@ namespace AdocNet.Converters.Pdf;
 public sealed partial class PdfRenderer
 {
     /// <summary>
-    /// Renders source content with syntax highlighting, colorizing tokens per line.
+    /// Renders source content with syntax highlighting, wrapped as plain code is.
     /// </summary>
     private void RenderHighlightedVerbatim(PdfWriter w, string content, string language)
     {
+        // The whole text at once: a comment or a string can go on over several lines.
+        var tokens = Highlighting.SyntaxTokenizer.Tokenize(content, language);
+        int token = 0, tokenEnd = tokens[0].Text.Length, lineStart = 0;
         foreach (var line in content.Split('\n'))
         {
-            w.EnsurePage();
-            w.DrawCodeLineBackground();
-            if (line.Length == 0) { w.MoveCursor(_codeLeading); continue; }
-            var tokens = Highlighting.SyntaxTokenizer.Tokenize(line, language);
+            int start = lineStart;
+            w.WriteWrappedVerbatimText(line, _fontMono, _codeFontSize, _codeLeading, (piece, at) => Draw(piece, start + at));
+            lineStart += line.Length + 1;
+        }
+
+        void Draw(string piece, int start)
+        {
             float x = w.MarginLeftValue;
-            foreach (var token in tokens)
+            for (int done = 0; done < piece.Length;)
             {
-                var color = _syntaxColors!.GetColor(token.Kind);
-                if (color is { } c) w.SetFillColor(c.R, c.G, c.B);
-                else w.SetFillColor(0, 0, 0);
-                w.WriteText(token.Text, _fontMono, _codeFontSize, x, w.CursorY);
-                x += w.MeasureText(token.Text, _fontMono, _codeFontSize);
+                while (tokenEnd <= start + done) tokenEnd += tokens[++token].Text.Length;
+                var part = piece.Substring(done, Math.Min(piece.Length - done, tokenEnd - start - done));
+                if (_syntaxColors!.GetColor(tokens[token].Kind) is { } c) w.SetFillColor(c.R, c.G, c.B);
+                else RestoreBodyFill(w);
+                w.WriteText(part, _fontMono, _codeFontSize, x, w.CursorY);
+                x += w.MeasureText(part, _fontMono, _codeFontSize);
+                done += part.Length;
             }
-            w.SetFillColor(0, 0, 0);
-            w.MoveCursor(_codeLeading);
+            RestoreBodyFill(w);
         }
     }
 
