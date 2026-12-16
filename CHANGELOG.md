@@ -14,6 +14,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Avalonia** (`AvaloniaRenderTheme.SyntaxBrushes`): the colours of keywords,
   strings, comments… in source blocks, with or without callouts. Empty by
   default: code is not coloured. Blocks over 20,000 characters stay plain.
+- **Avalonia** (`AvaloniaRenderer`): a list item's bullet, number or checkbox is
+  a `TextBlock` of its own beside the one with the text. Wrapped lines start
+  under the text instead of under the marker, and the texts of a numbered list
+  start at the same place.
 - **AST**: `AdmonitionNode.ContentStart`, the position of the text past the
   `NOTE: ` marker, and `DelimitedBlockNode.Inlines`, the parsed text of a verse
   and of a quote written as a paragraph.

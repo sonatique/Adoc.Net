@@ -22,7 +22,7 @@ namespace AdocNet.Avalonia;
 /// </summary>
 public class AvaloniaRenderer
 {
-    private const string BulletPrefix = "\u2022 ";
+    private const string Bullet = "\u2022";
 
     /// <summary>
     /// Visual styling (brushes, fonts, sizes). Defaults to a fresh
@@ -272,8 +272,8 @@ public class AvaloniaRenderer
         for (int i = from; i <= to; i++)
         {
             var item = list.Items[i];
-            var prefix = list.Ordered ? $"{i + 1}. " : item.Checked is null ? BulletPrefix : "";
-            var itemPanel = RenderListItem(item, prefix);
+            var marker = list.Ordered ? $"{i + 1}." : item.Checked is null ? Bullet : "";
+            var itemPanel = RenderListItem(item, marker, list.Ordered ? list.Items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length : 0);
             panel.Children.Add(itemPanel);
         }
         if (part is { After: > 0 } after)
@@ -282,25 +282,22 @@ public class AvaloniaRenderer
         return panel;
     }
 
-    private StackPanel RenderListItem(ListItemLayout item, string prefix)
+    private StackPanel RenderListItem(ListItemLayout item, string marker, int digits)
     {
         var panel = new StackPanel();
 
-        var textBlock = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 2),
-        };
-        if (prefix.Length > 0)
-            textBlock.Inlines!.Add(new Run(prefix));
+        var markerBlock = new TextBlock();
+        if (marker.Length > 0)
+            markerBlock.Inlines!.Add(new Run(marker));
         if (item.Checked is { } isChecked)
         {
             // Drawn rather than a ☑/☐ glyph: font fallback shows ☑ as a colour emoji on Windows.
-            textBlock.Inlines!.Add(new InlineUIContainer { Child = CheckBox(isChecked, textBlock) });
-            textBlock.Inlines!.Add(new Run(" "));
+            if (marker.Length > 0) markerBlock.Inlines!.Add(new Run(" "));
+            markerBlock.Inlines!.Add(new InlineUIContainer { Child = CheckBox(isChecked, markerBlock) });
         }
+        var textBlock = new TextBlock { TextWrapping = TextWrapping.Wrap };
         AddInlines(textBlock, item.Inlines);
-        panel.Children.Add(textBlock);
+        panel.Children.Add(new ListItemRow(markerBlock, textBlock, digits) { Margin = new Thickness(0, 0, 0, 2) });
 
         foreach (var nested in item.Blocks)
         {

@@ -144,22 +144,43 @@ public class LayoutBlocksRenderingTests
     public void Checklist_items_show_their_boxes()
     {
         var list = Render("* [x] done\n* [ ] todo\n* plain").Children.OfType<StackPanel>().Single();
-        var items = All<TextBlock>(list).ToList();
+        var texts = All<TextBlock>(list).ToList(); // each item's marker, then its text
 
-        // Boxes are drawn (a glyph falls back to a colour emoji for the checked one), and take
-        // the same two text positions as the "\u2611 " prefix did.
-        foreach (var (item, isChecked) in new[] { (items[0], true), (items[1], false) })
+        // Boxes are drawn: a glyph falls back to a colour emoji for the checked one.
+        foreach (var (marker, isChecked) in new[] { (texts[0], true), (texts[2], false) })
         {
-            var box = (Viewbox)((InlineUIContainer)item.Inlines![0]).Child!;
+            var box = (Viewbox)((InlineUIContainer)marker.Inlines!.Single()).Child!;
             var drawing = (Canvas)box.Child!;
             Assert.That(drawing.Children.OfType<global::Avalonia.Controls.Shapes.Path>().Any(), Is.EqualTo(isChecked));
-            Assert.That(((Run)item.Inlines[1]).Text, Is.EqualTo(" "));
         }
-        Assert.That(items[2].Inlines!.OfType<Run>().First().Text, Is.EqualTo("\u2022 "));
+        Assert.That(texts[4].Inlines!.OfType<Run>().Single().Text, Is.EqualTo("\u2022"));
+        Assert.That(texts.Where((_, i) => i % 2 == 1).Select(t => t.Inlines!.Text), Is.EqualTo(new[] { "done", "todo", "plain" }));
 
-        var checkbox = (Viewbox)((InlineUIContainer)items[0].Inlines![0]).Child!;
-        items[0].FontSize = 20;
+        var checkbox = (Viewbox)((InlineUIContainer)texts[0].Inlines![0]).Child!;
+        texts[0].FontSize = 20;
         Assert.That(checkbox.Width, Is.EqualTo(15), "three quarters of the font size");
+    }
+
+    [AvaloniaTest]
+    public void List_texts_line_up_beside_their_markers()
+    {
+        var words = string.Concat(Enumerable.Repeat("many words ", 30));
+        var root = Render(string.Join("\n", Enumerable.Range(1, 10).Select(i => $". {i} {words}")) + "\n\n//-\n\n* a\n* `b`\n");
+        var window = new Window { Width = 400, Height = 2000, Content = root };
+        window.Show();
+        var lists = root.Children.OfType<StackPanel>().ToList();
+
+        var numbered = All<TextBlock>(lists[0]).ToList();
+        var starts = numbered.Where((_, i) => i % 2 == 1).Select(t => t.TranslatePoint(default, root)!.Value.X).Distinct().ToList();
+        Assert.That(starts, Has.Count.EqualTo(1), "1. and 10. have their texts at the same place");
+        Assert.That(numbered[1].TextLayout.TextLines, Has.Count.GreaterThan(1));
+        foreach (var marker in numbered.Where((_, i) => i % 2 == 0))
+            Assert.That(marker.TranslatePoint(new Point(marker.Bounds.Width, 0), root)!.Value.X, Is.LessThanOrEqualTo(starts[0]));
+
+        foreach (var row in All<TextBlock>(lists[1]).Chunk(2))
+            Assert.That(Baseline(row[0]), Is.EqualTo(Baseline(row[1])).Within(0.01), "the marker stands on the text's baseline");
+        double Baseline(TextBlock t) => t.TranslatePoint(default, root)!.Value.Y + t.TextLayout.Baseline;
+        window.Close();
     }
 
     [AvaloniaTest]
