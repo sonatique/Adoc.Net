@@ -11,6 +11,7 @@ using global::Avalonia.Media.Imaging;
 using global::Avalonia.Svg.Skia;
 using global::Avalonia.Threading;
 using AdocNet;
+using AdocNet.Highlighting;
 using AdocNet.Layout;
 using AvInline = global::Avalonia.Controls.Documents.Inline;
 
@@ -346,6 +347,11 @@ public class AvaloniaRenderer
         return box;
     }
 
+    // ponytail: longer code stays plain. Avalonia finds each run of a TextBlock by walking from the
+    // first, so the time to lay one out grows with the square of its colours: a second for 50 KB of
+    // JSON. A TextBlock with a text source of its own would lift this.
+    private const int MaxColouredCode = 20_000;
+
     private Control RenderCodeBlock(CodeBlockLayout codeBlock)
     {
         var codeText = new TextBlock
@@ -353,10 +359,11 @@ public class AvaloniaRenderer
             FontFamily = Theme.MonospaceFont,
             TextWrapping = TextWrapping.Wrap, // a long line goes on below, as in the PDF, not off the edge
         };
-        if (codeBlock.Callouts.Count == 0)
+        var language = Theme.SyntaxBrushes.Count > 0 && codeBlock.Text.Length <= MaxColouredCode ? codeBlock.Language : null;
+        if (codeBlock.Callouts.Count == 0 && (language is null || !SyntaxTokenizer.IsLanguageSupported(language)))
             codeText.Text = codeBlock.Text;
         else
-            AddCalloutLines(codeText.Inlines!, codeBlock);
+            AddCode(codeText.Inlines!, codeBlock, language);
 
         Control child;
         if (codeBlock.Language != null)
@@ -403,21 +410,49 @@ public class AvaloniaRenderer
         return withList;
     }
 
-    /// <summary>The code's lines, each followed by the numbers of the callouts that mark it.</summary>
-    private static void AddCalloutLines(InlineCollection target, CodeBlockLayout codeBlock)
+    /// <summary>The code in its colours, each line followed by the numbers of the callouts that mark it.</summary>
+    private void AddCode(InlineCollection target, CodeBlockLayout codeBlock, string? language)
     {
-        var lines = codeBlock.Text.Split('\n');
-        for (int i = 0; i < lines.Length; i++)
+        var text = new StringBuilder();
+        IBrush? brush = null;
+        int line = 0;
+        foreach (var token in SyntaxTokenizer.Tokenize(codeBlock.Text, language))
         {
-            if (i > 0)
+            // Neighbours of one colour share a run: a long block would have thousands of them.
+            Theme.SyntaxBrushes.TryGetValue(token.Kind, out var next);
+            if (next != brush) Flush();
+            brush = next;
+
+            int start = 0;
+            for (int end; codeBlock.Callouts.Count > 0 && (end = token.Text.IndexOf('\n', start)) >= 0; start = end + 1)
+            {
+                text.Append(token.Text, start, end - start);
+                EndLine();
                 target.Add(new LineBreak());
-            target.Add(new Run(lines[i]));
+            }
+            text.Append(token.Text, start, token.Text.Length - start);
+        }
+        EndLine();
+
+        void Flush()
+        {
+            if (text.Length == 0) return;
+            var run = new Run(text.ToString());
+            if (brush is not null) run.Foreground = brush;
+            target.Add(run);
+            text.Clear();
+        }
+
+        void EndLine()
+        {
+            Flush();
             foreach (var callout in codeBlock.Callouts)
             {
-                if (callout.Line != i) continue;
+                if (callout.Line != line) continue;
                 target.Add(new Run(" "));
                 target.Add(new Bold { Inlines = { new Run(Conum(callout.Number)) } });
             }
+            line++;
         }
     }
 

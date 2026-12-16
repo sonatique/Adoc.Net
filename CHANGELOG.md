@@ -11,6 +11,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   alerts are admonitions: a quote whose first line is only `[!NOTE]`, `[!TIP]`,
   `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, and the `.markdown-alert` HTML
   GitHub makes of it. The quotes GitHub leaves as quotes stay quotes.
+- **Avalonia** (`AvaloniaRenderTheme.SyntaxBrushes`): the colours of keywords,
+  strings, comments… in source blocks, with or without callouts. Empty by
+  default: code is not coloured. Blocks over 20,000 characters stay plain.
 - **AST**: `AdmonitionNode.ContentStart`, the position of the text past the
   `NOTE: ` marker, and `DelimitedBlockNode.Inlines`, the parsed text of a verse
   and of a quote written as a paragraph.
