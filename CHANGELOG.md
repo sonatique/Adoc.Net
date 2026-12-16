@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.57] - 2026-12-16
+
 ### Added
 
 - **Importers** (`MarkdownParser`, `MarkdownImporter`, `HtmlImporter`): GitHub's
