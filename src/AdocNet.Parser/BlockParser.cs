@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AdocNet;
 using AdocNet.Ast;
 using AdocNet.Internal.Compatibility;
@@ -5040,18 +5041,17 @@ internal static class BlockParser
         if (bracketContent.Length == 0)
             return new ImageAttributes { Alt = "" };
 
-        int commaIdx = bracketContent.IndexOf(',');
-        if (commaIdx < 0)
+        if (bracketContent.IndexOf(',') < 0 && !ImageAttributeName.IsMatch(bracketContent))
             return new ImageAttributes { Alt = bracketContent };
 
         string? alt = null, width = null, height = null, link = null, align = null, floatVal = null;
         var positional = new List<string>();
 
-        foreach (var part in bracketContent.Split(','))
+        foreach (var part in SplitQuotedParts(bracketContent))
         {
             var trimmed = part.Trim();
             var eqIdx = trimmed.IndexOf('=');
-            if (eqIdx > 0)
+            if (eqIdx > 0 && trimmed[0] != '"')
             {
                 var key = trimmed[..eqIdx].Trim().ToLowerInvariant();
                 var value = trimmed[(eqIdx + 1)..].Trim().Trim('"');
@@ -5067,7 +5067,7 @@ internal static class BlockParser
             }
             else
             {
-                positional.Add(trimmed);
+                positional.Add(trimmed.Length > 1 && trimmed[0] == '"' && trimmed[^1] == '"' ? trimmed[1..^1] : trimmed);
             }
         }
 
@@ -5077,6 +5077,35 @@ internal static class BlockParser
         height ??= positional.Count > 2 ? positional[2] : null;
 
         return new ImageAttributes { Alt = alt, Width = width, Height = height, Link = link, Align = align, Float = floatVal };
+    }
+
+    /// <summary>One attribute alone, as <c>width=200</c>; other words with an equals sign in them are the alternative text.</summary>
+    private static readonly Regex ImageAttributeName = new(@"^\s*(alt|width|height|link|align|float)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The parts between the commas of <paramref name="text"/>. A quote that opens a part or a value keeps the
+    /// commas up to the one that closes it; any other is a character like the rest (<c>3" pipe, 200</c>).
+    /// </summary>
+    private static List<string> SplitQuotedParts(string text)
+    {
+        var parts = new List<string>();
+        int start = 0;
+        char before = ','; // the last one that is not a space
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == ',')
+            {
+                parts.Add(text[start..i]);
+                start = i + 1;
+            }
+            else if (text[i] == '"' && before is (',' or '=') && text.IndexOf('"', i + 1) is > 0 and var close)
+            {
+                i = close;
+            }
+            if (text[i] != ' ') before = text[i];
+        }
+        parts.Add(text[start..]);
+        return parts;
     }
 
     /// <summary>Parsed image macro attributes.</summary>

@@ -489,6 +489,25 @@ public class MarkdownParserTests
     }
 
     [Test]
+    public void Images_as_html_tags_have_a_size()
+    {
+        var doc = Doc("<img src=\"img/a.png\" alt=\"A &amp; b\" width=\"300\">\n\nText <IMG src='b.png' width=50% height=20px /> here.\n");
+        var block = doc.Children.OfType<BlockImageNode>().Single();
+        Assert.That((block.Target, block.Alt, block.Width, block.Height, block.Source), Is.EqualTo(("img/a.png", "A & b", "300", (string?)null, R(1, 1, 49))));
+        var inline = doc.Children.OfType<ParagraphNode>().Single().Inlines.OfType<InlineImageNode>().Single();
+        Assert.That((inline.Target, inline.Alt, inline.Width, inline.Height), Is.EqualTo(("b.png", "", "50%", "20")));
+        Assert.That(inline.Source, Is.EqualTo(R(1, 6, 46)));
+    }
+
+    [TestCase("<img alt=\"no file\">")]
+    [TestCase("<img src=\"a.png\">\n<b>x</b>")]
+    [TestCase("<p><img src=\"a.png\"></p>")]
+    public void Other_html_with_an_image_stays_html(string html)
+    {
+        Assert.That(Single<DelimitedBlockNode>(Doc(html + "\n")).Content?.Trim(), Is.EqualTo(html));
+    }
+
+    [Test]
     public void Footnotes_carry_their_text()
     {
         var doc = Doc("Text[^n] and again[^n].\n\n[^n]: The *note*.\n");

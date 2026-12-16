@@ -27,6 +27,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `<strike>`, `<sub>` and `<sup>` pairs in a Markdown text are the nodes
   AsciiDoc has for them, as `MarkdownImporter` already wrote them, so the
   layout, the PDF and the EPUB show the look. They were raw tags.
+- **Importers** (`MarkdownParser`, `MarkdownImporter`): an `<img>` tag by itself
+  in a Markdown text is an image, with its `width` and `height`. It was raw
+  HTML, which only the HTML output showed.
 - **AST**, **Layout**: `BlockImageNode.Alignment` and `ImageLayout.Alignment`,
   where `align=` or `float=` puts an image across the page. The page and the PDF
   put it there; it was always on the left.
@@ -39,6 +42,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   taller than a page is made smaller; both ran off the bottom.
 - **Avalonia** (`AvaloniaRenderer`): an image with a size larger than its own is
   enlarged to it, as in the HTML.
+- **Parser** (`BlockParser`), **Emitter**, **Importers**: a quoted attribute of
+  an image keeps its commas (`image::a.png["A cat, asleep",300]`), and is
+  written so. `image::a.png[width=300]` is a width; it was the alternative text.
 - **PDF**, **HTML**: coloured source blocks (`PdfRenderOptions.SyntaxColors`,
   `HtmlRenderOptions.EnableSyntaxHighlighting`) keep what plain ones have. In
   the PDF, long lines wrap instead of running off the page, a comment over

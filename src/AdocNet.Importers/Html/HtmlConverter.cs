@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 
 namespace AdocNet.Importers.Html;
 
@@ -434,7 +435,8 @@ internal sealed class HtmlConverter
 
     private string ImageAttributes(IElement img)
     {
-        var parts = new List<string> { AsciiDocBuilder.MacroText(img.GetAttribute("alt") ?? "") };
+        var alt = AsciiDocBuilder.MacroText(img.GetAttribute("alt") ?? "");
+        var parts = new List<string> { alt.Contains(',') ? "\"" + alt.Replace('"', '\'') + "\"" : alt };
         string? width = Dimension(img.GetAttribute("width")), height = Dimension(img.GetAttribute("height"));
         if (width is not null) parts.Add(width);
         if (height is not null) { if (width is null) parts.Add(""); parts.Add(height); }
@@ -442,8 +444,16 @@ internal sealed class HtmlConverter
         return string.Join(",", parts);
     }
 
-    private static string? Dimension(string? value) =>
-        value is not null && Regex.IsMatch(value.Trim(), @"^\d+(\.\d+)?(px)?$") ? value.Trim().Replace("px", "") : null;
+    /// <summary>
+    /// The image that <paramref name="html"/> is, when it is one <c>&lt;img&gt;</c> tag and nothing else: Markdown has no
+    /// other way to give an image its size.
+    /// </summary>
+    internal static IElement? ImageTag(string html) =>
+        Regex.IsMatch(html, @"^\s*<img\s(?:[^<>""']|""[^""]*""|'[^']*')*>\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            && new HtmlParser().ParseDocument(html).QuerySelector("img") is { } image && !string.IsNullOrWhiteSpace(image.GetAttribute("src")) ? image : null;
+
+    internal static string? Dimension(string? value) =>
+        value is not null && Regex.IsMatch(value.Trim(), @"^\d+(\.\d+)?(px|%)?$") ? value.Trim().Replace("px", "") : null;
 
     private string? BlockImage(IElement img, string? link, string? caption = null)
     {

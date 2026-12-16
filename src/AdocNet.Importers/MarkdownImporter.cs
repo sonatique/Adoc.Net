@@ -89,6 +89,13 @@ public sealed class MarkdownImporter : DocumentImporter
                 report.Add(ImportIssueSeverity.Info, "markdown.script.dropped", "A <script> or <style> block was dropped.");
                 return;
             }
+            if (HtmlConverter.ImageTag(block.Lines.ToString()) is not null)
+            {
+                renderer.Write("<p>");
+                renderer.WriteLeafRawLines(block, true, false);
+                renderer.Write("</p>");
+                return;
+            }
             renderer.Write($"<pre {HtmlConverter.PassthroughAttribute}=\"\">");
             renderer.WriteLeafRawLines(block, true, true);
             renderer.Write("</pre>");

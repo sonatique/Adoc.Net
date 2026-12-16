@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using AdocNet.Ast;
+using AdocNet.Importers.Html;
 using AdocNet.Parser;
 using Markdig;
 using Markdig.Extensions.DefinitionLists;
@@ -425,6 +426,13 @@ public static class MarkdownParser
         private AstNode? ConvertHtml(HtmlBlock html)
         {
             var content = html.Lines.ToString();
+            if (HtmlConverter.ImageTag(content) is { } image)
+                return new BlockImageNode
+                {
+                    Target = image.GetAttribute("src")!, Alt = image.GetAttribute("alt") ?? "",
+                    Width = HtmlConverter.Dimension(image.GetAttribute("width")), Height = HtmlConverter.Dimension(image.GetAttribute("height")),
+                    Source = ToRange(html.Span),
+                };
             // As the importer: comments are dropped, and scripts and styles never pass through.
             if (html.Type == HtmlBlockType.Comment
                 || html.Type == HtmlBlockType.ScriptPreOrStyle && Regex.IsMatch(content, @"^\s*<(script|style)\b", RegexOptions.IgnoreCase))
@@ -579,6 +587,14 @@ public static class MarkdownParser
                     return;
                 case HtmlEntityInline entity:
                     output.Add(new TextInlineNode { Value = entity.Transcoded.ToString(), Source = range });
+                    return;
+                case HtmlInline html when HtmlConverter.ImageTag(html.Tag) is { } tag:
+                    output.Add(new InlineImageNode
+                    {
+                        Target = tag.GetAttribute("src")!, Alt = tag.GetAttribute("alt") ?? "",
+                        Width = HtmlConverter.Dimension(tag.GetAttribute("width")), Height = HtmlConverter.Dimension(tag.GetAttribute("height")),
+                        Source = range,
+                    });
                     return;
                 case HtmlInline html:
                     output.Add(new PassthroughInlineNode { Content = html.Tag, Source = range });

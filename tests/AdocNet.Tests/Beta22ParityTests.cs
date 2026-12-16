@@ -39,6 +39,30 @@ public class Beta22ParityTests
         Assert.That(img.Height, Is.EqualTo("240"));
     }
 
+    [TestCase("width=320", "", "320", null)]
+    [TestCase("alt=A cat", "A cat", null, null)]
+    [TestCase("\"A cat, asleep\", 320, 240", "A cat, asleep", "320", "240")]
+    [TestCase("alt=\"A cat, asleep\", width=320", "A cat, asleep", "320", null)]
+    [TestCase("A 3\" pipe, 320", "A 3\" pipe", "320", null)]
+    [TestCase("a = b", "a = b", null, null)]
+    public void Image_attributes(string attributes, string alt, string? width, string? height)
+    {
+        var img = Parse($"image::photo.jpg[{attributes}]").Children.OfType<BlockImageNode>().Single();
+        Assert.That((img.Alt, img.Width, img.Height), Is.EqualTo((alt, width, height)));
+        var inline = Parse($"An image:photo.jpg[{attributes}] here.").Children.OfType<ParagraphNode>().Single().Inlines.OfType<InlineImageNode>().Single();
+        Assert.That((inline.Alt, inline.Width, inline.Height), Is.EqualTo((alt, width, height)));
+    }
+
+    [TestCase("Alt", null)]
+    [TestCase("Alt,align=left", null)]
+    [TestCase("Alt,align=center", "center")]
+    [TestCase("Alt,align=right", "right")]
+    [TestCase("Alt,float=right", "right")]
+    public void Image_alignment(string attributes, string? expected)
+    {
+        Assert.That(Parse($"image::photo.jpg[{attributes}]").Children.OfType<BlockImageNode>().Single().Alignment, Is.EqualTo(expected));
+    }
+
     [Test]
     public void Block_image_width_height_rendered()
     {

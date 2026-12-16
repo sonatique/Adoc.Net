@@ -128,5 +128,7 @@ public class BlockEmitterTests
     public void Block_image_with_dimensions_round_trips()
     {
         AssertRoundTrip("image::cat.png[A cat,200,150]\n");
+        AssertRoundTrip("image::cat.png[A cat,,150]\n");
+        AssertRoundTrip("image::cat.png[\"A cat, asleep\",200]\n");
     }
 }

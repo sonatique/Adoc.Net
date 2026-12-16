@@ -79,6 +79,15 @@ public class MarkdownImporterTests
     }
 
     [Test]
+    public void Images_as_html_tags_have_a_size()
+    {
+        var result = new MarkdownImporter().ImportString("<img src=\"img/a.png\" alt=\"A cat, asleep\" width=\"300\">\n\nText <img src=\"b.png\" width=\"50%\"> here.\n");
+        Assert.That(result.AsciiDoc, Does.Contain("image::img/a.png[\"A cat, asleep\",300]"));
+        Assert.That(result.AsciiDoc, Does.Contain("Text image:b.png[,50%] here."));
+        Assert.That(result.AsciiDoc, Does.Not.Contain("++++"));
+    }
+
+    [Test]
     public void Footnotes_html_blocks_and_images()
     {
         var result = new MarkdownImporter().ImportString(

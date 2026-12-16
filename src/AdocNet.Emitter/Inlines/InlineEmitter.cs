@@ -277,21 +277,24 @@ internal static class InlineEmitter
         }
     }
 
-    private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx)
+    private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx) =>
+        EmitImageAttributes(image.Alt, image.Width, image.Height, ctx);
+
+    /// <summary>The positional attributes of an image: alt, width, height. An alt text with a comma in it is quoted.</summary>
+    internal static void EmitImageAttributes(string alt, string? width, string? height, EmitContext ctx)
     {
-        // Positional: alt, width, height.
-        ctx.Output.Append(image.Alt);
-        bool hasWidth = !string.IsNullOrEmpty(image.Width);
-        bool hasHeight = !string.IsNullOrEmpty(image.Height);
-        if (hasWidth || hasHeight)
+        // ponytail: an alt text with both a comma and a double quote gets single ones; the parser knows no escaped quote.
+        ctx.Output.Append(alt.Contains(',') ? "\"" + alt.Replace('"', '\'') + "\"" : alt);
+        bool hasHeight = !string.IsNullOrEmpty(height);
+        if (hasHeight || !string.IsNullOrEmpty(width))
         {
             ctx.Output.Append(',');
-            ctx.Output.Append(image.Width ?? string.Empty);
+            ctx.Output.Append(width);
         }
         if (hasHeight)
         {
             ctx.Output.Append(',');
-            ctx.Output.Append(image.Height);
+            ctx.Output.Append(height);
         }
     }
 
