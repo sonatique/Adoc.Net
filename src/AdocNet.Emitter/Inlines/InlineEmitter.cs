@@ -24,6 +24,7 @@ internal static class InlineEmitter
     {
         if (ctx.TryEmitOriginal(node)) return;
 
+        int start;
         switch (node)
         {
             case HardBreakInlineNode hardBreak:
@@ -86,16 +87,18 @@ internal static class InlineEmitter
                 ctx.Output.Append("link:");
                 ctx.Output.Append(link.Url);
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 EmitLinkMacroAttributes(link, ctx);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case InlineImageNode image:
                 ctx.Output.Append("image:");
                 ctx.Output.Append(image.Target);
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 EmitInlineImageAttributes(image, ctx);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case InlineMacroNode macro:
@@ -103,8 +106,9 @@ internal static class InlineEmitter
                 ctx.Output.Append(':');
                 ctx.Output.Append(macro.Target);
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 ctx.Output.Append(macro.Content);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case CrossReferenceInlineNode xref:
@@ -127,9 +131,10 @@ internal static class InlineEmitter
                     ctx.Output.Append(interXref.Id);
                 }
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 if (interXref.Label is not null)
                     ctx.Output.Append(interXref.Label);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case FootnoteInlineNode footnote:
@@ -158,8 +163,9 @@ internal static class InlineEmitter
             case StemInlineNode stem:
                 ctx.Output.Append(stem.StemType);
                 ctx.Output.Append(":[");
+                start = ctx.Output.Length;
                 ctx.Output.Append(stem.Content);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case IndexTermNode indexTerm:
@@ -199,6 +205,13 @@ internal static class InlineEmitter
             ctx.Output.Append('.');
             ctx.Output.Append(roles[i]);
         }
+        ctx.Output.Append(']');
+    }
+
+    /// <summary>Ends a macro whose text began at <paramref name="start"/>, with the brackets in it escaped.</summary>
+    private static void CloseBracket(int start, EmitContext ctx)
+    {
+        ctx.Output.Replace("]", "\\]", start, ctx.Output.Length - start);
         ctx.Output.Append(']');
     }
 

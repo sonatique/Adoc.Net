@@ -63,6 +63,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   roles their lines, superscript and subscript their size and place.
 - **EPUB**: index terms are no longer left out, and words with a role are
   written with it instead of as marked.
+- **Parser** (`InlineParser`), **Emitter**: `\]` in the text of a formula, a
+  link, a cross-reference or another macro is a bracket of that text, as in
+  Asciidoctor, and is written back so. It ended the macro.
+- **Parser** (`InlineParser`): plain text with an escaped mark (`\*`) or curly
+  quotes (`` "`text`" ``) has the range it was written in. It started one
+  column late for each character that is not part of the text.
 - **Layout** (`LayoutBuilder`): an index term with a comma shows all its text.
 - **HTML**, **EPUB**: the style sheets show the `underline`, `overline` and
   `line-through` roles.
