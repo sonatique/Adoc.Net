@@ -394,4 +394,26 @@ public class ListParserTests
         var result = BlockParser.Parse("-- not a list");
         Assert.That(result.Document.Children.OfType<ListNode>(), Is.Empty);
     }
+
+    [TestCase(". one\n* [ ] two\n* [x] three", "False,True")]
+    [TestCase(". one\n.. two\n\n* [ ] three\n** four", "False")]
+    [TestCase("* [ ] one\n. two\n* [x] three", "False,True")]
+    public void Checklist_item_that_starts_a_list_in_another_kind_of_list_has_its_box(string source, string expected)
+    {
+        var result = BlockParser.Parse(source);
+
+        static IEnumerable<AstNode> All(AstNode n) => n.Children.SelectMany(c => new[] { c }.Concat(All(c)));
+        var boxes = All(result.Document).OfType<ListItemNode>().Where(i => i.Checked is not null).ToList();
+        Assert.That(string.Join(",", boxes.Select(i => i.Checked)), Is.EqualTo(expected));
+        Assert.That(boxes.Select(i => i.Text), Has.None.StartsWith("["));
+    }
+
+    [Test]
+    public void Checklist_boxes_in_html_are_the_ones_Asciidoctor_writes()
+    {
+        var html = new AdocNet.Converters.Html.HtmlRenderer().RenderToString(BlockParser.Parse("* [ ] one\n* [x] two").Document);
+
+        Assert.That(html, Does.Contain("<p>&#10063; one</p>"));
+        Assert.That(html, Does.Contain("<p>&#10003; two</p>"));
+    }
 }

@@ -3639,6 +3639,24 @@ internal static class BlockParser
         string? pendingListStyle = null)
     {
         int lineLength = line.Length;
+
+        // Detect checklist prefix: [x], [X], [ ], or [*]
+        bool? checkedState = null;
+        var itemText = text;
+        if (kind == ListKind.Unordered && text.Length >= 3)
+        {
+            if (text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("[*] ", StringComparison.Ordinal))
+            {
+                checkedState = true;
+                itemText = text[4..];
+            }
+            else if (text.StartsWith("[ ] ", StringComparison.Ordinal))
+            {
+                checkedState = false;
+                itemText = text[4..];
+            }
+        }
+
         // Pop any frames whose depth exceeds the current item's depth (going shallower).
         while (frames.Count > 0 && frames[^1].Depth > depth)
             frames.RemoveAt(frames.Count - 1);
@@ -3687,11 +3705,11 @@ internal static class BlockParser
                     // Add the item directly and return early
                     var mixedItem = new ListItemNode
                     {
-                        Text    = text,
-                        Inlines = InlineParser.Parse(text, EffectiveNormalSubs(attributes), attributes),
-                        Checked = null,
+                        Text    = itemText,
+                        Inlines = InlineParser.Parse(itemText, EffectiveNormalSubs(attributes), attributes),
+                        Checked = checkedState,
                         Source  = new SourceRange(new(lineNumber, 1), new(lineNumber, lineLength)),
-                        ContentStart = TextStart(line, text, lineNumber, depth),
+                        ContentStart = TextStart(line, itemText, lineNumber, depth),
                     };
                     targetList.AddChild(mixedItem);
                     targetList.Source = new SourceRange(mixedItem.Source.Start, mixedItem.Source.End);
@@ -3737,23 +3755,6 @@ internal static class BlockParser
             }
 
             frames.Add((targetList, depth, null));
-        }
-
-        // Detect checklist prefix: [x], [X], [ ], or [*]
-        bool? checkedState = null;
-        var itemText = text;
-        if (kind == ListKind.Unordered && text.Length >= 3)
-        {
-            if (text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("[*] ", StringComparison.Ordinal))
-            {
-                checkedState = true;
-                itemText = text[4..];
-            }
-            else if (text.StartsWith("[ ] ", StringComparison.Ordinal))
-            {
-                checkedState = false;
-                itemText = text[4..];
-            }
         }
 
         var item = new ListItemNode

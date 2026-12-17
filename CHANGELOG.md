@@ -13,6 +13,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   dropped. A column span is limited to 1000, as the number of columns is.
 - **HTML**, **EPUB**, **Reveal.js**: the `<colgroup>` of such a table has a
   `<col>` for each column (in HTML for `%autowidth`; the others were right).
+- **Parser**: a checklist item that starts a list inside an item of another
+  kind of list (`. one` then `* [ ] two`) has its box; the `[ ]` showed as
+  text.
+- **HTML**: the box of an unchecked checklist item is `&#10063;`, as in
+  Asciidoctor, not `&#10007;`.
 
 ## [1.0.57] - 2026-12-16
 
