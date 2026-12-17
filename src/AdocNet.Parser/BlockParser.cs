@@ -4347,14 +4347,14 @@ internal static class BlockParser
         // (followed by a blank line) defines the column count.
         if (colCount == 0 && effectiveHeader && allCells.Count > 0)
         {
-            // Find how many cells are on the first content line (the header).
+            // Find how many columns the cells on the first content line (the header) cover.
             int firstLineCount = 0;
             for (int i = 0; i < effectiveLines.Count; i++)
             {
                 var line = effectiveLines[i].Content;
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 if (!line.Contains(cellSeparator)) continue;
-                firstLineCount = ParseTableCellsWithSpans(line, cellSeparator).Count;
+                firstLineCount = Math.Min(MaxTableColumns, ParseTableCellsWithSpans(line, cellSeparator).Sum(c => c.ColSpan));
                 break;
             }
             if (firstLineCount > 1)
@@ -4362,8 +4362,8 @@ internal static class BlockParser
         }
 
         // Use column-aware row grouping when column count is known
-        // and cell count doesn't already divide evenly into rows by line count.
-        bool useColumnGrouping = colCount > 0 && allCells.Count >= colCount;
+        // and the cells cover at least one row of them.
+        bool useColumnGrouping = colCount > 0 && allCells.Sum(c => (long)c.ColSpan) >= colCount;
 
         if (useColumnGrouping)
         {
@@ -4737,7 +4737,7 @@ internal static class BlockParser
 
     /// <summary>
     /// Upper bound on the number of table columns. Guards against an adversarial
-    /// <c>[cols="N*"]</c> repeat multiplier driving unbounded allocation (OOM).
+    /// <c>[cols="N*"]</c> repeat multiplier or <c>N+|</c> span driving unbounded allocation (OOM).
     /// </summary>
     private const int MaxTableColumns = 1000;
 
@@ -5462,7 +5462,7 @@ internal static class BlockParser
         while (pos < body.Length && char.IsDigit(body[pos]))
             pos++;
         if (pos > colStart && int.TryParse(body[colStart..pos], out int cs) && cs > 0)
-            colSpan = cs;
+            colSpan = Math.Min(cs, MaxTableColumns); // the columns a row spans are allocated
 
         // Parse optional .rowspan
         if (pos < body.Length && body[pos] == '.')

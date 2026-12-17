@@ -1091,7 +1091,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         {
             foreach (var c in table.Children)
             {
-                if (c is TableRowNode r0) { colCount = r0.Children.Count; break; }
+                if (c is TableRowNode r0) { colCount = r0.Children.Sum(x => x is TableCellNode cell ? cell.ColSpan : 1); break; }
             }
         }
         if (colCount > 0)

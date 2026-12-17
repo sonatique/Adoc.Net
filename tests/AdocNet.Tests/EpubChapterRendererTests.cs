@@ -340,4 +340,11 @@ public class EpubChapterRendererTests
         Assert.That(html, Does.Contain("<span class=\"keyseq\">"));
         Assert.That(html, Does.Contain("<kbd>Ctrl</kbd>+<kbd>C</kbd>"));
     }
+
+    [Test]
+    public void Table_colgroup_has_a_col_for_each_spanned_column()
+    {
+        var html = RenderChapter("= T\n\n|===\n| a 2+| b\n| c | d | e\n|===\n");
+        Assert.That(html, Does.Contain("<colgroup>\n<col/>\n<col/>\n<col/>\n</colgroup>"));
+    }
 }

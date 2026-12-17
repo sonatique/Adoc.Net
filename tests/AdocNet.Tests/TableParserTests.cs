@@ -1042,5 +1042,41 @@ public class TableParserTests
         var result = AdocParser.Parse(src);
         Assert.That(result.Diagnostics.Any(d => d.Message.Contains("incomplete row")), Is.False);
     }
+
+    // ── Column count from a first row with spans ─────────────────────────
+
+    [TestCase("|===\n| a 2+| b\n\n| c | d | e\n| f | g | h\n|===", "a,b/c,d,e/f,g,h")]
+    [TestCase("[%header]\n|===\n2+| a | b\n| c | d | e\n|===", "a,b/c,d,e")]
+    [TestCase("|===\n2+| a\n\n| c\n| d\n|===", "a/c,d")]
+    [TestCase("|===\n| a 2.2+| b\n\n| c\n| d | e | f\n|===", "a,b/c/d,e,f")]
+    [TestCase("|===\n4+| a\n\n| b\n3+| c\n|===", "a/b,c")]
+    public void First_row_spans_count_as_the_columns_they_cover(string source, string expected)
+    {
+        var result = BlockParser.Parse(source);
+
+        var table = (TableNode)result.Document.Children[0];
+        var rows = table.Children.Cast<TableRowNode>().Select(r => string.Join(",",
+            r.Children.Cast<TableCellNode>().Select(c => c.Text)));
+        Assert.That(string.Join("/", rows), Is.EqualTo(expected));
+        Assert.That(result.Diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void Huge_column_span_is_limited()
+    {
+        var result = BlockParser.Parse("|===\n2000000000+| a 2000000000+| b\n\n| c\n|===");
+
+        var row = (TableRowNode)((TableNode)result.Document.Children[0]).Children[0];
+        Assert.That(((TableCellNode)row.Children[0]).ColSpan, Is.EqualTo(1000));
+    }
+
+    [Test]
+    public void Autowidth_colgroup_has_a_col_for_each_spanned_column()
+    {
+        var result = BlockParser.Parse("[%autowidth]\n|===\n| a 2+| b\n| c | d | e\n|===");
+        var html = new HtmlRenderer().RenderToString(result.Document);
+
+        Assert.That(html, Does.Contain("<colgroup>\n<col>\n<col>\n<col>\n</colgroup>"));
+    }
 }
 

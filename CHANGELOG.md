@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Parser**: in a table without `cols` whose header row has a cell spanning
+  columns (`| a 2+| b`), each spanned column counts. The cell counted as one,
+  so the rows below were cut at the wrong place and a last one could be
+  dropped. A column span is limited to 1000, as the number of columns is.
+- **HTML**, **EPUB**, **Reveal.js**: the `<colgroup>` of such a table has a
+  `<col>` for each column (in HTML for `%autowidth`; the others were right).
+
 ## [1.0.57] - 2026-12-16
 
 ### Added
