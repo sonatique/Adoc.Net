@@ -1078,5 +1078,63 @@ public class TableParserTests
 
         Assert.That(html, Does.Contain("<colgroup>\n<col>\n<col>\n<col>\n</colgroup>"));
     }
+
+    // ── Cell specs: what stands right before a separator, after whitespace ─
+
+    // Each expectation is what Asciidoctor 2.0.26 makes of the row.
+    [TestCase("| e | f | g", "e/f/g")]
+    [TestCase("|e|f|g", "e/f/g")]
+    [TestCase("| s | m | l", "s/m/l")]
+    [TestCase("| x e| f | g", "x/f Emphasis/g")]
+    [TestCase("| x\te| f | g", "x/f Emphasis/g")]
+    [TestCase("| x ^| f | g", "x/f Center/g")]
+    [TestCase("|x ^|f |g", "x/f Center/g")]
+    [TestCase("^| x >| f <| g", "x Center/f Right/g Left")]
+    [TestCase("| x ^.^| f .>| g", "x/f Center Middle/g Bottom")]
+    [TestCase(".^| x | f | g", "x Middle/f/g")]
+    [TestCase("| x ^.| f | g", "x/f Center/g")]
+    [TestCase("| x 2+^| f", "x/f Center 2x1")]
+    [TestCase("| x 2+^.^e| f", "x/f Center Middle Emphasis 2x1")]
+    [TestCase("| x .2+^| f | g\n| h | i", "x/f Center 1x2/g/h/i")]
+    [TestCase("| x 1+| f | g", "x/f/g")]
+    [TestCase("| x +| f | g", "x +/f/g")]
+    [TestCase("| x 0+| f | g", "x/f/g")]
+    [TestCase("| x 2.+| f | g", "x/f 2x1")]
+    [TestCase("| x .+| f | g", "x .+/f/g")]
+    [TestCase("| x 99999999999999999999+| f", "x/f 1000x1")]
+    [TestCase("| x d| f | g", "x/f/g")]
+    [TestCase("| x z| f | g", "x/f/g")]
+    [TestCase(" e| f | g | h", "f Emphasis/g/h")]
+    [TestCase("| x ^ | f | g", "x ^/f/g")]
+    [TestCase("| x ^e | f| g", "x ^e//g")]
+    [TestCase("| x 2+ | f | g", "x 2+/f/g")]
+    [TestCase("| x 2.| f | g", "x 2./f/g")]
+    [TestCase("| x.^| f | g", "x.^/f/g")]
+    [TestCase("| x ^^| f | g", "x ^^/f/g")]
+    [TestCase("| x .| f | g", "x ./f/g")]
+    [TestCase("|2+| f | g", "2+/f/g")]
+    [TestCase("| |e| f | g", "/e/f")]
+    public void Cell_spec_is_read_as_Asciidoctor_reads_it(string rows, string expected)
+    {
+        var result = BlockParser.Parse("[cols=\"3*\"]\n|===\n" + rows + "\n|===");
+
+        var cells = ((TableNode)result.Document.Children[0]).Children.SelectMany(r => r.Children).Cast<TableCellNode>()
+            .Select(c => string.Join(" ", new[]
+            {
+                c.Text, c.Alignment?.ToString(), c.VerticalAlignment?.ToString(),
+                c.ContentStyle == TableCellStyle.Default ? null : c.ContentStyle.ToString(),
+                c.ColSpan > 1 || c.RowSpan > 1 ? $"{c.ColSpan}x{c.RowSpan}" : null,
+            }.Where(p => p is not null)));
+        Assert.That(string.Join("/", cells), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Cell_alignment_wins_over_the_column_in_html()
+    {
+        var result = BlockParser.Parse("[cols=\"2*\"]\n|===\n| a ^.>| b\n|===");
+        var html = new HtmlRenderer().RenderToString(result.Document);
+
+        Assert.That(html, Does.Contain("<td class=\"tableblock halign-center valign-bottom\"><p class=\"tableblock\">b</p></td>"));
+    }
 }
 

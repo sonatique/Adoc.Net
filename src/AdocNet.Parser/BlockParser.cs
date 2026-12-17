@@ -4534,6 +4534,7 @@ internal static class BlockParser
                 ColSpan = info.ColSpan,
                 RowSpan = info.RowSpan,
                 Alignment = info.Alignment,
+                VerticalAlignment = info.VerticalAlignment,
                 ContentStyle = TableCellStyle.AsciiDoc,
                 Source = info.Source,
             };
@@ -4557,6 +4558,7 @@ internal static class BlockParser
             ColSpan = info.ColSpan,
             RowSpan = info.RowSpan,
             Alignment = info.Alignment,
+            VerticalAlignment = info.VerticalAlignment,
             ContentStyle = info.ContentStyle,
             Source  = info.Source,
         };
@@ -5146,7 +5148,10 @@ internal static class BlockParser
     /// (used to compose the owning row's <see cref="AstNode.Source"/>). Both default
     /// to <see cref="SourceRange.None"/> for callers that don't track line numbers.
     /// </summary>
-    private readonly record struct CellInfo(string Text, int ColSpan, int RowSpan, TableAlignment? Alignment, TableCellStyle ContentStyle = TableCellStyle.Default, SourceRange Source = default, SourceRange RowSource = default);
+    private readonly record struct CellInfo(string Text, int ColSpan, int RowSpan, TableAlignment? Alignment, TableCellStyle ContentStyle = TableCellStyle.Default, SourceRange Source = default, SourceRange RowSource = default)
+    {
+        public TableVerticalAlignment? VerticalAlignment { get; init; }
+    }
 
     private static readonly Dictionary<char, TableCellStyle> CellStyleLetters = new()
     {
@@ -5180,77 +5185,27 @@ internal static class BlockParser
 
         if (pipePositions.Count == 0) return cells;
 
-        // For each pipe, determine:
-        // 1. Its span prefix (text immediately before the pipe that matches span pattern)
-        // 2. The cell content (text after the pipe until the next cell boundary)
-
-        // Collect span prefixes for each pipe
-        var prefixes = new string?[pipePositions.Count];
-
-        // First pipe: prefix is everything before it (trimmed)
+        // For each pipe: the spec right before it, and where that spec starts
+        // (the pipe itself when there is none): the cell before ends there.
+        var specs = new CellSpec[pipePositions.Count];
+        var specStarts = new int[pipePositions.Count];
+        for (int p = 0; p < pipePositions.Count; p++)
         {
-            var before = line.AsSpan(0, pipePositions[0]).Trim();
-            if (before.Length > 0)
-            {
-                var beforeStr = before.ToString();
-                if (IsValidSpanPrefix(beforeStr))
-                    prefixes[0] = beforeStr;
-                else if (before.Length == 1 && CellStyleLetters.ContainsKey(before[0]))
-                    prefixes[0] = beforeStr;
-                else if (before.Length >= 2 && CellStyleLetters.ContainsKey(before[^1]) && IsValidSpanPrefix(beforeStr[..^1]))
-                    prefixes[0] = beforeStr;
-            }
-        }
-
-        // Subsequent pipes: extract trailing span prefix from segment between previous pipe and this one
-        for (int p = 1; p < pipePositions.Count; p++)
-        {
-            int segStart = pipePositions[p - 1] + 1;
-            int segEnd = pipePositions[p];
-            var seg = line.AsSpan(segStart, segEnd - segStart);
-            prefixes[p] = ExtractTrailingSpanPrefix(seg);
+            int pipe = pipePositions[p];
+            int from = p == 0 ? 0 : pipePositions[p - 1] + 1;
+            if (TryFindCellSpec(line, from, pipe, atLineStart: p == 0, out specs[p], out specStarts[p])) continue;
+            specs[p] = new CellSpec(1, 1, null, null, TableCellStyle.Default);
+            specStarts[p] = pipe;
         }
 
         // Build cells
         for (int p = 0; p < pipePositions.Count; p++)
         {
-            int colSpan = 1;
-            int rowSpan = 1;
-            TableAlignment? alignment = null;
-            var cellStyle = TableCellStyle.Default;
+            var spec = specs[p];
 
-            if (prefixes[p] is not null)
-            {
-                var prefix = prefixes[p]!;
-                // Check if the last character is a style letter
-                if (prefix.Length >= 1 && CellStyleLetters.TryGetValue(prefix[^1], out var style))
-                {
-                    cellStyle = style;
-                    var spanPart = prefix[..^1];
-                    if (spanPart.Length > 0)
-                        ParseSpanPrefix(spanPart, out colSpan, out rowSpan, out alignment);
-                }
-                else
-                {
-                    ParseSpanPrefix(prefix, out colSpan, out rowSpan, out alignment);
-                }
-            }
-
-            // Cell content: from this pipe+1 to end-of-line or start of next cell's prefix+pipe
+            // Cell content: from this pipe+1 to end-of-line or start of next cell's spec
             int contentStart = pipePositions[p] + 1;
-            int contentEnd;
-
-            if (p + 1 < pipePositions.Count)
-            {
-                contentEnd = pipePositions[p + 1];
-                // Remove the next cell's span prefix from end of this content
-                if (prefixes[p + 1] is not null)
-                    contentEnd -= prefixes[p + 1]!.Length;
-            }
-            else
-            {
-                contentEnd = line.Length;
-            }
+            int contentEnd = p + 1 < pipePositions.Count ? specStarts[p + 1] : line.Length;
 
             if (contentEnd < contentStart)
                 contentEnd = contentStart;
@@ -5283,129 +5238,116 @@ internal static class BlockParser
                 cellRange = new SourceRange(pt, pt);
             }
 
-            cells.Add(new CellInfo(contentStr, colSpan, rowSpan, alignment, cellStyle, cellRange));
+            cells.Add(new CellInfo(contentStr, spec.ColSpan, spec.RowSpan, spec.Alignment, spec.Style, cellRange) { VerticalAlignment = spec.VerticalAlignment });
         }
 
         return cells;
     }
 
+    /// <summary>What stands right before a cell's separator: a span, an alignment, a style; each optional.</summary>
+    private readonly record struct CellSpec(int ColSpan, int RowSpan, TableAlignment? Alignment, TableVerticalAlignment? VerticalAlignment, TableCellStyle Style);
+
     /// <summary>
-    /// Extracts a trailing cell specifier prefix from a segment between two pipes.
-    /// Returns null if no prefix is found.
-    /// A prefix matches patterns like: "2+", ".3+", "2.3+", or a single style letter (a,e,h,l,m),
-    /// or a span prefix followed by a style letter (e.g. "2+e"), preceded by whitespace.
+    /// Finds the spec of the cell whose separator is at <paramref name="pipe"/>, in the text from
+    /// <paramref name="from"/>. As in Asciidoctor, a spec touches its separator and follows whitespace:
+    /// in <c>| e | f</c>, <c>|e|f</c> and <c>| 2+ | f</c> the text before the second separator is
+    /// content. At the start of a line the spec is all there is before the separator.
     /// </summary>
-#if !NETSTANDARD2_0
-    private static string? ExtractTrailingSpanPrefix(ReadOnlySpan<char> segment)
+    private static bool TryFindCellSpec(string line, int from, int pipe, bool atLineStart, out CellSpec spec, out int start)
     {
-        var trimmed = segment.TrimEnd();
-#else
-    private static string? ExtractTrailingSpanPrefix(string segment)
-    {
-        var trimmed = segment.TrimEnd();
-#endif
-        if (trimmed.Length == 0)
-            return null;
-
-        // Check if the last character is a style letter
-        bool endsWithStyle = CellStyleLetters.ContainsKey(trimmed[^1]);
-
-        // A single style letter preceded by whitespace or start of segment
-        if (endsWithStyle && trimmed.Length == 1)
-            return trimmed.ToString();
-        if (endsWithStyle && trimmed.Length > 1 && char.IsWhiteSpace(trimmed[^2]))
-            return trimmed[^1..].ToString();
-
-        // Style letter preceded by a span prefix (ending in +)
-        if (endsWithStyle && trimmed.Length >= 3 && trimmed[^2] == '+')
-        {
-            // Find start of the span prefix by scanning backwards from the '+'
-            int prefixStart = trimmed.Length - 2; // position of '+'
-            while (prefixStart > 0)
-            {
-                char c = trimmed[prefixStart - 1];
-                if (char.IsDigit(c) || c == '.' || c == '<' || c == '>' || c == '^')
-                    prefixStart--;
-                else
-                    break;
-            }
-
-            if (prefixStart > 0 && !char.IsWhiteSpace(trimmed[prefixStart - 1]))
-                goto checkSpanOnly;
-
-            var candidate = trimmed[prefixStart..].ToString();
-            // Validate: everything except the last char should be a valid span prefix
-            if (IsValidSpanPrefix(candidate[..^1]))
-                return candidate;
-        }
-
-        checkSpanOnly:
-        // Original logic: span prefix ending in '+'
-        if (trimmed[^1] != '+')
-            return null;
-
-        // Find start of the prefix by scanning backwards
-        {
-            int prefixStart = trimmed.Length - 1;
-            while (prefixStart > 0)
-            {
-                char c = trimmed[prefixStart - 1];
-                if (char.IsDigit(c) || c == '.' || c == '<' || c == '>' || c == '^')
-                    prefixStart--;
-                else
-                    break;
-            }
-
-            // The prefix must be preceded by whitespace (or be the entire segment)
-            if (prefixStart > 0 && !char.IsWhiteSpace(trimmed[prefixStart - 1]))
-                return null;
-
-            var candidate = trimmed[prefixStart..].ToString();
-            if (IsValidSpanPrefix(candidate))
-                return candidate;
-        }
-
-        return null;
+        start = pipe;
+        while (start > from && !char.IsWhiteSpace(line[start - 1]))
+            start--;
+        spec = default;
+        if (start == pipe) return false;
+        if (atLineStart ? !string.IsNullOrWhiteSpace(line.Substring(from, start - from)) : start == from) return false;
+        return TryParseCellSpec(line, start, pipe, out spec);
     }
 
     /// <summary>
-    /// Validates that a string is a valid span prefix: N+, .N+, N.M+.
+    /// Parses <c>[colspan][.rowspan]+</c>, then <c>[&lt;^&gt;][.&lt;^&gt;]</c>, then a style letter.
+    /// False when the text is something else. A letter that names no style is read and ignored.
     /// </summary>
-    private static bool IsValidSpanPrefix(string s)
+    private static bool TryParseCellSpec(string s, int start, int end, out CellSpec spec)
     {
-        if (s.Length < 2 || s[^1] != '+') return false;
-        var body = s.AsSpan(0, s.Length - 1); // remove trailing +
-        int pos = 0;
+        int colSpan = 1, rowSpan = 1;
+        TableAlignment? align = null;
+        TableVerticalAlignment? valign = null;
+        var style = TableCellStyle.Default;
+        int pos = start;
 
-        // First part: optional digits (colspan)
-        bool hasColDigits = false;
-        while (pos < body.Length && char.IsDigit(body[pos]))
+        // Span: digits, a dot and digits, or both, then '+'. Not a span without the '+' or without a number.
+        int p = pos;
+        int cols = ReadSpan(s, ref p, end);
+        int rows = -1;
+        bool dot = p < end && s[p] == '.';
+        if (dot)
         {
-            hasColDigits = true;
-            pos++;
+            p++;
+            rows = ReadSpan(s, ref p, end);
+        }
+        if (p < end && s[p] == '+' && (cols >= 0 || rows >= 0))
+        {
+            if (cols > 0) colSpan = Math.Min(cols, MaxTableColumns); // the columns a row spans are allocated
+            if (rows > 0) rowSpan = rows;
+            pos = p + 1;
         }
 
-        // Optional dot + digits (rowspan)
-        bool hasDot = false;
-        if (pos < body.Length && body[pos] == '.')
+        if (pos < end && HorizontalMark(s[pos]) is { } h)
         {
-            hasDot = true;
+            align = h;
             pos++;
-            bool hasRowDigits = false;
-            while (pos < body.Length && char.IsDigit(body[pos]))
+            if (pos < end && s[pos] == '.')
             {
-                hasRowDigits = true;
                 pos++;
+                if (pos < end && VerticalMark(s[pos]) is { } v)
+                {
+                    valign = v;
+                    pos++;
+                }
             }
-            if (!hasRowDigits) return false;
+        }
+        else if (pos + 1 < end && s[pos] == '.' && VerticalMark(s[pos + 1]) is { } v)
+        {
+            valign = v;
+            pos += 2;
         }
 
-        // Must have consumed everything
-        if (pos != body.Length) return false;
+        if (pos < end && s[pos] is >= 'a' and <= 'z')
+        {
+            CellStyleLetters.TryGetValue(s[pos], out style);
+            pos++;
+        }
 
-        // Must have at least colspan or rowspan
-        return hasColDigits || hasDot;
+        spec = new CellSpec(colSpan, rowSpan, align, valign, style);
+        return pos == end && end > start;
     }
+
+    // The digits at pos as a number, -1 when there are none. A number too long to hold stops growing.
+    private static int ReadSpan(string s, ref int pos, int end)
+    {
+        if (pos >= end || s[pos] is < '0' or > '9') return -1;
+        int value = 0;
+        for (; pos < end && s[pos] is >= '0' and <= '9'; pos++)
+            value = value > 100_000_000 ? value : value * 10 + (s[pos] - '0');
+        return value;
+    }
+
+    private static TableAlignment? HorizontalMark(char c) => c switch
+    {
+        '<' => TableAlignment.Left,
+        '^' => TableAlignment.Center,
+        '>' => TableAlignment.Right,
+        _ => null,
+    };
+
+    private static TableVerticalAlignment? VerticalMark(char c) => c switch
+    {
+        '<' => TableVerticalAlignment.Top,
+        '^' => TableVerticalAlignment.Middle,
+        '>' => TableVerticalAlignment.Bottom,
+        _ => null,
+    };
 
     /// <summary>
     /// Returns true when <paramref name="line"/> opens a new table row — i.e.
@@ -5421,63 +5363,11 @@ internal static class BlockParser
         int sepIdx = line.IndexOf(separator);
         if (sepIdx < 0) return false;
 
-        // Leading whitespace before the prefix is allowed (the trim mirrors
-        // the existing first-pipe prefix logic in ParseTableCellsWithSpans).
-        var prefix = line.AsSpan(0, sepIdx).Trim();
-        if (prefix.Length == 0) return true;
-
-        // Single style letter (e.g. "a|").
-        if (prefix.Length == 1 && CellStyleLetters.ContainsKey(prefix[0]))
-            return true;
-
-        var prefixStr = prefix.ToString();
-
-        // Span prefix only (e.g. "2+|", ".3+|", "2.3+|").
-        if (IsValidSpanPrefix(prefixStr))
-            return true;
-
-        // Span prefix followed by a style letter (e.g. "2+a|", ".3+a|").
-        if (prefix.Length >= 2 && CellStyleLetters.ContainsKey(prefix[^1])
-            && IsValidSpanPrefix(prefixStr[..^1]))
-            return true;
-
-        return false;
+        // Leading whitespace before the spec is allowed; whitespace after it is not.
+        return string.IsNullOrWhiteSpace(line.Substring(0, sepIdx)) || TryFindCellSpec(line, 0, sepIdx, atLineStart: true, out _, out _);
     }
 
-    /// <summary>
-    /// Parses a span prefix string into ColSpan, RowSpan, and Alignment values.
-    /// Formats: "2+" (col=2), ".3+" (row=3), "2.3+" (col=2,row=3).
-    /// </summary>
-    private static void ParseSpanPrefix(string prefix, out int colSpan, out int rowSpan, out TableAlignment? alignment)
-    {
-        colSpan = 1;
-        rowSpan = 1;
-        alignment = null;
-
-        if (prefix.Length < 2 || prefix[^1] != '+') return;
-        var body = prefix.AsSpan(0, prefix.Length - 1);
-        int pos = 0;
-
-        // Parse optional colspan digits
-        int colStart = pos;
-        while (pos < body.Length && char.IsDigit(body[pos]))
-            pos++;
-        if (pos > colStart && int.TryParse(body[colStart..pos], out int cs) && cs > 0)
-            colSpan = Math.Min(cs, MaxTableColumns); // the columns a row spans are allocated
-
-        // Parse optional .rowspan
-        if (pos < body.Length && body[pos] == '.')
-        {
-            pos++;
-            int rowStart = pos;
-            while (pos < body.Length && char.IsDigit(body[pos]))
-                pos++;
-            if (pos > rowStart && int.TryParse(body[rowStart..pos], out int rs) && rs > 0)
-                rowSpan = rs;
-        }
-    }
-
-    // ── Admonition helpers ────────────────────────────────────────────────
+    // ── Admonition helpers    // ── Admonition helpers ────────────────────────────────────────────────
 
     private static readonly string[] AdmonitionTypes =
         ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"];

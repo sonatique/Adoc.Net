@@ -13,6 +13,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   dropped. A column span is limited to 1000, as the number of columns is.
 - **HTML**, **EPUB**, **Reveal.js**: the `<colgroup>` of such a table has a
   `<col>` for each column (in HTML for `%autowidth`; the others were right).
+- **Parser**: a table cell spec is read as Asciidoctor reads it: it touches
+  its separator and follows whitespace. An alignment is understood, alone or
+  with a span and a style (`^|`, `>|`, `.^|`, `2+^.>e|`), and a cell has a
+  `VerticalAlignment`; before, `^|` left the cell on the left and the `^`
+  could show as text. A single letter that is the whole text of a cell is
+  text: in `| e | f`, the `f` is no longer italic. A letter that names no
+  style is read and ignored (`| x z| y`).
+- **Emitter**: a cell's vertical alignment is written (`.^|`), and text that
+  ends in what reads as a spec (`x a`, `x 2+`) gets a space before the next
+  separator, so that it stays in its cell.
 - **Parser**: a checklist item that starts a list inside an item of another
   kind of list (`. one` then `* [ ] two`) has its box; the `[ ]` showed as
   text.
