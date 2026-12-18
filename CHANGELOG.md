@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.59] - 2026-12-18
+
 ### Added
 
 - **Layout** (`DescriptionListLayout.Style`): the list's style, such as

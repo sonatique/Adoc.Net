@@ -18,7 +18,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.58</Version>
+    <Version>1.0.59</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -27,7 +27,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.58: Tables and checklists are read as Asciidoctor reads them. A cell spec touches its separator and follows whitespace: an alignment is understood alone or with a span and a style (^|, .^|, 2+^e|), and a single letter that is the whole text of a cell stays text. A header cell that spans columns counts as all of them. A checklist item that starts a list inside another kind of list has its box. The emitter writes vertical alignment and keeps text that reads as a spec off the next separator. New: TableCellNode.VerticalAlignment is set by the parser. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.59: Tables and description lists. PdfRenderer draws a cell over several rows as one, also across a page break, gives h| cells the look of a header, writes table titles with their number, and keeps the links of a cell that has a footnote. AvaloniaRenderer keeps a wide table on the page with smaller text, levels cells that start with a symbol from another font, and draws [horizontal] description lists side by side. A description list after an attribute line, a title or a comment is a list of its own with its id, as in Asciidoctor. PdfImporter keeps a line that ends one page and starts the next. New: DescriptionListLayout.Style. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->
