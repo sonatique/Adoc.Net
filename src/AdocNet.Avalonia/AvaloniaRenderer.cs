@@ -740,9 +740,15 @@ public class AvaloniaRenderer
 
     // ── Description list rendering ──────────────────────────────────
 
-    private StackPanel RenderDescriptionList(DescriptionListLayout descList)
+    // A longer term wraps, so that the descriptions beside it keep their room.
+    private const double HorizontalTermMaxWidth = 240;
+
+    private Panel RenderDescriptionList(DescriptionListLayout descList)
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var margin = new Thickness(0, 0, 0, 8);
+        bool horizontal = string.Equals(descList.Style, "horizontal", StringComparison.OrdinalIgnoreCase);
+        var grid = horizontal ? new Grid { Margin = margin, ColumnDefinitions = new ColumnDefinitions("Auto,*") } : null;
+        Panel panel = grid ?? (Panel)new StackPanel { Margin = margin };
 
         foreach (var item in descList.Items)
         {
@@ -762,6 +768,13 @@ public class AvaloniaRenderer
             };
             AddInlines(descBlock, item.Description);
             panel.Children.Add(descBlock);
+
+            if (grid is null) continue;
+            termBlock.MaxWidth = HorizontalTermMaxWidth;
+            Grid.SetRow(termBlock, grid.RowDefinitions.Count);
+            Grid.SetRow(descBlock, grid.RowDefinitions.Count);
+            Grid.SetColumn(descBlock, 1);
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         }
 
         return panel;

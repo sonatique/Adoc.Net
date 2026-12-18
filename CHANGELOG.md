@@ -5,12 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **Layout** (`DescriptionListLayout.Style`): the list's style, such as
+  "horizontal".
+
 ### Fixed
 
 - **Parser**: a description list after an attribute line, a title or a comment
   is a list of its own, as in Asciidoctor. It was joined to the list before
   it, and its id was lost, so a cross-reference to it was not found.
 - **Emitter**: two such lists stay two when written.
+- **Avalonia**: a `[horizontal]` description list has each term beside its
+  description.
 - **Importers** (`PdfImporter`): the same line at the end of a page and at the
   start of the next is text, not a running header or footer, and is kept.
 

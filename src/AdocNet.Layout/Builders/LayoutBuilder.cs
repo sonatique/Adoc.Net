@@ -548,7 +548,7 @@ public class LayoutBuilder
                 items.Add(new DescriptionItemLayout(term, desc));
             }
         }
-        return new DescriptionListLayout(items) { Source = descList.Source };
+        return new DescriptionListLayout(items) { Source = descList.Source, Style = descList.Style };
     }
 
     private void BuildToc(TocNode toc, List<BlockLayout> output)

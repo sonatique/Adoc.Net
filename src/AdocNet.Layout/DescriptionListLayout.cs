@@ -13,6 +13,11 @@ public sealed class DescriptionListLayout : BlockLayout
     public IReadOnlyList<DescriptionItemLayout> Items { get; }
 
     /// <summary>
+    /// The list's style: "horizontal" (each term beside its description), "qanda", or null.
+    /// </summary>
+    public string? Style { get; init; }
+
+    /// <summary>
     /// Creates a new description list layout.
     /// </summary>
     public DescriptionListLayout(IReadOnlyList<DescriptionItemLayout> items)

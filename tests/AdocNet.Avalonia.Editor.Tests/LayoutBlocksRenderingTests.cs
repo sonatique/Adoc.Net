@@ -418,6 +418,16 @@ public class LayoutBlocksRenderingTests
     }
 
     [AvaloniaTest]
+    public void A_horizontal_description_list_has_its_terms_beside_the_descriptions()
+    {
+        var list = Render("[horizontal]\nA:: first\nB:: second\n");
+        var grid = All<Grid>(list).Single();
+        Assert.That(grid.Children.Select(c => (PlainText((TextBlock)c), Grid.GetRow(c), Grid.GetColumn(c))),
+            Is.EqualTo(new[] { ("A", 0, 0), ("first", 0, 1), ("B", 1, 0), ("second", 1, 1) }));
+        Assert.That(All<Grid>(Render("A:: first\n")), Is.Empty);
+    }
+
+    [AvaloniaTest]
     public void Source_callouts_show_their_numbers_and_explanations()
     {
         var panel = Render("[source,c]\n----\nint main() // <1>\n{\n  return 0; // <2>\n}\n----\n<1> The entry point.\n<2> Success.\n");
