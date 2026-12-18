@@ -18,7 +18,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.57</Version>
+    <Version>1.0.58</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -27,7 +27,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.57: More of a document is kept and drawn. In the PDF, images have the size and alignment they are given and no longer run off the page; marked, struck and underlined words, index terms, links to other documents, verses, open blocks and quotes written as paragraphs are drawn instead of left out; coloured code wraps. MarkdownParser reads GitHub alerts, &lt;u&gt;, &lt;mark&gt;, &lt;sub&gt;, &lt;sup&gt; and &lt;img&gt; tags. AvaloniaRenderer colours code (SyntaxBrushes) and gives list markers a column of their own. Source ranges of lists, admonitions, table cells and escaped text are exact. New: UnderlineRun, ImageLayout.Alignment, BlockImageNode.Alignment, AdmonitionNode.ContentStart, DelimitedBlockNode.Inlines. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.58: Tables and checklists are read as Asciidoctor reads them. A cell spec touches its separator and follows whitespace: an alignment is understood alone or with a span and a style (^|, .^|, 2+^e|), and a single letter that is the whole text of a cell stays text. A header cell that spans columns counts as all of them. A checklist item that starts a list inside another kind of list has its box. The emitter writes vertical alignment and keeps text that reads as a spec off the next separator. New: TableCellNode.VerticalAlignment is set by the parser. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->

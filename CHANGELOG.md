@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.58] - 2026-12-18
+
 ### Fixed
 
 - **Parser**: in a table without `cols` whose header row has a cell spanning
