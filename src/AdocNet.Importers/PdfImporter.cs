@@ -366,10 +366,11 @@ internal sealed class PdfStructure
     {
         // A table row or a code line is not a running header, however alike its neighbours across pages.
         bool InMargin(Line l, Page p) => l.Grid is null && CodeBox(l) is null && (l.Bottom < p.Height * 0.12 || l.Top > p.Height * 0.88);
-        string Key(Line l) => l.ImagePath ?? Regex.Replace(l.Text, @"\d+", "#").ToLowerInvariant();
+        // At the same end of the page: a page can start with the words the one before ends with.
+        string Key(Line l, Page p) => (l.Top > p.Height / 2 ? "top:" : "bottom:") + (l.ImagePath ?? Regex.Replace(l.Text, @"\d+", "#").ToLowerInvariant());
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (page, lines) in pages)
-            foreach (var key in lines.Where(l => InMargin(l, page)).Select(Key).Distinct())
+            foreach (var key in lines.Where(l => InMargin(l, page)).Select(l => Key(l, page)).Distinct())
                 counts[key] = counts.TryGetValue(key, out var c) ? c + 1 : 1;
 
         int dropped = 0;
@@ -377,7 +378,7 @@ internal sealed class PdfStructure
         foreach (var (page, lines) in pages)
         {
             dropped += lines.RemoveAll(l => InMargin(l, page)
-                && (counts[Key(l)] >= threshold && pages.Count > 1
+                && (counts[Key(l, page)] >= threshold && pages.Count > 1
                     || l.ImagePath is null && Regex.IsMatch(l.Text, @"^(page\s+)?([0-9]+|[ivxlc]+)(\s*(of|/)\s*[0-9]+)?$|^[-–—]\s*[0-9]+\s*[-–—]$|(^|[\s|])[0-9]+\s*(of|/)\s*[0-9]+$", RegexOptions.IgnoreCase)));
         }
         if (dropped > 0)

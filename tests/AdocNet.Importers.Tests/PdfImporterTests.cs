@@ -48,6 +48,18 @@ public class PdfImporterTests
         """;
 
     [Test]
+    public void The_same_text_at_the_end_of_a_page_and_the_start_of_the_next_is_not_running_content()
+    {
+        // Every number of lines, so that one puts the page break between the two.
+        for (int lines = 20; lines < 60; lines++)
+        {
+            var filler = string.Concat(Enumerable.Range(0, lines).Select(i => $"* item {(char)('a' + i % 26)}{(char)('a' + i / 26)}\n"));
+            var r = RoundTrip($"{filler}* Same words\n* Same words\n* last\n");
+            Assert.That(Regex.Matches(r.AsciiDoc, "Same words").Count, Is.EqualTo(2), $"{lines} lines");
+        }
+    }
+
+    [Test]
     public void Headings_paragraphs_lists_code_and_links_come_back()
     {
         var r = RoundTrip(Manual, new PdfRenderOptions { HeaderText = "Widget Manual", FooterText = "{page-number} of {page-count}" });

@@ -11,6 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   is a list of its own, as in Asciidoctor. It was joined to the list before
   it, and its id was lost, so a cross-reference to it was not found.
 - **Emitter**: two such lists stay two when written.
+- **Importers** (`PdfImporter`): the same line at the end of a page and at the
+  start of the next is text, not a running header or footer, and is kept.
 
 ## [1.0.58] - 2026-12-18
 
