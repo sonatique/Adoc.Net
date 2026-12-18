@@ -25,6 +25,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   description.
 - **Avalonia**, **PDF**: a link or a footnote mark in a table header has the
   header's text colour; the link colour hardly showed on its background.
+- **PDF**: a table cell over several rows is drawn as one: no rule crosses it,
+  its text uses the height of all its rows, and it goes on at the top of the
+  next page. A table that goes on has a rule at the bottom of the page.
+- **PDF**: an `h|` cell below the header row looks like a header cell.
+- **PDF**: a table's title is above it, numbered ("Table 1. Title", with
+  `table-caption` for another word). It was missing.
+- **PDF**: a table cell with a footnote keeps its links and its formatting;
+  with the standard fonts a cell's links work too.
 - **Importers** (`PdfImporter`): the same line at the end of a page and at the
   start of the next is text, not a running header or footer, and is kept.
 

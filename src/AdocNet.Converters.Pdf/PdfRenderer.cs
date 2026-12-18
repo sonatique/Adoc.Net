@@ -98,6 +98,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private IReadOnlyDictionary<string, string> _documentAttributes = new Dictionary<string, string>();
     private int _sectnumMaxLevel = 3;
     private readonly int[] _sectionCounters = new int[6];
+    private int _tableCounter;
 
     /// <summary>
     /// Tracks footnotes collected during PDF rendering.
@@ -105,6 +106,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private sealed class FootnoteState
     {
         public List<(int Number, string? Id, FootnoteInlineNode Node)> Footnotes { get; } = [];
+        private readonly Dictionary<FootnoteInlineNode, (int, bool)> _given = [];
         private int _nextNumber = 1;
 
         /// <summary>
@@ -112,8 +114,12 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         /// is the first reference to it (i.e. a newly allocated number rather than
         /// a reuse of a named footnote / back-reference). The first reference owns
         /// the back-link target so the footnote entry can link back to it.
+        /// The same node (a table cell's is measured, then drawn) gets the same answer.
         /// </summary>
-        public (int Number, bool IsFirstReference) Register(FootnoteInlineNode node)
+        public (int Number, bool IsFirstReference) Register(FootnoteInlineNode node) =>
+            _given.TryGetValue(node, out var given) ? given : _given[node] = Number(node);
+
+        private (int Number, bool IsFirstReference) Number(FootnoteInlineNode node)
         {
             if (node.Id is not null)
             {
@@ -218,6 +224,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (_recorder is not null)
             writer.Recorder = _recorder = new PdfPageRecorder(); // the last pass is the one returned
         _blockDepth = 0;
+        _tableCounter = 0;
 
         writer.ShowPageNumbers = pdfOptions.ShowPageNumbers;
         writer.HeaderTemplate = pdfOptions.HeaderText;
