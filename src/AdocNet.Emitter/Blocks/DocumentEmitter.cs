@@ -82,6 +82,9 @@ internal static class DocumentEmitter
             if (i < blocks.Count - 1)
             {
                 EnsureBlankLineSeparator(ctx);
+                // Two description lists with nothing between would be read as one.
+                if (blocks[i] is DescriptionListNode && blocks[i + 1] is DescriptionListNode { Id: null, Style: null or "", Roles.Count: 0 })
+                    ctx.Output.Append("//-\n\n");
             }
         }
     }

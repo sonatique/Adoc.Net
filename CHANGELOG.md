@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Parser**: a description list after an attribute line, a title or a comment
+  is a list of its own, as in Asciidoctor. It was joined to the list before
+  it, and its id was lost, so a cross-reference to it was not found.
+- **Emitter**: two such lists stay two when written.
+
 ## [1.0.58] - 2026-12-18
 
 ### Fixed

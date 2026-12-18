@@ -2307,10 +2307,10 @@ internal static class BlockParser
                 {
                     // Fresh start (no frames or going back to root).
                     // Reattach to the immediately-preceding description list so a list can continue
-                    // across a blank line — but NOT when a new style is pending (e.g. a [qanda]
-                    // block-attribute line after a [horizontal] list), which must start a separate,
-                    // differently-styled list rather than merging into the previous one.
-                    if (pendingDlStyle is null &&
+                    // across a blank line — but NOT when a block attribute line, an anchor, a title or
+                    // a comment stands between (e.g. [#id] or [qanda]): the list after it is another
+                    // one, with its own id and style.
+                    if (!FollowsSeparatingLine(lines, i) &&
                         currentContainer.Children.Count > 0 &&
                         currentContainer.Children[^1] is DescriptionListNode existingDl)
                     {
@@ -3786,6 +3786,25 @@ internal static class BlockParser
             EndAt(list, end);
             if (item is not null) EndAt(item, end);
         }
+    }
+
+    /// <summary>
+    /// Whether what stands before line <paramref name="index"/> ends a list above it: a block attribute line or
+    /// anchor (<c>[...]</c>), a comment block, or, after a blank line, a block title (<c>.Title</c>) or comment lines.
+    /// </summary>
+    private static bool FollowsSeparatingLine(string[] lines, int index)
+    {
+        do index--; while (index >= 0 && string.IsNullOrWhiteSpace(lines[index]));
+        for (; index >= 0 && lines[index].TrimEnd() is { Length: > 0 } line; index--)
+        {
+            if (line[0] == '[' && line[^1] == ']' || line.StartsWith("////", StringComparison.Ordinal)) return true;
+            bool separates = line[0] == '.' && line.Length > 1 && line[1] is not ('.' or ' ')
+                || line.StartsWith("//", StringComparison.Ordinal);
+            if (!separates) return false;
+            // Right below the text of the last item it is part of that item.
+            if (index == 0 || string.IsNullOrWhiteSpace(lines[index - 1])) return true;
+        }
+        return false;
     }
 
     /// <summary>As <see cref="ExtendLists"/>, for description lists, and the list in the last description when the addition went in there.</summary>
