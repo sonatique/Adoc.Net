@@ -141,10 +141,10 @@ public class AvaloniaRenderer
     /// <summary>
     /// The part of a table's grid to build: its columns, the height of every grid row, and the rows
     /// <see cref="FirstRow"/> to <see cref="LastRow"/> whose cells are built. The rows before and after
-    /// become one empty row each, as tall as they are together.
+    /// become one empty row each, as tall as they are together. <see cref="FontSize"/> is that of the laid out table.
     /// </summary>
     internal readonly record struct TablePart(
-        IReadOnlyList<(GridLength Width, double MinWidth)> Columns, IReadOnlyList<double> RowHeights, int FirstRow, int LastRow);
+        IReadOnlyList<(GridLength Width, double MinWidth)> Columns, IReadOnlyList<double> RowHeights, int FirstRow, int LastRow, double FontSize);
 
     /// <summary>True when <see cref="RenderBlock"/> is not overridden, so list and table parts render as the whole blocks do.</summary>
     internal bool RendersBlocksItself => _rendersBlocksItself ??=
@@ -591,7 +591,8 @@ public class AvaloniaRenderer
         if (colCount == 0)
             return wrapper;
 
-        var grid = new Grid();
+        var grid = new TableGrid(part is null ? TableColumnWeights.LongestWords(table, colCount) : null,
+            CellPadding.Left + CellPadding.Right + CellBorder.Right, Theme.MonospaceFont);
         if (part is { } columns)
         {
             if (columns.Columns.Count != colCount || columns.RowHeights.Count != table.Rows.Count
@@ -599,24 +600,18 @@ public class AvaloniaRenderer
                 return null;
             foreach (var (width, minWidth) in columns.Columns)
                 grid.ColumnDefinitions.Add(new ColumnDefinition(width) { MinWidth = minWidth });
+            TextElement.SetFontSize(grid, columns.FontSize);
         }
         else
         {
             // Star weights are content-proportional (longest plain-text cell length
             // per column, honouring row-spans) and capped at 3× the median so a
             // single prose cell can't squeeze the rest of the table to one-letter-
-            // per-line. Each column also gets a MinWidth equal to its longest
-            // single word, so narrow columns never collapse below their content.
+            // per-line. The grid keeps each column as wide as its longest single
+            // word, so narrow columns never collapse below their content.
             // See issues #16, #26.
-            var columnWeights = TableColumnWeights.Compute(table, colCount);
-            var columnMinWidths = TableColumnWeights.ComputeMinWidthsPixels(table, colCount);
-            for (int c = 0; c < colCount; c++)
-            {
-                grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(columnWeights[c], GridUnitType.Star))
-                {
-                    MinWidth = columnMinWidths[c],
-                });
-            }
+            foreach (var weight in TableColumnWeights.Compute(table, colCount))
+                grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(weight, GridUnitType.Star)));
         }
         // In a part, the rows before FirstRow share the first grid row.
         int rowShift = part is { } shifted ? (shifted.FirstRow > 0 ? 1 : 0) - shifted.FirstRow : 0;
@@ -711,6 +706,9 @@ public class AvaloniaRenderer
         return wrapper;
     }
 
+    private static readonly Thickness CellPadding = new(6, 4);
+    private static readonly Thickness CellBorder = new(0, 0, 1, 1);
+
     private Border RenderTableCell(TableCellLayout cell)
     {
         var textBlock = new TextBlock
@@ -725,14 +723,15 @@ public class AvaloniaRenderer
             },
         };
         if (cell.IsHeader && Theme.TableHeaderForeground is { } headerFg)
-            textBlock.Foreground = headerFg;
+            textBlock.Foreground = _linkForeground = headerFg; // a link's own colour may not show on the header's
         AddInlines(textBlock, cell.Inlines);
+        _linkForeground = null;
 
         return new Border
         {
             BorderBrush = Theme.TableBorderBrush,
-            BorderThickness = new Thickness(0, 0, 1, 1),
-            Padding = new Thickness(6, 4),
+            BorderThickness = CellBorder,
+            Padding = CellPadding,
             Background = cell.IsHeader ? Theme.TableHeaderBackground : null,
             Child = textBlock,
         };
@@ -1076,6 +1075,9 @@ public class AvaloniaRenderer
         }
     }
 
+    /// <summary>The colour of the links in the text being built, when not the theme's.</summary>
+    private IBrush? _linkForeground;
+
     /// <summary>The lines under and through the text being built: a span with its own loses those around it.</summary>
     private TextDecorationCollection? _decorations;
 
@@ -1244,7 +1246,7 @@ public class AvaloniaRenderer
             {
                 // Part of the text, so it wraps and selects with it; the TextBlock holding it
                 // finds it under the pointer (see WireLinks).
-                var span = new LinkSpan(link.Href) { Foreground = Theme.LinkBrush };
+                var span = new LinkSpan(link.Href) { Foreground = _linkForeground ?? Theme.LinkBrush };
                 AddDecorated(span, global::Avalonia.Media.TextDecorations.Underline, link.Children);
                 return span;
             }

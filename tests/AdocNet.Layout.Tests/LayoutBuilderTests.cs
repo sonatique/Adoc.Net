@@ -1010,6 +1010,16 @@ public class LayoutBuilderTests
     }
 
     [Test]
+    public void TableColumnWeights_longest_words_by_kind_of_text()
+    {
+        var table = Build("|===\n|Head words |B\n\n|encrypted or RECOVERY `some code` |x\n2+|unbreakableunbreakable\n|===\n").Children.OfType<TableLayout>().Single();
+
+        var words = TableColumnWeights.LongestWords(table, 2);
+
+        Assert.That(words, Is.EqualTo(new[] { ("RECOVERY", "words", "some"), ((string?)"x", (string?)"B", (string?)null) }));
+    }
+
+    [Test]
     public void TableColumnWeights_leaves_uniform_tables_unchanged()
     {
         // A table where every column has similar content should keep its

@@ -417,6 +417,53 @@ public class LayoutBlocksRenderingTests
         Assert.That(cells.Select(c => c.TextAlignment), Is.EqualTo(new[] { TextAlignment.Left, TextAlignment.Center, TextAlignment.Right }));
     }
 
+    private const string WideTable =
+        "|===\n|Identifier |Second |Third |Fourth |Fifth |Sixth\n\n|LONG_UNBREAKABLE_IDENTIFIER |secondary |something |different |elsewhere |otherwise\n|===\n";
+
+    private static (Grid Grid, double Size) LaidOut(string adoc, double width)
+    {
+        var root = Render(adoc);
+        TextElement.SetFontSize(root, 14);
+        root.Measure(new Size(width, double.PositiveInfinity));
+        root.Arrange(new Rect(0, 0, width, root.DesiredSize.Height));
+        var grid = All<Grid>(root).Single();
+        return (grid, TextElement.GetFontSize(grid));
+    }
+
+    [AvaloniaTest]
+    public void A_table_with_room_keeps_the_text_size()
+    {
+        var (grid, size) = LaidOut(WideTable, 1400);
+        Assert.That(size, Is.EqualTo(14));
+        Assert.That(grid.ColumnDefinitions.Sum(c => c.ActualWidth), Is.EqualTo(grid.Bounds.Width).Within(1));
+    }
+
+    [AvaloniaTest]
+    public void A_table_wider_than_the_page_gets_smaller_text_and_fits()
+    {
+        var (grid, size) = LaidOut(WideTable, 600);
+        Assert.That(size, Is.LessThan(14).And.GreaterThan(8));
+        Assert.That(grid.ColumnDefinitions.Sum(c => c.ActualWidth), Is.LessThanOrEqualTo(600));
+    }
+
+    [AvaloniaTest]
+    public void A_table_far_wider_than_the_page_fits_and_stays_readable()
+    {
+        var (grid, size) = LaidOut(WideTable, 300);
+        Assert.That(size, Is.GreaterThanOrEqualTo(14 * 0.6));
+        Assert.That(grid.ColumnDefinitions.Sum(c => c.ActualWidth), Is.LessThanOrEqualTo(300));
+    }
+
+    [AvaloniaTest]
+    public void A_table_given_its_room_back_has_its_text_size_back()
+    {
+        var root = Render(WideTable);
+        TextElement.SetFontSize(root, 14);
+        root.Measure(new Size(300, double.PositiveInfinity));
+        root.Measure(new Size(1400, double.PositiveInfinity));
+        Assert.That(TextElement.GetFontSize(All<Grid>(root).Single()), Is.EqualTo(14));
+    }
+
     [AvaloniaTest]
     public void A_horizontal_description_list_has_its_terms_beside_the_descriptions()
     {
@@ -425,6 +472,19 @@ public class LayoutBlocksRenderingTests
         Assert.That(grid.Children.Select(c => (PlainText((TextBlock)c), Grid.GetRow(c), Grid.GetColumn(c))),
             Is.EqualTo(new[] { ("A", 0, 0), ("first", 0, 1), ("B", 1, 0), ("second", 1, 1) }));
         Assert.That(All<Grid>(Render("A:: first\n")), Is.Empty);
+    }
+
+    [AvaloniaTest]
+    public void A_link_in_a_table_header_has_the_header_colour()
+    {
+        var renderer = new AvaloniaRenderer { WrapInScrollViewer = false };
+        renderer.Theme.TableHeaderForeground = Brushes.White;
+        var root = (StackPanel)renderer.Render(new LayoutBuilder().Build(AdocParser.Parse("|===\n|Head footnote:[Note.]\n\n|body https://x.org[link]\n|===\n").Document));
+        var links = All<Grid>(root).Single().Children.OfType<Border>().Select(b => Links(((TextBlock)b.Child!).Inlines!).Single().Foreground).ToList();
+        Assert.That(links, Is.EqualTo(new[] { Brushes.White, renderer.Theme.LinkBrush }));
+
+        static IEnumerable<LinkSpan> Links(IEnumerable<Inline> inlines) =>
+            inlines.OfType<Span>().SelectMany(s => s is LinkSpan link ? [link] : Links(s.Inlines));
     }
 
     [AvaloniaTest]

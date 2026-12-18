@@ -16,8 +16,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   is a list of its own, as in Asciidoctor. It was joined to the list before
   it, and its id was lost, so a cross-reference to it was not found.
 - **Emitter**: two such lists stay two when written.
+- **Avalonia**: a table whose words do not fit side by side gets smaller text,
+  as in the PDF, down to 60 %; past that its widest columns break their words.
+  It ran off the page.
+- **Avalonia**: a table cell that starts with a symbol its font lacks (an
+  arrow, a check mark) has its first line level with its neighbours'.
 - **Avalonia**: a `[horizontal]` description list has each term beside its
   description.
+- **Avalonia**, **PDF**: a link or a footnote mark in a table header has the
+  header's text colour; the link colour hardly showed on its background.
 - **Importers** (`PdfImporter`): the same line at the end of a page and at the
   start of the next is text, not a running header or footer, and is kept.
 

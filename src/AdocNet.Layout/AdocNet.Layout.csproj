@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="AdocNet.Avalonia" />
     <InternalsVisibleTo Include="AdocNet.Layout.Tests" />
   </ItemGroup>
 </Project>
