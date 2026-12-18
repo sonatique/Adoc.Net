@@ -33,6 +33,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   `table-caption` for another word). It was missing.
 - **PDF**: a table cell with a footnote keeps its links and its formatting;
   with the standard fonts a cell's links work too.
+- **PDF**: a footnote mark that does not fit on the line goes to the next one
+  with its word. It ran past the margin or out of its table cell.
 - **Importers** (`PdfImporter`): the same line at the end of a page and at the
   start of the next is text, not a running header or footer, and is kept.
 

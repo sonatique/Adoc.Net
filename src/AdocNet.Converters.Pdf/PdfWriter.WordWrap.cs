@@ -240,6 +240,14 @@ internal sealed partial class PdfWriter
                     separator = false;
                 }
 
+                // Like Prawn, a glued word that does not fit takes the word before it to the next line.
+                if (glued && currentWidth + neededWidth > maxWidth && CutLastWord(currentLine) is { } lastWord)
+                {
+                    result.Add(currentLine);
+                    currentLine = lastWord;
+                    currentWidth = lastWord.Sum(MeasureSegment);
+                }
+
                 if (!glued && currentWidth + neededWidth > maxWidth && (currentLine.Count > 0 || wordBuffer.Length > 0))
                 {
                     // Flush word buffer as a segment on the current line
@@ -276,6 +284,27 @@ internal sealed partial class PdfWriter
             result.Add([]);
 
         return result;
+    }
+
+    /// <summary>Takes the text after a line's last space off it; null when the line is one word.</summary>
+    private static List<TextSegment>? CutLastWord(List<TextSegment> line)
+    {
+        for (int i = line.Count - 1; i >= 0; i--)
+        {
+            string text = line[i].Text;
+            int space = line[i].Graphic is null ? text.LastIndexOf(' ') : -1;
+            if (space < 0) continue;
+
+            string rest = text[..space].TrimEnd(' ');
+            if (rest.Length == 0 && i == 0) return null;
+            var word = line.GetRange(i, line.Count - i);
+            line.RemoveRange(i, line.Count - i);
+            if (rest.Length > 0) line.Add(word[0] with { Text = rest });
+            if (space == text.Length - 1) word.RemoveAt(0);
+            else word[0] = word[0] with { Text = text[(space + 1)..] };
+            return word;
+        }
+        return null;
     }
 
     /// <summary>

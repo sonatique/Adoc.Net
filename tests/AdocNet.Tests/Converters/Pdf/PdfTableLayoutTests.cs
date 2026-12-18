@@ -156,4 +156,15 @@ public class PdfTableLayoutTests(bool embeddedFonts)
         var table = page[..page.LastIndexOf(" l", StringComparison.Ordinal)];
         Assert.That(table, Does.Not.Contain("0 0 0.8 rg"), "not the link colour");
     }
+
+    [Test]
+    public void A_footnote_mark_that_does_not_fit_takes_its_word_to_the_next_line()
+    {
+        var writer = new PdfWriter() { SynthesizeSegmentSpaces = false };
+        float width = writer.MeasureText("Link Type", "F1", 10) + 2;
+        var lines = writer.WrapSegments([new TextSegment("Link Type", "F1", 10), new TextSegment("[1]", "F1", 6)], width);
+        Assert.That(lines.Select(l => string.Concat(l.Select(s => s.Text))), Is.EqualTo(new[] { "Link", "Type[1]" }));
+        lines = writer.WrapSegments([new TextSegment("LinkType", "F1", 10), new TextSegment("[1]", "F1", 6)], writer.MeasureText("LinkType", "F1", 10));
+        Assert.That(lines, Has.Count.EqualTo(1), "one word stays whole");
+    }
 }
