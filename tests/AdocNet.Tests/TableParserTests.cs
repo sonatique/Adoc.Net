@@ -1043,6 +1043,43 @@ public class TableParserTests
         Assert.That(result.Diagnostics.Any(d => d.Message.Contains("incomplete row")), Is.False);
     }
 
+    // ── A row span past the end of the table ─────────────────────────────
+
+    [TestCase("|===\n| A | B | C\n\n.4+| a | b | c\n| d | e\n|===", 4, 2, 2, 4, 1, 3)]
+    [TestCase("|===\n| A | B | C\n\n| a 2.3+| b\n| c\n|===", 3, 2, 1, 4, 6, 8)]
+    [TestCase("[cols=\"1,1,1\"]\n|===\n| a .12+^h| b | c\n|===", 12, 1, 11, 3, 5, 8)]
+    public void Row_span_past_the_end_warns_on_its_span_text(string source, int spans, int left, int over, int line, int from, int to)
+    {
+        var result = AdocParser.Parse(source);
+
+        var diag = result.Diagnostics.Single(d => d.Message.Contains("past the end"));
+        Assert.That(diag.Severity, Is.EqualTo(DiagnosticSeverity.Warning));
+        Assert.That(diag.Message, Is.EqualTo(
+            $"A cell spans {spans} rows, but the table has only {left} row(s) from it: the span runs {over} row(s) past the end"));
+        Assert.That((diag.Range.Start.Line, diag.Range.Start.Column, diag.Range.End.Line, diag.Range.End.Column),
+            Is.EqualTo((line, from, line, to)));
+    }
+
+    [TestCase("|===\n.2+| a | b\n| c\n|===")]
+    [TestCase("|===\n| A | B\n\n.3+| a | b\n| c\n| d\n|===")]
+    [TestCase("|===\n| A | B\n\n.3+| a | b\n| c\n| d | e\n|===")] // the last row is cut short, not the span
+    [TestCase("|===\n| A | B\n\n| a | b\n.3+| c\n|===")] // the span is in a row cut short, which is dropped
+    public void Row_span_that_fits_does_not_warn(string source)
+    {
+        var result = AdocParser.Parse(source);
+        Assert.That(result.Diagnostics.Any(d => d.Message.Contains("past the end")), Is.False);
+    }
+
+    [Test]
+    public void Two_spans_past_the_end_each_warn_once()
+    {
+        var result = AdocParser.Parse("|===\n| A | B | C\n\n.3+| a 2.4+| b\n|===");
+
+        var lines = result.Diagnostics.Where(d => d.Message.Contains("past the end"))
+            .Select(d => (d.Range.Start.Column, d.Message.Contains("spans 3") ? 3 : 4)).ToList();
+        Assert.That(lines, Is.EquivalentTo(new[] { (1, 3), (9, 4) }));
+    }
+
     // ── Column count from a first row with spans ─────────────────────────
 
     [TestCase("|===\n| a 2+| b\n\n| c | d | e\n| f | g | h\n|===", "a,b/c,d,e/f,g,h")]

@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **Parser**: a warning for a row span that runs past the end of its table
+  (`.18+` where only 16 rows follow), on the span's own text, so an editor can
+  point at it and change it. The rows it counted on do not exist, so the cells
+  after it land in the wrong columns.
+
 ## [1.0.59] - 2026-12-18
 
 ### Added

@@ -4358,6 +4358,7 @@ internal static class BlockParser
                     // first physical line, so only the line component shifts (issue #45).
                     Source = ShiftRangeByLine(cellInfos[j].Source, eff.StartLine),
                     RowSource = cellSource,
+                    RowSpanSource = ShiftRangeByLine(cellInfos[j].RowSpanSource, eff.StartLine),
                 };
             allCells.AddRange(cellInfos);
         }
@@ -4391,6 +4392,9 @@ internal static class BlockParser
             // accounting for column spans and row spans.
             // activeRowSpans[col] tracks how many more rows a cell at that column occupies.
             var activeRowSpans = new int[colCount];
+            // The cell (index in allCells) whose row span holds each column; the first cell of the row being filled.
+            var spanningCell = new int[colCount];
+            int rowFirstCell = 0, cellIndex = -1;
             var currentRow = new TableRowNode();
             // The row span is the union of the row-wide source of every effective
             // line that contributed a cell to the row — the cells themselves now
@@ -4408,6 +4412,7 @@ internal static class BlockParser
 
             foreach (var info in allCells)
             {
+                cellIndex++;
                 // Skip columns occupied by active rowspans.
                 while (colsUsed < colCount && activeRowSpans[colsUsed] > 0)
                     colsUsed++;
@@ -4420,7 +4425,10 @@ internal static class BlockParser
                 if (info.RowSpan > 1)
                 {
                     for (int c = colsUsed; c < colsUsed + info.ColSpan && c < colCount; c++)
+                    {
                         activeRowSpans[c] = info.RowSpan;
+                        spanningCell[c] = cellIndex;
+                    }
                 }
 
                 colsUsed += info.ColSpan;
@@ -4441,6 +4449,7 @@ internal static class BlockParser
                     table.AddChild(currentRow);
                     currentRow = new TableRowNode();
                     currentRowSource = SourceRange.None;
+                    rowFirstCell = cellIndex + 1;
                     // Decrement active rowspans for the next row.
                     // Do NOT pre-count occupied columns — the while loop at
                     // cell placement time handles skipping occupied slots.
@@ -4489,6 +4498,23 @@ internal static class BlockParser
                         $"Table ended with an incomplete row: expected {availableSlots} cell(s) but found {actualCells}; dropping the incomplete row",
                         new SourceRange(new SourcePosition(line, 1), new SourcePosition(line, 1))));
                 }
+            }
+
+            // A row span that still owes rows when the table ends: the rows it counts on do not
+            // exist, so the cells after it were placed in the wrong columns. Cells of a row cut
+            // short are not in the table, and their spans are not reported.
+            var reported = new HashSet<int>();
+            for (int c = 0; c < colCount; c++)
+            {
+                if (activeRowSpans[c] <= 0 || spanningCell[c] >= rowFirstCell && currentRow.Children.Count > 0 || !reported.Add(spanningCell[c]))
+                    continue;
+                var spanning = allCells[spanningCell[c]];
+                if (spanning.RowSpanSource.IsNone) continue;
+                int owed = activeRowSpans[c];
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticSeverity.Warning,
+                    $"A cell spans {spanning.RowSpan} rows, but the table has only {spanning.RowSpan - owed} row(s) from it: the span runs {owed} row(s) past the end",
+                    spanning.RowSpanSource));
             }
         }
         else
@@ -5167,7 +5193,7 @@ internal static class BlockParser
     /// (used to compose the owning row's <see cref="AstNode.Source"/>). Both default
     /// to <see cref="SourceRange.None"/> for callers that don't track line numbers.
     /// </summary>
-    private readonly record struct CellInfo(string Text, int ColSpan, int RowSpan, TableAlignment? Alignment, TableCellStyle ContentStyle = TableCellStyle.Default, SourceRange Source = default, SourceRange RowSource = default)
+    private readonly record struct CellInfo(string Text, int ColSpan, int RowSpan, TableAlignment? Alignment, TableCellStyle ContentStyle = TableCellStyle.Default, SourceRange Source = default, SourceRange RowSource = default, SourceRange RowSpanSource = default)
     {
         public TableVerticalAlignment? VerticalAlignment { get; init; }
     }
@@ -5257,7 +5283,12 @@ internal static class BlockParser
                 cellRange = new SourceRange(pt, pt);
             }
 
-            cells.Add(new CellInfo(contentStr, spec.ColSpan, spec.RowSpan, spec.Alignment, spec.Style, cellRange) { VerticalAlignment = spec.VerticalAlignment });
+            // The row span's own text (".N+"), which comes first in the spec, for an editor to change.
+            var rowSpanRange = SourceRange.None;
+            if (spec.RowSpan > 1 && line.IndexOf('.', specStarts[p], pipePositions[p] - specStarts[p]) is >= 0 and var dot)
+                rowSpanRange = new SourceRange(RelativePositionAt(line, dot), RelativePositionAt(line, line.IndexOf('+', dot)));
+
+            cells.Add(new CellInfo(contentStr, spec.ColSpan, spec.RowSpan, spec.Alignment, spec.Style, cellRange, RowSpanSource: rowSpanRange) { VerticalAlignment = spec.VerticalAlignment });
         }
 
         return cells;
