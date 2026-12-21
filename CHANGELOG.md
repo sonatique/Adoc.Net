@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.60] - 2026-12-21
+
 ### Added
 
 - **Parser**: a warning for a row span that runs past the end of its table
