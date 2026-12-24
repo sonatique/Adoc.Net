@@ -978,18 +978,15 @@ public sealed partial class PdfRenderer
         }
         else if (TryLoadImage(image.Target, out var imageInfo))
         {
-            string imageRef = w.EmbedImage(imageInfo);
-
             // Scale to fit content width, maintaining aspect ratio
             float imgWidth = imageInfo.Width;
             float imgHeight = imageInfo.Height;
             float maxWidth = w.ContentWidth;
             float scale = Math.Min(1f, maxWidth / imgWidth);
-            float displayWidth = imgWidth * scale;
-            float displayHeight = imgHeight * scale;
+            var (displayWidth, displayHeight) = FitFigure(w, imgWidth * scale, imgHeight * scale);
 
-            if (w.CursorY - displayHeight < w.MarginBottomValue)
-                w.EnsurePage();
+            // After the page break, if any: the image belongs to the resources of the page it is drawn on.
+            string imageRef = w.EmbedImage(imageInfo);
 
             w.MoveCursor(displayHeight);
             w.DrawImage(imageRef, w.MarginLeftValue, w.CursorY, displayWidth, displayHeight);
@@ -1013,14 +1010,53 @@ public sealed partial class PdfRenderer
     private void RenderSvgImage(PdfWriter w, SvgParser.SvgDocument svg, float maxWidth)
     {
         float aspectRatio = svg.ViewBoxHeight / svg.ViewBoxWidth;
-        float displayWidth = Math.Min(svg.Width, maxWidth);
-        float displayHeight = displayWidth * aspectRatio;
-
-        if (w.CursorY - displayHeight < w.MarginBottomValue)
-            w.EnsurePage();
+        float fullWidth = Math.Min(svg.Width, maxWidth);
+        var (displayWidth, displayHeight) = FitFigure(w, fullWidth, fullWidth * aspectRatio);
 
         w.MoveCursor(displayHeight);
         w.DrawSvg(svg, w.MarginLeftValue, w.CursorY, displayWidth, displayHeight);
+    }
+
+    /// <summary>
+    /// Makes room for a figure: one taller than a whole page is scaled down to a page, and one
+    /// that does not fit under the cursor starts a new page. Returns the size to draw it at.
+    /// </summary>
+    private static (float Width, float Height) FitFigure(PdfWriter w, float width, float height)
+    {
+        float pageRoom = w.PageHeight - w.MarginTopValue - (w.FirstLineOffset ?? w.BodyLeading) - w.MarginBottomValue;
+        if (height > pageRoom && pageRoom > 0)
+        {
+            width *= pageRoom / height;
+            height = pageRoom;
+        }
+
+        // The half point keeps a figure that fills the page from opening an empty one on rounding.
+        if (w.CursorY - height < w.MarginBottomValue - 0.5f)
+        {
+            w.FinishPage();
+            w.StartPage();
+        }
+
+        return (width, height);
+    }
+
+    /// <summary>
+    /// The file an image target names, or null: no base directory, no such file, or a path that
+    /// safe mode keeps out because it leaves the base directory.
+    /// </summary>
+    private string? ResolveImageFile(string target)
+    {
+        if (_baseDirectory is null) return null;
+        try
+        {
+            string fullPath = Path.GetFullPath(Path.Combine(_baseDirectory, target));
+            if (_safeMode >= SafeMode.Safe && !AssetPath.IsWithin(fullPath, _baseDirectory)) return null;
+            return File.Exists(fullPath) ? fullPath : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+        {
+            return null; // not a usable path
+        }
     }
 
     /// <summary>
@@ -1029,10 +1065,8 @@ public sealed partial class PdfRenderer
     private bool TryLoadSvg(string target, out SvgParser.SvgDocument svgDoc)
     {
         svgDoc = default;
-        if (_baseDirectory is null) return false;
         if (!target.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) return false;
-        string fullPath = Path.Combine(_baseDirectory, target);
-        if (!File.Exists(fullPath)) return false;
+        if (ResolveImageFile(target) is not { } fullPath) return false;
         byte[] data;
         try { data = File.ReadAllBytes(fullPath); }
         catch { return false; }
@@ -1048,9 +1082,7 @@ public sealed partial class PdfRenderer
     private bool TryLoadImage(string target, out ImageParser.ImageInfo info)
     {
         info = default;
-        if (_baseDirectory is null) return false;
-        string fullPath = Path.Combine(_baseDirectory, target);
-        if (!File.Exists(fullPath)) return false;
+        if (ResolveImageFile(target) is not { } fullPath) return false;
         byte[] data;
         try { data = File.ReadAllBytes(fullPath); }
         catch { return false; }

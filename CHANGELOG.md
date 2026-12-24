@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **PDF** (`PdfRenderOptions.SafeMode`, `PdfThemeLoader.Load(…, safeMode)`):
+  at `Safe` or higher an image is read only from within `BaseDirectory`. The
+  default stays `Unsafe`, because a generated diagram image usually sits in a
+  cache folder outside the document's. The CLI passes its `--safe-mode`.
+- **Core** (`AssetPath.IsWithin`): the one test for "this file is under that
+  folder" that includes, data URIs, EPUB and PDF images and docinfo now share.
+
 ### Changed
 
 - **CLI** (`adocnet`): diagram blocks are rendered through the Kroki web
@@ -55,6 +64,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **DocBook** (`DocBookRenderer`): characters XML does not allow, such as the
   ESC of pasted colour terminal output, are dropped. They ended the conversion
   with an exception.
+- **HTML** (docinfo): docinfo files are not read in secure mode, as in
+  Asciidoctor, and in safe mode the private file (`<docname>-docinfo.html`)
+  must be inside the base directory. A document could set `:docname:` to a path
+  and pull any `…-docinfo.html` file into the page.
+- **PDF**: open blocks (`--`) and verse blocks are in the output. Their content
+  was left out without a message. Verse lines are plain text, one per line.
+- **PDF**: a block image or SVG that does not fit under the text starts a new
+  page, and one taller than a page is scaled to the page. Both were drawn past
+  the bottom edge.
+- **PDF**: with `:toc:` each footnote is listed once, with the number its
+  marker shows. The two layout passes shared one footnote list.
+- **PDF**: a code line of emoji longer than the page width wraps instead of
+  throwing, and `:sectnumlevels:` above 6 no longer throws on a deep title.
+- **PDF** (`SvgParser`, `ImageParser`): an SVG shape with an `id` (or another
+  attribute ending in `d`, `width`, …) is drawn; path data with a stray
+  character and a PNG with a negative chunk length end instead of running
+  forever.
 
 ## [1.0.56] - 2026-12-09
 

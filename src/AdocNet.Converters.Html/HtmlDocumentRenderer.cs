@@ -82,7 +82,7 @@ public sealed partial class HtmlRenderer
             sb.Append(options.ExtraHead).Append('\n');
 
         // Docinfo header injection
-        var docinfoHead = DocinfoHelper.ReadHeaderDocinfo(document.Attributes, options.BaseDirectory);
+        var docinfoHead = DocinfoHelper.ReadHeaderDocinfo(document.Attributes, options.BaseDirectory, options.SafeMode);
         if (docinfoHead is not null)
             sb.Append(docinfoHead).Append('\n');
 
@@ -157,7 +157,7 @@ public sealed partial class HtmlRenderer
 
         // Docinfo footer injection
         var docinfoFooter = DocinfoHelper.ReadFooterDocinfo(
-            document.Attributes, options?.BaseDirectory);
+            document.Attributes, options?.BaseDirectory, options?.SafeMode ?? SafeMode.Safe);
         if (docinfoFooter is not null)
             sb.Append(docinfoFooter).Append('\n');
 

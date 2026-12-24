@@ -141,6 +141,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
     // ── Image resolution state ─────────────────────────────────────────
     private string? _baseDirectory;
+    private SafeMode _safeMode;
     private IStemRenderer? _stemRenderer;
 
     // Set by LayoutPages for the duration of one render; each pass records afresh.
@@ -247,6 +248,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             writer.HeaderTitle = ht;
 
         _baseDirectory = pdfOptions.BaseDirectory;
+        _safeMode = pdfOptions.SafeMode;
         _stemRenderer = pdfOptions.StemRenderer;
         _titlePage = pdfOptions.TitlePage;
         _baseLineHeight = pdfOptions.LineSpacing;
@@ -437,10 +439,12 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         _sectnumMaxLevel = 3;
         if (context.Document.Attributes.TryGetValue("sectnumlevels", out var snl)
             && int.TryParse(snl, out var snlv) && snlv >= 0)
-            _sectnumMaxLevel = snlv;
+            _sectnumMaxLevel = Math.Min(snlv, _sectionCounters.Length); // one counter per level
         Array.Clear(_sectionCounters, 0, _sectionCounters.Length);
 
-        var footnotes = context.GetOrCreate(() => new FootnoteState());
+        // New for each pass: with a table of contents the document is laid out twice, and a
+        // state kept on the context gave the second pass the footnotes of the first.
+        var footnotes = new FootnoteState();
 
         writer.StartPage();
         // Set the document-wide body fill color ONCE up front so default text
@@ -1254,7 +1258,13 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             case DelimitedBlockKind.Example:
             case DelimitedBlockKind.Quote:
             case DelimitedBlockKind.Sidebar:
+            case DelimitedBlockKind.Verse:
                 RenderStructuralBlock(w, block, indentLevel, footnotes);
+                break;
+
+            case DelimitedBlockKind.Open:
+                foreach (var child in block.Children)
+                    RenderBlock(w, child, indentLevel, footnotes);
                 break;
         }
     }
@@ -1366,6 +1376,17 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
         foreach (var child in block.Children)
             RenderBlock(w, child, indentLevel + 1, footnotes);
+
+        // A verse holds its lines as text, not as child blocks; every line break is kept.
+        if (block.BlockKind == DelimitedBlockKind.Verse && block.Content is { Length: > 0 } verse)
+        {
+            RenderBlock(w, new ParagraphNode
+            {
+                Text = verse,
+                HasHardbreaks = true,
+                Inlines = [new TextInlineNode { Value = verse }],
+            }, indentLevel + 1, footnotes);
+        }
 
         // Cursor is _bodyLeading + ParagraphSpacing below the last text baseline.
         // Line bottom = last baseline - descent.

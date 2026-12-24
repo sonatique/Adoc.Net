@@ -140,7 +140,8 @@ internal static class ImageParser
             int chunkLength = ReadBigEndianInt32(data, offset);
             string chunkType = System.Text.Encoding.ASCII.GetString(data, offset + 4, 4);
 
-            if (offset + 12 + chunkLength > data.Length)
+            // Negative (a length of -12 would never advance) or past the end of the file.
+            if (chunkLength < 0 || chunkLength > data.Length - offset - 12)
                 break;
 
             if (chunkType == "IDAT")

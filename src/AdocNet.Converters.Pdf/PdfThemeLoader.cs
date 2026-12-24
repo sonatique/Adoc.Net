@@ -24,13 +24,20 @@ public static class PdfThemeLoader
     /// <param name="themePath">Path to the YAML theme file.</param>
     /// <param name="fontsDir">Base directory for resolving font file paths. Null = same directory as theme file.</param>
     /// <param name="baseDirectory">Directory document image paths are relative to (usually the document's folder).</param>
-    public static PdfRenderOptions Load(string themePath, string? fontsDir, string? baseDirectory)
+    public static PdfRenderOptions Load(string themePath, string? fontsDir, string? baseDirectory) =>
+        Load(themePath, fontsDir, baseDirectory, SafeMode.Unsafe);
+
+    /// <summary>
+    /// Loads a theme file as <see cref="Load(string, string?, string?)"/> does, with the
+    /// <see cref="PdfRenderOptions.SafeMode"/> that governs where document images are read from.
+    /// </summary>
+    public static PdfRenderOptions Load(string themePath, string? fontsDir, string? baseDirectory, SafeMode safeMode)
     {
         var themeDir = Path.GetDirectoryName(Path.GetFullPath(themePath)) ?? ".";
         fontsDir ??= themeDir;
         var lines = File.ReadAllLines(themePath);
         var props = ParseYaml(lines);
-        return BuildOptions(props, fontsDir, themeDir, baseDirectory);
+        return BuildOptions(props, fontsDir, themeDir, baseDirectory, safeMode);
     }
 
     /// <summary>
@@ -121,7 +128,7 @@ public static class PdfThemeLoader
     /// Builds PdfRenderOptions from parsed theme properties.
     /// </summary>
     internal static PdfRenderOptions BuildOptions(Dictionary<string, string> props, string fontsDir, string? themeDir = null,
-        string? baseDirectory = null)
+        string? baseDirectory = null, SafeMode safeMode = SafeMode.Unsafe)
     {
         // Resolve font paths from the font catalog
         string? fontRegular = ResolveFontPath(props, "base.font-family", "normal", fontsDir);
@@ -302,6 +309,7 @@ public static class PdfThemeLoader
             Heading4MarginTop = GetFloat(props, "heading.h4-margin-top") ?? GetFloat(props, "heading-h4.margin-top"),
             Heading5MarginTop = GetFloat(props, "heading.h5-margin-top") ?? GetFloat(props, "heading-h5.margin-top"),
             BaseDirectory = baseDirectory,
+            SafeMode = safeMode,
         };
 
         return options;

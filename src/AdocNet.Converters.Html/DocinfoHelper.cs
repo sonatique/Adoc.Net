@@ -11,19 +11,20 @@ internal static class DocinfoHelper
     /// Returns null if no docinfo is configured or no files are found.
     /// </summary>
     public static string? ReadHeaderDocinfo(
-        IReadOnlyDictionary<string, string> attributes, string? baseDirectory)
+        IReadOnlyDictionary<string, string> attributes, string? baseDirectory, SafeMode safeMode)
     {
-        if (baseDirectory is null) return null;
+        // As in Asciidoctor, docinfo files are not read in secure mode.
+        if (baseDirectory is null || safeMode >= SafeMode.Secure) return null;
         if (!attributes.TryGetValue("docinfo", out var mode)) return null;
 
         var docname = GetDocname(attributes);
         var parts = new List<string>();
 
         if (IncludesSharedHead(mode))
-            TryAppendFile(parts, Path.Combine(baseDirectory, "docinfo.html"));
+            TryAppendFile(parts, baseDirectory, "docinfo.html", safeMode);
 
         if (IncludesPrivateHead(mode) && docname is not null)
-            TryAppendFile(parts, Path.Combine(baseDirectory, $"{docname}-docinfo.html"));
+            TryAppendFile(parts, baseDirectory, $"{docname}-docinfo.html", safeMode);
 
         return parts.Count > 0 ? string.Join("\n", parts) : null;
     }
@@ -33,19 +34,19 @@ internal static class DocinfoHelper
     /// Returns null if no docinfo is configured or no files are found.
     /// </summary>
     public static string? ReadFooterDocinfo(
-        IReadOnlyDictionary<string, string> attributes, string? baseDirectory)
+        IReadOnlyDictionary<string, string> attributes, string? baseDirectory, SafeMode safeMode)
     {
-        if (baseDirectory is null) return null;
+        if (baseDirectory is null || safeMode >= SafeMode.Secure) return null;
         if (!attributes.TryGetValue("docinfo", out var mode)) return null;
 
         var docname = GetDocname(attributes);
         var parts = new List<string>();
 
         if (IncludesSharedFooter(mode))
-            TryAppendFile(parts, Path.Combine(baseDirectory, "docinfo-footer.html"));
+            TryAppendFile(parts, baseDirectory, "docinfo-footer.html", safeMode);
 
         if (IncludesPrivateFooter(mode) && docname is not null)
-            TryAppendFile(parts, Path.Combine(baseDirectory, $"{docname}-docinfo-footer.html"));
+            TryAppendFile(parts, baseDirectory, $"{docname}-docinfo-footer.html", safeMode);
 
         return parts.Count > 0 ? string.Join("\n", parts) : null;
     }
@@ -81,14 +82,18 @@ internal static class DocinfoHelper
             || mode.Contains("private", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void TryAppendFile(List<string> parts, string path)
+    private static void TryAppendFile(List<string> parts, string baseDirectory, string fileName, SafeMode safeMode)
     {
         try
         {
+            var path = Path.Combine(baseDirectory, fileName);
+            // The private file is named after docname, which the document can set.
+            if (safeMode >= SafeMode.Safe && !AssetPath.IsWithin(path, baseDirectory))
+                return;
             if (File.Exists(path))
                 parts.Add(File.ReadAllText(path).TrimEnd());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             // Silently skip unreadable docinfo files
         }

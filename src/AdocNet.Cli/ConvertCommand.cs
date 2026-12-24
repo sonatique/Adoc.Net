@@ -174,7 +174,7 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
                 SafeMode = run.SafeMode,
             },
             OutputFormat.Pdf when run.PdfThemePath is not null => LoadPdfTheme(run, inputDir),
-            OutputFormat.Pdf => new PdfRenderOptions { BaseDirectory = inputDir },
+            OutputFormat.Pdf => new PdfRenderOptions { BaseDirectory = inputDir, SafeMode = run.SafeMode },
             OutputFormat.Epub => new EpubRenderOptions { BaseDirectory = inputDir, SafeMode = run.SafeMode },
             _ => RenderOptions.Default,
         };
@@ -230,12 +230,12 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
             var fontsDir = run.PdfFontsDir;
             if (fontsDir is null && run.Attributes is not null && run.Attributes.TryGetValue("pdf-fontsdir", out var attrFontsDir) && attrFontsDir.Length > 0)
                 fontsDir = attrFontsDir;
-            return PdfThemeLoader.Load(run.PdfThemePath!, fontsDir, inputDir);
+            return PdfThemeLoader.Load(run.PdfThemePath!, fontsDir, inputDir, run.SafeMode);
         }
         catch (Exception ex) when (ex is IOException or FormatException)
         {
             Console.Error.WriteLine($"Warning: could not load PDF theme: {ex.Message}");
-            return new PdfRenderOptions { BaseDirectory = inputDir };
+            return new PdfRenderOptions { BaseDirectory = inputDir, SafeMode = run.SafeMode };
         }
     }
 

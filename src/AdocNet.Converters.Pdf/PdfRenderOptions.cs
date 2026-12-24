@@ -206,6 +206,15 @@ public sealed class PdfRenderOptions : RenderOptions
     /// <summary>Base directory for resolving relative image paths. Null = images fall back to placeholder.</summary>
     public string? BaseDirectory { get; init; }
 
+    /// <summary>
+    /// Safe mode for reading image files. At <see cref="SafeMode.Safe"/> or higher an image is read
+    /// only from within <see cref="BaseDirectory"/>: an absolute path or a <c>..</c> escape gives
+    /// the placeholder, so an untrusted document cannot pull local files into the PDF. The default,
+    /// <see cref="SafeMode.Unsafe"/>, reads any path: a generated diagram image usually sits in a
+    /// cache folder outside the document's. Set a safe mode when the document is not trusted.
+    /// </summary>
+    public SafeMode SafeMode { get; init; } = SafeMode.Unsafe;
+
     // ── Syntax highlighting ────────────────────────────────────────────
 
     /// <summary>

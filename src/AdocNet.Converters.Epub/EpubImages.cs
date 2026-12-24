@@ -60,7 +60,7 @@ internal sealed class EpubImages
         {
             var name = Uri.UnescapeDataString(path);
             file = Path.GetFullPath(name.StartsWith("/", StringComparison.Ordinal) ? name : Path.Combine(_baseDirectory!, name));
-            if (_safeMode >= SafeMode.Safe && !IsWithin(file, _baseDirectory!))
+            if (_safeMode >= SafeMode.Safe && !AssetPath.IsWithin(file, _baseDirectory!))
                 return null;
             data = File.ReadAllBytes(file);
         }
@@ -77,15 +77,5 @@ internal sealed class EpubImages
             href = $"images/{n}-" + Path.GetFileName(file).Replace(" ", "%20");
         Files.Add(new CarriedImage("EPUB/" + Uri.UnescapeDataString(href), href, mediaType, data));
         return href;
-    }
-
-    /// <summary>The base directory itself or a path beneath it, at a separator boundary.</summary>
-    private static bool IsWithin(string path, string baseDirectory)
-    {
-        var root = Path.GetFullPath(baseDirectory);
-        if (path.Equals(root, StringComparison.OrdinalIgnoreCase))
-            return true;
-        var prefix = root.Length > 0 && root[root.Length - 1] == Path.DirectorySeparatorChar ? root : root + Path.DirectorySeparatorChar;
-        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 }
