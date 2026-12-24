@@ -44,6 +44,17 @@ public class RoundTripFidelityTests
         "xpass:[<script>alert(1)</script>] in text",
         "a pass:[<b>raw</b> ] with a ] inside",
         "wordfootnote:[stays where it was written]",
+        // A macro inside a quote pair, after a URL or inside another macro is escaped on its
+        // own: the escape in front of what encloses it does not reach it. The same for a pair
+        // inside a pair or a URL, and for the single reading of a double pair.
+        "see http://example.com/it's/_draft_ here",
+        "*a _b_ c* nested pair",
+        "**kwargs** and __init__",
+        "*bold-looking pass:[<i>raw</i>] text*",
+        "see http://example.com/pass:[<b>raw</b>] here",
+        "image:a.png[<b>pass:[<i>raw</i>]]",
+        "_see footnote:[a note] here_",
+        "*a -> b* and http://example.com/x--y",
     };
 
     [TestCaseSource(nameof(LiteralTexts))]

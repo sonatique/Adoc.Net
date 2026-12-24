@@ -173,7 +173,8 @@ public class StructureTests
         var body = new System.Text.StringBuilder();
         for (var i = 0; i < depth; i++)
             body.Append("<w:tbl><w:tr><w:tc><w:p><w:r><w:t>level").Append(i).Append("</w:t></w:r></w:p>");
-        body.Append("<w:p><w:r><w:t>DEEPEST</w:t></w:r></w:p>");
+        body.Append("<w:p><w:r><w:t>DEEP</w:t></w:r><w:r><w:t>EST</w:t></w:r></w:p>");
+        body.Append("<w:p><w:r><w:t>one</w:t><w:br/><w:t>two</w:t><w:tab/><w:t>three</w:t></w:r></w:p>");
         for (var i = 0; i < depth; i++)
             body.Append("<w:p/></w:tc></w:tr></w:tbl>");
 
@@ -182,7 +183,8 @@ public class StructureTests
         var adoc = ImportHarness.ToAsciiDoc(builder);
 
         Assert.That(adoc, Does.Contain("level0"));
-        Assert.That(adoc, Does.Contain("DEEPEST"), "text past the depth limit is kept");
+        Assert.That(adoc, Does.Contain("DEEPEST"), "text past the depth limit is kept, a word split over two runs in one piece");
+        Assert.That(adoc, Does.Contain("one two three"), "a line break and a tab separate words");
         Assert.That(ImportHarness.Import(builder).Report.Issues.Select(i => i.Code), Does.Contain("table.depth"));
     }
 
