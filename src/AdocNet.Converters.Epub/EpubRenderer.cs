@@ -180,6 +180,23 @@ public sealed class EpubRenderer : DocumentRendererBase
         List<Chapter> chapters, List<TocEntry> tocEntries, IStemRenderer? stemRenderer, EpubImages images)
     {
         int counter = 0;
+        int footnotes = 0;
+        var usedFiles = new HashSet<string>(StringComparer.Ordinal);
+        var author = doc.Attributes.TryGetValue("author", out var bookAuth) && !string.IsNullOrWhiteSpace(bookAuth) ? bookAuth : null;
+
+        // Text before the first chapter is a chapter of its own, named after the book.
+        var preamble = doc.Children.Where(c => c is not SectionNode).ToList();
+        if (preamble.Count > 0 && doc.Children.Any(c => c is SectionNode))
+        {
+            var preambleRenderer = new EpubChapterRenderer(doc, stemRenderer, images);
+            var html = preambleRenderer.RenderBody(preamble);
+            if (html.Length > 0)
+            {
+                chapters.Add(new Chapter(ChapterFileName(doc.Title ?? "preamble", 0, usedFiles), doc.Title ?? "Preamble", html, author));
+                footnotes = preambleRenderer.FootnoteCount;
+            }
+        }
+
         foreach (var child in doc.Children)
         {
             if (child is not SectionNode section) continue;
@@ -194,11 +211,11 @@ public sealed class EpubRenderer : DocumentRendererBase
             foreach (var (k, v) in doc.Attributes) synth.SetAttribute(k, v);
             synth.AddChild(section);
 
-            var chapterFile = $"{Slugify(section.Title)}.xhtml";
-            var chapterRenderer = new EpubChapterRenderer(synth, stemRenderer, images);
+            var chapterFile = ChapterFileName(section.Title, counter, usedFiles);
+            var chapterRenderer = new EpubChapterRenderer(synth, stemRenderer, images, footnotes);
             var html = chapterRenderer.RenderBody(synth.Children);
-            var chapterAuthor = synth.Attributes.TryGetValue("author", out var bookAuth) && !string.IsNullOrWhiteSpace(bookAuth) ? bookAuth : null;
-            chapters.Add(new Chapter(chapterFile, section.Title, html, chapterAuthor));
+            footnotes = chapterRenderer.FootnoteCount;
+            chapters.Add(new Chapter(chapterFile, section.Title, html, author));
             tocEntries.Add(new TocEntry(chapterFile, id, entryTitle));
         }
 
@@ -211,6 +228,22 @@ public sealed class EpubRenderer : DocumentRendererBase
             var chapterAuthor = doc.Attributes.TryGetValue("author", out var stubAuth) && !string.IsNullOrWhiteSpace(stubAuth) ? stubAuth : null;
             chapters.Add(new Chapter(stubName, doc.Title ?? "Content", html, chapterAuthor));
         }
+    }
+
+    /// <summary>
+    /// The file of a book chapter: the slug of its title, as asciidoctor-epub3 names it, made
+    /// unique. A title without an ASCII letter or digit has an empty slug and takes the chapter
+    /// number; a second chapter of the same name takes a counter. Without this, chapters that
+    /// share a name overwrite each other in the archive.
+    /// </summary>
+    private static string ChapterFileName(string title, int number, HashSet<string> used)
+    {
+        var slug = Slugify(title);
+        if (slug == "_") slug = $"chapter-{number}";
+        var name = slug;
+        for (int n = 2; !used.Add(name); n++)
+            name = $"{slug}-{n}";
+        return name + ".xhtml";
     }
 
     /// <summary>

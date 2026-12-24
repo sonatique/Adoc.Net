@@ -192,6 +192,13 @@ chapter XHTML diff dropped 95%. Remaining gaps:
   chapter-terminal paragraph, not deep-section terminals)
 - Minor table style attributes (`style="width: 100%"`, per-col widths) not
   yet emitted
+- Footnotes: the reference mark and the chapter-end `<footer>` follow the
+  asciidoctor-epub3 structure (`noteref-N` / `note-N`, `epub:type`), written
+  without a byte comparison against the reference. One corpus document
+  (`mixed-features`) has a footnote; check its chapter diff at the next sweep.
+- Book preamble: written as a first chapter named after the book title. The
+  reference names that file after the document name. No corpus document has a
+  book preamble.
 
 None are visually significant; sample with `cat parity-sweep-out/user-manual/epub-struct/EPUB___datasync_user_manual.xhtml.diff`.
 

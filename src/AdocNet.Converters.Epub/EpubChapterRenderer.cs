@@ -40,13 +40,23 @@ internal sealed class EpubChapterRenderer
     private readonly IStemRenderer? _stemRenderer;
     private readonly EpubImages? _images;
 
-    public EpubChapterRenderer(DocumentNode document, IStemRenderer? stemRenderer = null, EpubImages? images = null)
+    // The notes of this chapter in order of first reference; numbers run on from earlier chapters.
+    private readonly List<FootnoteInlineNode> _footnotes = [];
+    private readonly int _footnotesBefore;
+
+    // footnotesBefore: footnotes in the chapters before this one, since the numbers run through the book.
+    public EpubChapterRenderer(DocumentNode document, IStemRenderer? stemRenderer = null, EpubImages? images = null,
+        int footnotesBefore = 0)
     {
         _document = document;
         _stemRenderer = stemRenderer;
         _images = images;
+        _footnotesBefore = footnotesBefore;
         _sectnumsEnabled = document.Attributes.ContainsKey("sectnums");
     }
+
+    /// <summary>Footnotes up to and including this chapter, for the chapter that follows.</summary>
+    public int FootnoteCount => _footnotesBefore + _footnotes.Count;
 
     /// <summary>Renders every child of the given container as chapter body content.</summary>
     public string RenderBody(IEnumerable<AstNode> children)
@@ -59,7 +69,48 @@ internal sealed class EpubChapterRenderer
         var sb = new StringBuilder();
         foreach (var b in blocks)
             RenderBlock(sb, b, isLastInContainer: false);
+        RenderFootnotes(sb);
         return sb.ToString();
+    }
+
+    /// <summary>The text of the chapter's footnotes, in the footer asciidoctor-epub3 writes.</summary>
+    private void RenderFootnotes(StringBuilder sb)
+    {
+        if (_footnotes.Count == 0) return;
+        sb.Append("<footer>\n<div class=\"chapter-footer\">\n<div class=\"footnotes\">\n");
+        // By index: the text of a note can hold another note, which joins the list.
+        for (int i = 0; i < _footnotes.Count; i++)
+        {
+            int number = _footnotesBefore + i + 1;
+            sb.Append("<aside id=\"note-").Append(number).Append("\" epub:type=\"footnote\">\n");
+            sb.Append("<p><sup class=\"noteref\"><a href=\"#noteref-").Append(number).Append("\">").Append(number).Append("</a></sup> ");
+            RenderInlines(sb, _footnotes[i].Inlines);
+            sb.Append("</p>\n</aside>\n");
+        }
+        sb.Append("</div>\n</div>\n</footer>\n");
+    }
+
+    private void RenderFootnoteReference(StringBuilder sb, FootnoteInlineNode note)
+    {
+        // footnote:id[] points back at the note of that id; anything else is a new note.
+        int index = note.Text is null ? _footnotes.FindIndex(f => f.Id is not null && f.Id == note.Id) : -1;
+        bool isNew = index < 0;
+        if (isNew && note.Text is null)
+        {
+            sb.Append("<mark class=\"noteref\" title=\"Unresolved note reference\">");
+            EscapeXmlTo(sb, note.Id ?? "");
+            sb.Append("</mark>");
+            return;
+        }
+        if (isNew)
+        {
+            _footnotes.Add(note);
+            index = _footnotes.Count - 1;
+        }
+        int number = _footnotesBefore + index + 1;
+        sb.Append("<sup class=\"noteref\">[<a");
+        if (isNew) sb.Append(" id=\"noteref-").Append(number).Append('"');
+        sb.Append(" href=\"#note-").Append(number).Append("\" epub:type=\"noteref\">").Append(number).Append("</a>]</sup>");
     }
 
     private ParagraphNode? _lastParagraphInChapter;
@@ -544,8 +595,8 @@ internal sealed class EpubChapterRenderer
         sb.Append("<div class=\"content\">\n");
         var frame = table.Frame ?? "all";
         var grid = table.Grid ?? "all";
-        sb.Append("<table class=\"table table-framed-").Append(frame);
-        sb.Append(" table-grid-").Append(grid).Append("\">\n");
+        sb.Append("<table class=\"table table-framed-").Append(EscapeXmlAttr(frame));
+        sb.Append(" table-grid-").Append(EscapeXmlAttr(grid)).Append("\">\n");
 
         // <colgroup>
         int colCount = table.Columns?.Count ?? 0;
@@ -699,8 +750,7 @@ internal sealed class EpubChapterRenderer
                 sb.Append("/>");
                 break;
             case FootnoteInlineNode n:
-                sb.Append("<sup class=\"noteref\">[*]</sup>"); // simplified — full footnote support is post-MVP
-                _ = n;
+                RenderFootnoteReference(sb, n);
                 break;
             case StemInlineNode n:
                 if (_stemRenderer?.Render(n.Content, n.StemType, display: false) is { } graphic)

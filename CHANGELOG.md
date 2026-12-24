@@ -77,6 +77,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   marker shows. The two layout passes shared one footnote list.
 - **PDF**: a code line of emoji longer than the page width wraps instead of
   throwing, and `:sectnumlevels:` above 6 no longer throws on a deep title.
+- **EPUB** (book doctype): every chapter keeps its own file. The file name is
+  the title slug; a title without ASCII letters or digits takes `chapter-N`, and
+  a repeated title takes a counter. Before, `== Введение` and `== Глава` shared
+  `_.xhtml`, two `== Same` chapters shared `_same.xhtml`, and only the last one
+  was in the book.
+- **EPUB** (book doctype): text before the first chapter is written as a first
+  chapter. It was left out.
+- **EPUB**: footnote text is written at the end of its chapter, with links in
+  both directions; a named footnote referenced again reuses its number. The
+  mark was a fixed `[*]` and the text was dropped.
+- **EPUB**: table `frame` and `grid` values are escaped in the class attribute.
 - **PDF** (`SvgParser`, `ImageParser`): an SVG shape with an `id` (or another
   attribute ending in `d`, `width`, …) is drawn; path data with a stray
   character and a PNG with a negative chunk length end instead of running
