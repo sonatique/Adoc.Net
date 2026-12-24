@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using AdocNet.Ast;
 
 namespace AdocNet.Converters.Revealjs;
@@ -304,21 +305,29 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             }
         }
 
-        if (document.Attributes.TryGetValue("revealjs_width", out var width))
-        {
-            sb.Append(",\n  width: ");
-            sb.Append(width);
-        }
-
-        if (document.Attributes.TryGetValue("revealjs_height", out var height))
-        {
-            sb.Append(",\n  height: ");
-            sb.Append(height);
-        }
+        AppendSizeConfig(sb, document, "revealjs_width", "width");
+        AppendSizeConfig(sb, document, "revealjs_height", "height");
 
         sb.Append('\n');
         sb.Append("});\n</script>\n");
         sb.Append("</body>\n</html>\n");
+    }
+
+    // A size goes into the script as written, so only a number or a quoted size
+    // ('100%') passes; any other value would run as code and is left out.
+    private static readonly Regex SizeValue = new(
+        @"^(?:[0-9]+(?:\.[0-9]+)?|'[0-9.]+%?'|""[0-9.]+%?"")$", RegexOptions.Compiled);
+
+    private static void AppendSizeConfig(
+        StringBuilder sb, DocumentNode document, string attrName, string jsName)
+    {
+        if (document.Attributes.TryGetValue(attrName, out var val) && SizeValue.IsMatch(val))
+        {
+            sb.Append(",\n  ");
+            sb.Append(jsName);
+            sb.Append(": ");
+            sb.Append(val);
+        }
     }
 
     private static void AppendBoolConfig(
@@ -1204,13 +1213,13 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         if (string.Equals(stem.StemType, "asciimath", StringComparison.OrdinalIgnoreCase))
         {
             sb.Append("\\$");
-            sb.Append(stem.Content);
+            EscapeTo(sb, stem.Content);
             sb.Append("\\$");
         }
         else
         {
             sb.Append("\\[");
-            sb.Append(stem.Content);
+            EscapeTo(sb, stem.Content);
             sb.Append("\\]");
         }
         sb.Append("\n</div>\n");

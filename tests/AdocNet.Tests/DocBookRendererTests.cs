@@ -310,4 +310,17 @@ public class DocBookRendererTests
         var xml = new DocBookRenderer().RenderToString(doc);
         Assert.That(xml, Does.Not.Contain("<date>"));
     }
+
+    [Test]
+    public void Character_xml_does_not_allow_is_dropped_and_the_output_stays_well_formed()
+    {
+        // ESC comes with pasted colour terminal output; the pair after it must survive.
+        var doc = BlockParser.Parse(".Run\u001b\n----\n\u001b[31mred\u001b[0m \U0001F600\n----\n").Document;
+
+        var xml = new DocBookRenderer().RenderToString(doc);
+
+        Assert.That(xml, Does.Contain("[31mred[0m \U0001F600"));
+        Assert.That(xml, Does.Contain("<title>Run</title>"));
+        Assert.DoesNotThrow(() => System.Xml.Linq.XDocument.Parse(xml));
+    }
 }

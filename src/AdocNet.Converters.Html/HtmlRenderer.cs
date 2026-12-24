@@ -396,8 +396,10 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         sb.Append("<div id=\"footnotes\">\n");
         sb.Append("<hr>\n");
 
-        foreach (var (number, _, node) in footnotes.Footnotes)
+        // By index: a footnote inside a footnote joins the list while its parent is rendered.
+        for (int f = 0; f < footnotes.Footnotes.Count; f++)
         {
+            var (number, _, node) = footnotes.Footnotes[f];
             sb.Append("<div class=\"footnote\" id=\"_footnotedef_");
             sb.Append(number);
             sb.Append("\">\n");

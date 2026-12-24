@@ -432,4 +432,16 @@ public class RobustnessTests
         Assert.That(result.Document.Attributes["a5"], Has.Length.EqualTo(320));
         Assert.That(result.Diagnostics.Select(d => d.Message), Has.Some.Contains("references are kept as written"));
     }
+
+    [Test]
+    public void Html_renders_a_footnote_inside_a_footnote()
+    {
+        var doc = AdocParser.Parse("Text footnote:[outer footnote:[inner]].").Document;
+
+        var html = new HtmlRenderer().RenderToString(doc);
+
+        Assert.That(html, Does.Contain("id=\"_footnotedef_1\""));
+        Assert.That(html, Does.Contain("id=\"_footnotedef_2\""));
+        Assert.That(html, Does.Contain("inner"));
+    }
 }

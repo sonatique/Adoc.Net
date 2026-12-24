@@ -46,7 +46,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
         _calloutGroupCounter = 0;
 
-        using var writer = XmlWriter.Create(output, settings);
+        using var writer = new XmlTextFilter(XmlWriter.Create(output, settings));
 
         writer.WriteStartDocument();
         // Root element follows asciidoctor's mapping: book doctype → <book>, others → <article>.
@@ -1808,5 +1808,59 @@ public sealed class DocBookRenderer : DocumentRendererBase
         if (path.EndsWith(".adoc", StringComparison.Ordinal))
             return path[..^5] + ".xml";
         return path;
+    }
+
+    /// <summary>
+    /// Passes every call to the real writer and drops, from text and attribute values, the
+    /// characters XML 1.0 does not allow (ESC in pasted terminal output, a lone surrogate).
+    /// The writer throws on them, which ended the whole conversion.
+    /// </summary>
+    private sealed class XmlTextFilter(XmlWriter inner) : XmlWriter
+    {
+        private static string? Clean(string? text)
+        {
+            if (text is null) return null;
+
+            StringBuilder? kept = null;
+            for (int i = 0; i < text.Length; i++)
+            {
+                int width = i + 1 < text.Length && XmlConvert.IsXmlSurrogatePair(text[i + 1], text[i]) ? 2
+                    : XmlConvert.IsXmlChar(text[i]) ? 1
+                    : 0;
+                if (width == 0)
+                    kept ??= new StringBuilder(text, 0, i, text.Length);
+                else
+                    kept?.Append(text, i, width);
+                if (width == 2) i++;
+            }
+
+            return kept?.ToString() ?? text;
+        }
+
+        public override WriteState WriteState => inner.WriteState;
+        public override void Close() => inner.Close();
+        public override void Flush() => inner.Flush();
+        public override string? LookupPrefix(string ns) => inner.LookupPrefix(ns);
+        public override void WriteBase64(byte[] buffer, int index, int count) => inner.WriteBase64(buffer, index, count);
+        public override void WriteCData(string? text) => inner.WriteCData(Clean(text));
+        public override void WriteCharEntity(char ch) => inner.WriteCharEntity(ch);
+        public override void WriteChars(char[] buffer, int index, int count) => inner.WriteChars(buffer, index, count);
+        public override void WriteComment(string? text) => inner.WriteComment(Clean(text));
+        public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) => inner.WriteDocType(name, pubid, sysid, subset);
+        public override void WriteEndAttribute() => inner.WriteEndAttribute();
+        public override void WriteEndDocument() => inner.WriteEndDocument();
+        public override void WriteEndElement() => inner.WriteEndElement();
+        public override void WriteEntityRef(string name) => inner.WriteEntityRef(name);
+        public override void WriteFullEndElement() => inner.WriteFullEndElement();
+        public override void WriteProcessingInstruction(string name, string? text) => inner.WriteProcessingInstruction(name, text);
+        public override void WriteRaw(char[] buffer, int index, int count) => inner.WriteRaw(buffer, index, count);
+        public override void WriteRaw(string data) => inner.WriteRaw(data);
+        public override void WriteStartAttribute(string? prefix, string localName, string? ns) => inner.WriteStartAttribute(prefix, localName, ns);
+        public override void WriteStartDocument() => inner.WriteStartDocument();
+        public override void WriteStartDocument(bool standalone) => inner.WriteStartDocument(standalone);
+        public override void WriteStartElement(string? prefix, string localName, string? ns) => inner.WriteStartElement(prefix, localName, ns);
+        public override void WriteString(string? text) => inner.WriteString(Clean(text));
+        public override void WriteSurrogateCharEntity(char lowChar, char highChar) => inner.WriteSurrogateCharEntity(lowChar, highChar);
+        public override void WriteWhitespace(string? ws) => inner.WriteWhitespace(ws);
     }
 }

@@ -25,13 +25,13 @@ public sealed partial class HtmlRenderer
         else if (string.Equals(block.StemType, "asciimath", StringComparison.OrdinalIgnoreCase))
         {
             sb.Append("\\$");
-            sb.Append(block.Content);
+            EscapeTo(sb, block.Content);
             sb.Append("\\$");
         }
         else
         {
             sb.Append("\\[");
-            sb.Append(block.Content);
+            EscapeTo(sb, block.Content);
             sb.Append("\\]");
         }
         sb.Append("\n</div>\n</div>\n");

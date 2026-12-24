@@ -45,6 +45,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   once its references are expanded keeps the references as written and reports
   a warning. A chain of definitions that each double the previous one used
   gigabytes of memory.
+- **HTML** (`HtmlRenderer`): a footnote inside a footnote renders; it threw
+  "Collection was modified".
+- **HTML, Reveal.js**: the source of a formula (`stem:[a<b]`, `[stem]` blocks)
+  is escaped, as Asciidoctor does. It was copied into the page as markup.
+- **Reveal.js**: `:revealjs_width:` and `:revealjs_height:` reach the script
+  only as a number or a quoted size (`'100%'`); any other value is left out
+  instead of running as code.
+- **DocBook** (`DocBookRenderer`): characters XML does not allow, such as the
+  ESC of pasted colour terminal output, are dropped. They ended the conversion
+  with an exception.
 
 ## [1.0.56] - 2026-12-09
 
