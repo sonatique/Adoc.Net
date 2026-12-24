@@ -53,6 +53,9 @@ public sealed class IncrementalHtmlRenderer
         if (HasMetadataChanged(oldDoc, newDoc))
             return FullRender(newDoc, options);
 
+        if (SectionsDependOnThePage(oldDoc) || SectionsDependOnThePage(newDoc))
+            return FullRender(newDoc, options);
+
         var diff = AstDiffer.DiffSections(oldDoc, newDoc);
 
         // If sections were added or removed, fall back to full render
@@ -78,7 +81,30 @@ public sealed class IncrementalHtmlRenderer
             return previousHtml;
 
         // Incremental: replace only modified sections
-        return SpliceModifiedSections(newDoc, previousHtml, diff, options);
+        var spliced = SpliceModifiedSections(newDoc, previousHtml, diff, options);
+
+        // Footnotes are numbered through the page and listed at its end, outside every section.
+        return spliced.Contains("_footnotedef_") ? FullRender(newDoc, options) : spliced;
+    }
+
+    /// <summary>
+    /// True when a section cannot be rendered on its own and pasted in by its index: numbered
+    /// sections and a table of contents take their content from the whole page, and blocks
+    /// before the first section go in a preamble wrapper after which the markers count from 0
+    /// again, so an index names two places.
+    /// </summary>
+    private static bool SectionsDependOnThePage(DocumentNode doc)
+    {
+        if (doc.Attributes.ContainsKey("sectnums") || doc.Attributes.ContainsKey("toc"))
+            return true;
+
+        bool blockBefore = false;
+        foreach (var child in doc.Children)
+        {
+            if (child is SectionNode) return blockBefore;
+            blockBefore = true;
+        }
+        return false;
     }
 
     private string SpliceModifiedSections(

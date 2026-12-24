@@ -88,6 +88,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   both directions; a named footnote referenced again reuses its number. The
   mark was a fixed `[*]` and the text was dropped.
 - **EPUB**: table `frame` and `grid` values are escaped in the class attribute.
+- **Live preview** (`IncrementalHtmlRenderer`, `AdocEngine.ConvertIncrementalHtml`):
+  a page with a preamble, `:sectnums:`, `:toc:` or footnotes is rendered in
+  full after an edit. Pasting in the one changed section replaced the wrong
+  section after a preamble and restarted section and footnote numbers at 1.
 - **Importers** (Word, HTML, Markdown, PDF text): a paragraph that opens with a
   dot and a letter (`.NET is required`) is kept; it became a block title and
   vanished. A paragraph that reads `ifdef::…[]`, `endif::[]` or `include::…[]`
