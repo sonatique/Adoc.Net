@@ -40,23 +40,23 @@ internal sealed class EpubChapterRenderer
     private readonly IStemRenderer? _stemRenderer;
     private readonly EpubImages? _images;
 
-    // The notes of this chapter in order of first reference; numbers run on from earlier chapters.
-    private readonly List<FootnoteInlineNode> _footnotes = [];
-    private readonly int _footnotesBefore;
+    // The notes in order of first reference. This chapter's own start at _firstFootnote; the ones
+    // before it belong to earlier chapters, whose numbers run on and whose named notes can be
+    // pointed at from here.
+    private readonly List<FootnoteInlineNode> _footnotes;
+    private readonly int _firstFootnote;
 
-    // footnotesBefore: footnotes in the chapters before this one, since the numbers run through the book.
+    // footnotes: the list the chapters of a book share; a chapter on its own makes one.
     public EpubChapterRenderer(DocumentNode document, IStemRenderer? stemRenderer = null, EpubImages? images = null,
-        int footnotesBefore = 0)
+        List<FootnoteInlineNode>? footnotes = null)
     {
         _document = document;
         _stemRenderer = stemRenderer;
         _images = images;
-        _footnotesBefore = footnotesBefore;
+        _footnotes = footnotes ?? [];
+        _firstFootnote = _footnotes.Count;
         _sectnumsEnabled = document.Attributes.ContainsKey("sectnums");
     }
-
-    /// <summary>Footnotes up to and including this chapter, for the chapter that follows.</summary>
-    public int FootnoteCount => _footnotesBefore + _footnotes.Count;
 
     /// <summary>Renders every child of the given container as chapter body content.</summary>
     public string RenderBody(IEnumerable<AstNode> children)
@@ -76,12 +76,12 @@ internal sealed class EpubChapterRenderer
     /// <summary>The text of the chapter's footnotes, in the footer asciidoctor-epub3 writes.</summary>
     private void RenderFootnotes(StringBuilder sb)
     {
-        if (_footnotes.Count == 0) return;
+        if (_footnotes.Count == _firstFootnote) return;
         sb.Append("<footer>\n<div class=\"chapter-footer\">\n<div class=\"footnotes\">\n");
         // By index: the text of a note can hold another note, which joins the list.
-        for (int i = 0; i < _footnotes.Count; i++)
+        for (int i = _firstFootnote; i < _footnotes.Count; i++)
         {
-            int number = _footnotesBefore + i + 1;
+            int number = i + 1;
             sb.Append("<aside id=\"note-").Append(number).Append("\" epub:type=\"footnote\">\n");
             sb.Append("<p><sup class=\"noteref\"><a href=\"#noteref-").Append(number).Append("\">").Append(number).Append("</a></sup> ");
             RenderInlines(sb, _footnotes[i].Inlines);
@@ -107,7 +107,14 @@ internal sealed class EpubChapterRenderer
             _footnotes.Add(note);
             index = _footnotes.Count - 1;
         }
-        int number = _footnotesBefore + index + 1;
+        int number = index + 1;
+        if (index < _firstFootnote)
+        {
+            // The note is in the file of an earlier chapter: its number, without a link that
+            // would lead nowhere in this one.
+            sb.Append("<sup class=\"noteref\">[").Append(number).Append("]</sup>");
+            return;
+        }
         sb.Append("<sup class=\"noteref\">[<a");
         if (isNew) sb.Append(" id=\"noteref-").Append(number).Append('"');
         sb.Append(" href=\"#note-").Append(number).Append("\" epub:type=\"noteref\">").Append(number).Append("</a>]</sup>");

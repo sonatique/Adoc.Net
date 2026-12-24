@@ -180,7 +180,7 @@ public sealed class EpubRenderer : DocumentRendererBase
         List<Chapter> chapters, List<TocEntry> tocEntries, IStemRenderer? stemRenderer, EpubImages images)
     {
         int counter = 0;
-        int footnotes = 0;
+        var footnotes = new List<FootnoteInlineNode>();
         var usedFiles = new HashSet<string>(StringComparer.Ordinal);
         var author = doc.Attributes.TryGetValue("author", out var bookAuth) && !string.IsNullOrWhiteSpace(bookAuth) ? bookAuth : null;
 
@@ -188,13 +188,9 @@ public sealed class EpubRenderer : DocumentRendererBase
         var preamble = doc.Children.Where(c => c is not SectionNode).ToList();
         if (preamble.Count > 0 && doc.Children.Any(c => c is SectionNode))
         {
-            var preambleRenderer = new EpubChapterRenderer(doc, stemRenderer, images);
-            var html = preambleRenderer.RenderBody(preamble);
+            var html = new EpubChapterRenderer(doc, stemRenderer, images, footnotes).RenderBody(preamble);
             if (html.Length > 0)
-            {
                 chapters.Add(new Chapter(ChapterFileName(doc.Title ?? "preamble", 0, usedFiles), doc.Title ?? "Preamble", html, author));
-                footnotes = preambleRenderer.FootnoteCount;
-            }
         }
 
         foreach (var child in doc.Children)
@@ -212,9 +208,7 @@ public sealed class EpubRenderer : DocumentRendererBase
             synth.AddChild(section);
 
             var chapterFile = ChapterFileName(section.Title, counter, usedFiles);
-            var chapterRenderer = new EpubChapterRenderer(synth, stemRenderer, images, footnotes);
-            var html = chapterRenderer.RenderBody(synth.Children);
-            footnotes = chapterRenderer.FootnoteCount;
+            var html = new EpubChapterRenderer(synth, stemRenderer, images, footnotes).RenderBody(synth.Children);
             chapters.Add(new Chapter(chapterFile, section.Title, html, author));
             tocEntries.Add(new TocEntry(chapterFile, id, entryTitle));
         }

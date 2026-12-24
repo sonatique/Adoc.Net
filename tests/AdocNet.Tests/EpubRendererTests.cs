@@ -478,6 +478,20 @@ public class EpubRendererTests
     }
 
     [Test]
+    public void Named_footnote_keeps_its_number_in_a_later_chapter()
+    {
+        var doc = BlockParser.Parse(
+            "= Book\n:doctype: book\n\n== One\n\nAlpha.footnote:lic[LICENCE] Beta.footnote:[OTHER]\n\n== Two\n\nGamma.footnote:lic[] Delta.footnote:[THIRD]").Document;
+
+        var chapters = ReadChapters(new EpubRenderer().RenderToBytes(doc));
+
+        Assert.That(chapters[1].Xhtml, Does.Not.Contain("Unresolved"));
+        Assert.That(chapters[1].Xhtml, Does.Contain("<sup class=\"noteref\">[1]</sup>"), "the number of the note, without a link that leads nowhere in this file");
+        Assert.That(chapters[1].Xhtml, Does.Not.Contain("LICENCE"), "the text stays in the chapter that wrote it");
+        Assert.That(chapters[1].Xhtml, Does.Contain("<aside id=\"note-3\" epub:type=\"footnote\">"));
+    }
+
+    [Test]
     public void Table_frame_and_grid_values_cannot_close_the_class_attribute()
     {
         var doc = BlockParser.Parse("= T\n\n[frame=\"x\\\"><i>F\", grid=\"y\\\"><i>G\"]\n|===\n|a\n|===\n").Document;
