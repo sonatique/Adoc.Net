@@ -40,6 +40,10 @@ public class RoundTripFidelityTests
         "callout marker <1> at the end",
         "an [attribute list] in text",
         "emoji 🚀 and accents éàü and CJK 日本語",
+        // A macro name needs no space before it: the passthrough runs inside a word too.
+        "xpass:[<script>alert(1)</script>] in text",
+        "a pass:[<b>raw</b> ] with a ] inside",
+        "wordfootnote:[stays where it was written]",
     };
 
     [TestCaseSource(nameof(LiteralTexts))]
@@ -65,6 +69,13 @@ public class RoundTripFidelityTests
         "---- not a listing fence",
         "[not an attribute line]",
         "term:: not a description list",
+        ".NET is required to run this tool.",
+        "..gitignore lists the files to skip",
+        "ifdef::nope[]",
+        "ifndef::nope[] hides nothing",
+        "ifeval::[1 == 2]",
+        "endif::[]",
+        "include::my secret file.adoc[]",
     };
 
     [TestCaseSource(nameof(BlockStartTexts))]

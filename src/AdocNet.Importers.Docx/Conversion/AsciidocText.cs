@@ -72,9 +72,14 @@ internal static class AsciidocText
         // ── Macro-shaped text ───────────────────────────────────────────────
         // The whole macro is neutralised, not just its `name:` prefix: a
         // prefix-only passthrough leaves a bare URL behind that would then
-        // auto-link on its own.
-        (new Regex(@"(?:^|(?<=\W))(?<esc>(?:link|image|footnote|footnoteref|xref|kbd|btn|menu|icon|indexterm|stem|latexmath|asciimath|pass|mailto|include|video|audio):{1,2}[^\s\[]*\[[^\]\n]*\])", Opts),
+        // auto-link on its own. No word boundary is asked for before the name:
+        // Asciidoctor matches pass:, footnote:, stem: and image: inside a word,
+        // so "xpass:[<script>]" would put live markup in the page.
+        (new Regex(@"(?<esc>(?:link|image|footnote|footnoteref|xref|kbd|btn|menu|icon|indexterm|stem|latexmath|asciimath|pass|mailto|include|video|audio):{1,2}[^\s\[]*\[[^\]\n]*\])", Opts),
             Neutralisation.Passthrough),
+        // pass: again, by its opening alone: its content may hold a "]" or a
+        // line break, which the pattern above stops at.
+        (new Regex(@"(?<esc>pass:[a-z,-]*\[)", Opts), Neutralisation.Passthrough),
 
         // ── Text replacements ───────────────────────────────────────────────
         (new Regex(@"(?<esc>\((?:C|R|TM)\))", Opts), Neutralisation.Passthrough),
@@ -95,6 +100,10 @@ internal static class AsciidocText
         new(@"^(?<esc>\*+)(?= )", Opts | RegexOptions.Multiline),
         new(@"^(?<esc>-+)(?= )", Opts | RegexOptions.Multiline),
         new(@"^(?<esc>\.+)(?= )", Opts | RegexOptions.Multiline),
+        // ".NET is required": a block title, which would vanish from the text.
+        new(@"^(?<esc>\.{1,2})(?=[^\s.])", Opts | RegexOptions.Multiline),
+        // A preprocessor directive: ifdef:: hides what follows, include:: reads a file.
+        new(@"^(?<esc>(?:ifdef|ifndef|ifeval|endif|include)::)", Opts | RegexOptions.Multiline),
         new(@"^(?<esc>\d+\.)(?= )", Opts | RegexOptions.Multiline),
         new(@"^(?<esc>[a-zA-Z]\.)(?= )", Opts | RegexOptions.Multiline),
         new(@"^(?<esc>[ivxIVX]+\))(?= )", Opts | RegexOptions.Multiline),

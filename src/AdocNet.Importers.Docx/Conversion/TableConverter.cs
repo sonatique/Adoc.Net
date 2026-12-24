@@ -353,7 +353,15 @@ internal sealed class TableConverter
     {
         var container = new DocumentNode();
         var converter = new BlockConverter(_ctx, container, nested: true);
-        converter.ConvertBody(tc);
+        _ctx.TableDepth++;
+        try
+        {
+            converter.ConvertBody(tc);
+        }
+        finally
+        {
+            _ctx.TableDepth--;
+        }
 
         var blocks = new List<BlockNode>();
         foreach (var child in container.Children)

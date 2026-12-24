@@ -49,6 +49,16 @@ internal sealed class ConversionContext
     public int ParagraphIndex { get; set; }
 
     /// <summary>
+    /// Tables deeper than this are kept as the text of their cells. Each level is a chain of
+    /// recursive calls, and a file with thousands of nested tables would end the process with a
+    /// stack overflow. AsciiDoc itself nests tables one level deep.
+    /// </summary>
+    public const int MaxTableDepth = 16;
+
+    /// <summary>How many table cells enclose the block being converted.</summary>
+    public int TableDepth { get; set; }
+
+    /// <summary>
     /// Registers an image part, returning the path to use in the AsciiDoc
     /// macro. Repeated references to the same part share one media item.
     /// </summary>

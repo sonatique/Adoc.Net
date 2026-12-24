@@ -88,6 +88,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   both directions; a named footnote referenced again reuses its number. The
   mark was a fixed `[*]` and the text was dropped.
 - **EPUB**: table `frame` and `grid` values are escaped in the class attribute.
+- **Importers** (Word, HTML, Markdown, PDF text): a paragraph that opens with a
+  dot and a letter (`.NET is required`) is kept; it became a block title and
+  vanished. A paragraph that reads `ifdef::…[]`, `endif::[]` or `include::…[]`
+  stays text instead of hiding what follows or reading a file. `pass:[…]` is
+  neutralised wherever it stands, also inside a word (`xpass:[<script>]`),
+  where it used to put live markup in the result.
+- **Word importer**: tables nested more than 16 deep are kept as the text of
+  their cells, with a `table.depth` entry in the report. A file with thousands
+  of nested tables ended the process with a stack overflow.
 - **PDF** (`SvgParser`, `ImageParser`): an SVG shape with an `id` (or another
   attribute ending in `d`, `width`, …) is drawn; path data with a stray
   character and a PNG with a negative chunk length end instead of running

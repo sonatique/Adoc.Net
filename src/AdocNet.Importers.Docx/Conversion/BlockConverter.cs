@@ -522,6 +522,26 @@ internal sealed class BlockConverter
         FlushQuote();
         FlushLists();
 
+        if (_ctx.TableDepth >= ConversionContext.MaxTableDepth)
+        {
+            _ctx.Report.Lost("table.depth",
+                $"A table nested more than {ConversionContext.MaxTableDepth} levels deep was kept as the text of its cells.",
+                _ctx.ParagraphIndex);
+            // Descendants walks without recursion, whatever the depth.
+            var text = new StringBuilder();
+            foreach (var t in tbl.Descendants(Ns.W + "t"))
+                text.Append(text.Length > 0 ? " " : string.Empty).Append(t.Value);
+            if (text.Length > 0)
+            {
+                AddBlock(new ParagraphNode
+                {
+                    Text = string.Empty,
+                    Inlines = EscapeLeadingBlockMarkers(new List<InlineNode> { new TextInlineNode { Value = AsciidocText.EscapeInline(text.ToString()) } }),
+                });
+            }
+            return;
+        }
+
         var converter = new TableConverter(_ctx);
 
         if (_ctx.Options.DetectAdmonitions && converter.TryConvertAdmonition(tbl, out var admonition))

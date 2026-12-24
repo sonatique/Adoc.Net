@@ -17,6 +17,20 @@ public class HtmlImporterTests
     }
 
     [Test]
+    public void Text_that_opens_like_a_title_or_a_directive_stays_text()
+    {
+        var r = Import("<p>.NET is required.</p><p>ifdef::nope[]</p><p>include::a b.adoc[]</p><p>xpass:[&lt;i&gt;raw&lt;/i&gt;]</p><p>After.</p>");
+
+        var html = new AdocNet.Converters.Html.HtmlRenderer().RenderToString(AdocNet.Parser.AdocParser.Parse(r.AsciiDoc).Document);
+
+        Assert.That(html, Does.Contain(">.NET is required.<"));
+        Assert.That(html, Does.Contain("ifdef::nope[]"));
+        Assert.That(html, Does.Contain("include::a b.adoc[]"));
+        Assert.That(html, Does.Contain("xpass:[&lt;i&gt;raw&lt;/i&gt;]"));
+        Assert.That(html, Does.Contain("After."));
+    }
+
+    [Test]
     public void Code_with_language_class_quotes_breaks_and_rules()
     {
         var r = Import("<pre><code class='language-rust'>fn main() {}\n</code></pre><blockquote><p>Q <em>e</em></p></blockquote><p>a<br>b</p><hr>");

@@ -167,6 +167,26 @@ public class StructureTests
     }
 
     [Test]
+    public void TablesNestedThousandsDeepImportWithoutExhaustingTheStack()
+    {
+        const int depth = 2000;
+        var body = new System.Text.StringBuilder();
+        for (var i = 0; i < depth; i++)
+            body.Append("<w:tbl><w:tr><w:tc><w:p><w:r><w:t>level").Append(i).Append("</w:t></w:r></w:p>");
+        body.Append("<w:p><w:r><w:t>DEEPEST</w:t></w:r></w:p>");
+        for (var i = 0; i < depth; i++)
+            body.Append("<w:p/></w:tc></w:tr></w:tbl>");
+
+        var builder = new DocxBuilder().Body(body.ToString());
+
+        var adoc = ImportHarness.ToAsciiDoc(builder);
+
+        Assert.That(adoc, Does.Contain("level0"));
+        Assert.That(adoc, Does.Contain("DEEPEST"), "text past the depth limit is kept");
+        Assert.That(ImportHarness.Import(builder).Report.Issues.Select(i => i.Code), Does.Contain("table.depth"));
+    }
+
+    [Test]
     public void TableSpansMapToColspanAndRowspan()
     {
         var body =
