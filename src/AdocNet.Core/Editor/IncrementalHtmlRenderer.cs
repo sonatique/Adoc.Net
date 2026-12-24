@@ -33,7 +33,7 @@ public sealed class IncrementalHtmlRenderer
     /// <param name="oldDoc">The previous document AST.</param>
     /// <param name="newDoc">The new document AST.</param>
     /// <param name="previousHtml">The full HTML from the previous render (with section markers).</param>
-    /// <param name="options">Render options. EnableIncrementalMarkers is forced to true.</param>
+    /// <param name="options">Render options. The caller turns the section markers on in them (HtmlRenderOptions.EnableIncrementalMarkers).</param>
     /// <returns>Updated HTML with changed sections re-rendered.</returns>
     public string Render(
         DocumentNode oldDoc,
@@ -51,6 +51,9 @@ public sealed class IncrementalHtmlRenderer
 
         // Check if metadata changed (title, attributes)
         if (HasMetadataChanged(oldDoc, newDoc))
+            return FullRender(newDoc, options);
+
+        if (SectionsDependOnThePage(oldDoc) || SectionsDependOnThePage(newDoc))
             return FullRender(newDoc, options);
 
         var diff = AstDiffer.DiffSections(oldDoc, newDoc);
@@ -78,7 +81,40 @@ public sealed class IncrementalHtmlRenderer
             return previousHtml;
 
         // Incremental: replace only modified sections
-        return SpliceModifiedSections(newDoc, previousHtml, diff, options);
+        var spliced = SpliceModifiedSections(newDoc, previousHtml, diff, options);
+
+        // Footnotes are numbered through the page and listed at its end, outside every section.
+        // The number in a block caption counts the captions before it, and a cross reference
+        // shows the title of a section the edit may have changed.
+        // ponytail: any titled block or link to an anchor of the page gives up the splice, also
+        // where it would have been right. Compare the counters and the titles if that is too slow.
+        bool wholePage = spliced.Contains("_footnotedef_") || spliced.Contains("class=\"title\">") || spliced.Contains("<a href=\"#");
+        return wholePage ? FullRender(newDoc, options) : spliced;
+    }
+
+    /// <summary>
+    /// True when a section cannot be rendered on its own and pasted in by its index: numbered
+    /// sections, appendix letters, the part numbers of a book and a table of contents take their
+    /// content from the whole page, and blocks before the first section go in a preamble wrapper
+    /// after which the markers count from 0 again, so an index names two places.
+    /// </summary>
+    private static bool SectionsDependOnThePage(DocumentNode doc)
+    {
+        if (doc.Attributes.ContainsKey("sectnums") || doc.Attributes.ContainsKey("toc"))
+            return true;
+
+        bool blockBefore = false;
+        foreach (var child in doc.Children)
+        {
+            if (child is not SectionNode section)
+            {
+                blockBefore = true;
+                continue;
+            }
+            if (blockBefore || section.Level == 0 || string.Equals(section.Style, "appendix", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private string SpliceModifiedSections(
@@ -163,33 +199,8 @@ public sealed class IncrementalHtmlRenderer
     private string RenderToString(DocumentNode doc, RenderOptions? options)
     {
         using var ms = new MemoryStream();
-        var renderOptions = EnsureMarkers(options);
-        _renderer.Render(doc, ms, renderOptions);
+        _renderer.Render(doc, ms, options ?? RenderOptions.Default);
         return Encoding.UTF8.GetString(ms.ToArray());
-    }
-
-    private static RenderOptions EnsureMarkers(RenderOptions? options)
-    {
-        // We need EnableIncrementalMarkers = true. Since HtmlRenderOptions is in
-        // a different assembly, we use duck-typing via reflection to set it.
-        // If the option is already set, return as-is.
-        if (options is null)
-            return new RenderOptions();
-
-        // Check if it's already an HtmlRenderOptions with markers enabled
-        // by checking the property via reflection (to avoid assembly coupling)
-        var type = options.GetType();
-        var markerProp = type.GetProperty("EnableIncrementalMarkers");
-        if (markerProp is not null)
-        {
-            var current = markerProp.GetValue(options);
-            if (current is true)
-                return options;
-        }
-
-        // Return options as-is — the caller should ensure markers are enabled.
-        // This avoids coupling AdocNet.Core to AdocNet.Converters.Html.
-        return options;
     }
 
     private static bool HasMetadataChanged(DocumentNode oldDoc, DocumentNode newDoc)

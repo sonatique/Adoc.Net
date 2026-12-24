@@ -21,10 +21,4 @@ internal sealed class ProjectConfig
 
     [JsonPropertyName("attributes")]
     public Dictionary<string, string>? Attributes { get; set; }
-
-    [JsonPropertyName("allowUriRead")]
-    public bool? AllowUriRead { get; set; }
-
-    [JsonPropertyName("includeMaxDepth")]
-    public int? IncludeMaxDepth { get; set; }
 }

@@ -5,6 +5,121 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **PDF** (`PdfRenderOptions.SafeMode`, `PdfThemeLoader.Load(…, safeMode)`):
+  at `Safe` or higher an image is read only from within `BaseDirectory`. The
+  default stays `Unsafe`, because a generated diagram image usually sits in a
+  cache folder outside the document's. The CLI passes its `--safe-mode`.
+- **Core** (`AssetPath.IsWithin`): the one test for "this file is under that
+  folder" that includes, data URIs, EPUB and PDF images and docinfo now share.
+
+### Changed
+
+- **CLI** (`adocnet`): diagram blocks are rendered through the Kroki web
+  service only when asked for with `-r asciidoctor-kroki`. Without it they stay
+  listings and a note says so. Before, any `[plantuml]`, `[mermaid]`, … block
+  sent its source to `https://kroki.io` unless `--safe-mode secure` was given.
+- **CLI**: a write that fails (missing folder, no permission) ends with exit
+  code 1. It printed the error and returned 0.
+- **Extensions** (`ExtensionDirectoryLoader`): an installed extension whose
+  `apiVersion` does not match the host is skipped with a warning. It was loaded
+  and only `ext status` reported the mismatch. A version with no minor part
+  (`"1"`) counts as `1.0`.
+- **CLI** (`ext status`): uses the loader's API-version test, so an `apiVersion`
+  that is not a version number is reported as incompatible, as loading treats it.
+- **CLI** (`adocnet.json`): the keys `allowUriRead` and `includeMaxDepth` are
+  gone. Nothing read them; a file that still has them loads as before.
+
+### Fixed
+
+- **CLI** (`ext remove`, `ext install --force`): the extension name must be a
+  plain folder name under the extensions directory. A path, `..` or a name
+  taken from a manifest could delete a folder anywhere on disk.
+- **CLI**: PDF and EPUB carry their images, and `-a data-uri` and docinfo files
+  work: the converters now get the folder of the converted file as base
+  directory.
+- **CLI** (`--watch`): a changed include rebuilds the watched document instead
+  of overwriting its output with the include alone; a file named without a
+  folder no longer fails to rebuild. Changes that arrive together build one
+  after the other.
+- **CLI** (`-r asciidoctor-kroki` on a folder): diagram images are cached beside
+  each document, not beside the folder, so `--safe-mode safe` and `-a data-uri`
+  still find them.
+- **Extensions** (`ExtensionRegistry`): installing or removing an extension no
+  longer turns the disabled ones back on.
+- **Parser** (`IncludeExpander`): in safe mode a nested include is checked
+  against the folder of the top document, not the folder of the file that
+  contains it, so `chapters/one.adoc` can include `../shared/note.adoc`.
+- **Parser** (`IncludeExpander`): an `include::` under `ifdef`/`ifndef` is
+  expanded when the condition names several attributes (`a,b`, `a+b`), a
+  built-in attribute, or one set in an earlier include. It was left in the
+  output as text. An attribute in an include path takes the value set above the
+  directive, not the last one in the file.
+- **Parser** (`InlineParser`): inline nesting stops at 32 levels; deeper text is
+  kept as plain text. Six hundred nested `footnote:[` ended the process with a
+  stack overflow.
+- **Parser** (`BlockParser`): an attribute whose value passes 65,536 characters
+  once its references are expanded keeps the references as written and reports
+  a warning; the expansion stops at that length. A chain of definitions that
+  each double the previous one used gigabytes of memory.
+- **HTML** (`HtmlRenderer`): a footnote inside a footnote renders; it threw
+  "Collection was modified".
+- **HTML, Reveal.js**: the source of a formula (`stem:[a<b]`, `[stem]` blocks)
+  is escaped, as Asciidoctor does. It was copied into the page as markup.
+- **Reveal.js**: `:revealjs_width:` and `:revealjs_height:` reach the script
+  only as a number or a quoted size (`'100%'`); any other value is left out
+  instead of running as code.
+- **DocBook** (`DocBookRenderer`): characters XML does not allow, such as the
+  ESC of pasted colour terminal output, are dropped. They ended the conversion
+  with an exception.
+- **HTML** (docinfo): docinfo files are not read in secure mode, as in
+  Asciidoctor, and in safe mode the private file (`<docname>-docinfo.html`)
+  must be inside the base directory. A document could set `:docname:` to a path
+  and pull any `…-docinfo.html` file into the page.
+- **PDF**: the spaces that open a line of a verse are kept, as its indentation.
+- **PDF**: a no-break space in a standard font is measured as wide as it is
+  drawn. It counted double, so a line with `{nbsp}` wrapped early.
+- **PDF**: with `:toc:` each footnote is listed once, with the number its
+  marker shows. The two layout passes shared one footnote list.
+- **PDF**: a code line of emoji longer than the page width wraps instead of
+  throwing, and `:sectnumlevels:` above 6 no longer throws on a deep title.
+- **EPUB** (book doctype): every chapter keeps its own file. The file name is
+  the title slug; a title without ASCII letters or digits takes `chapter-N`, and
+  a repeated title takes a counter. Before, `== Введение` and `== Глава` shared
+  `_.xhtml`, two `== Same` chapters shared `_same.xhtml`, and only the last one
+  was in the book.
+- **EPUB** (book doctype): text before the first chapter is written as a first
+  chapter. It was left out.
+- **EPUB**: footnote text is written at the end of its chapter, with links in
+  both directions; a named footnote referenced again reuses its number, in a
+  later chapter of a book too (there without a link). The mark was a fixed `[*]`
+  and the text was dropped.
+- **EPUB**: table `frame` and `grid` values are escaped in the class attribute.
+- **Live preview** (`IncrementalHtmlRenderer`, `AdocEngine.ConvertIncrementalHtml`):
+  a page with a preamble, `:sectnums:`, `:toc:`, footnotes, a titled block, a
+  cross reference, an appendix or the parts of a book is rendered in full after
+  an edit. Pasting in the one changed section replaced the wrong section after
+  a preamble, restarted section, footnote, caption, appendix and part numbers at
+  1, and lost the title a cross reference shows.
+- **Importers** (Word, HTML, Markdown, PDF text): a paragraph that opens with a
+  dot and a letter (`.NET is required`) is kept; it became a block title and
+  vanished. A paragraph that reads `ifdef::…[]`, `endif::[]` or `include::…[]`
+  stays text instead of hiding what follows or reading a file. `pass:[…]` is
+  neutralised wherever it stands, also inside a word (`xpass:[<script>]`),
+  inside a bold or italic pair, after a URL and inside another macro, where it
+  used to put live markup in the result. Text where one construct sits inside
+  another (a macro, an arrow or `_word_` inside `*…*` or a URL; `**word**`,
+  `__init__`) is wrapped in a passthrough instead of getting one backslash,
+  which left the inner one live.
+- **Word importer**: tables nested more than 16 deep are kept as the text of
+  their cells, with a `table.depth` entry in the report. A file with thousands
+  of nested tables ended the process with a stack overflow.
+- **PDF** (`SvgParser`, `ImageParser`): an SVG shape with an `id` (or another
+  attribute ending in `d`, `width`, …) is drawn; path data with a stray
+  character and a PNG with a negative chunk length end instead of running
+  forever.
+
 ## [1.0.60] - 2026-12-21
 
 ### Added

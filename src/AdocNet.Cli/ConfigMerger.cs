@@ -33,14 +33,7 @@ internal static class ConfigMerger
 
         if (!styled && config.Theme is not null)
         {
-            var parsedTheme = config.Theme.ToLowerInvariant() switch
-            {
-                "default" => HtmlTheme.Default,
-                "asciidoctor" => HtmlTheme.Asciidoctor,
-                "clean" => HtmlTheme.Clean,
-                "github" => HtmlTheme.Github,
-                _ => (HtmlTheme?)null,
-            };
+            var parsedTheme = Program.ParseTheme(config.Theme);
 
             if (parsedTheme is not null)
             {

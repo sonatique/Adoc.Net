@@ -232,4 +232,29 @@ public class StemOutputTests
         Assert.That(text, Does.Contain("E = mc^2"));
         Assert.That(text, Does.Contain("x + y"));
     }
+
+    [Test]
+    public void Html_escapes_the_formula_source_as_the_reference_does()
+    {
+        var html = new HtmlRenderer().RenderToString(AdocParser.Parse(
+            ":stem:\n\nInline stem:[a < b & c > d \"q\"] and latexmath:[x<y].\n\n[stem]\n++++\nx < y & z\n++++\n\n[latexmath]\n++++\n\\alpha < \\beta\n++++\n").Document);
+
+        // Lines taken from asciidoctor 2.0.26 for the same source.
+        Assert.That(html, Does.Contain("<p>Inline \\$a &lt; b &amp; c &gt; d \"q\"\\$ and \\(x&lt;y\\).</p>"));
+        Assert.That(html, Does.Contain("\n\\$x &lt; y &amp; z\\$\n"));
+        Assert.That(html, Does.Contain("\n\\[\\alpha &lt; \\beta\\]\n"));
+    }
+
+    [Test]
+    public void Revealjs_escapes_the_formula_source()
+    {
+        var doc = AdocParser.Parse("= Deck\n\n== Slide\n\nstem:[<img src=x onerror=alert(1)>]\n\n[stem]\n++++\na < b\n++++\n").Document;
+        using var ms = new MemoryStream();
+        new AdocNet.Converters.Revealjs.RevealjsRenderer().Render(doc, ms, RenderOptions.Default);
+        var html = Encoding.UTF8.GetString(ms.ToArray());
+
+        Assert.That(html, Does.Not.Contain("<img src=x"));
+        Assert.That(html, Does.Contain("&lt;img src=x onerror=alert(1)&gt;"));
+        Assert.That(html, Does.Contain("a &lt; b"));
+    }
 }

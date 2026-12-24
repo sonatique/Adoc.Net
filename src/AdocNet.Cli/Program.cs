@@ -156,14 +156,7 @@ public static class Program
                 else
                 {
                     styled = true;
-                    theme = themeStr.ToLowerInvariant() switch
-                    {
-                        "default" => HtmlTheme.Default,
-                        "asciidoctor" => HtmlTheme.Asciidoctor,
-                        "clean" => HtmlTheme.Clean,
-                        "github" => HtmlTheme.Github,
-                        _ => HtmlTheme.None,
-                    };
+                    theme = ParseTheme(themeStr) ?? HtmlTheme.None;
                     if (theme == HtmlTheme.None)
                         return new CliArgs.Error($"Unknown theme: {themeStr}. Available themes: default, asciidoctor, clean, github.");
                 }
@@ -257,10 +250,10 @@ public static class Program
 
             if (arg is "--require" or "-r")
             {
-                // Asciidoctor compatibility: --require/-r loads a Ruby library.
-                // AdocNet auto-detects features from document content (e.g., diagram blocks
-                // trigger Kroki automatically). This flag is a supplementary hint — recognized
-                // library names force activation even if the document doesn't contain matching blocks.
+                // Asciidoctor compatibility: --require/-r loads a Ruby library. Here a recognized
+                // library name switches the matching feature on: "asciidoctor-kroki" renders
+                // diagram blocks through the Kroki web service, which is never done unasked
+                // because it sends the diagram source off the machine.
                 if (i + 1 < args.Length && !args[i + 1].StartsWith('-'))
                 {
                     var lib = args[++i];
@@ -396,14 +389,7 @@ public static class Program
             {
                 if (i + 1 >= args.Length)
                     return new CliArgs.Error("Option --theme requires a theme name.");
-                theme = args[++i].ToLowerInvariant() switch
-                {
-                    "default" => HtmlTheme.Default,
-                    "asciidoctor" => HtmlTheme.Asciidoctor,
-                    "clean" => HtmlTheme.Clean,
-                    "github" => HtmlTheme.Github,
-                    _ => HtmlTheme.None,
-                };
+                theme = ParseTheme(args[++i]) ?? HtmlTheme.None;
                 if (theme == HtmlTheme.None)
                     return new CliArgs.Error("Unknown theme. Available: default, asciidoctor, clean, github.");
                 continue;
@@ -424,7 +410,17 @@ public static class Program
         return new CliArgs.Preview(inputPath, port, noOpen, Styled: true, theme, recursive);
     }
 
-    private static string FormatExtension(OutputFormat format) => format switch
+    /// <summary>The theme of that name, as <c>--theme</c> and the config file spell it; null when unknown.</summary>
+    internal static HtmlTheme? ParseTheme(string name) => name.ToLowerInvariant() switch
+    {
+        "default" => HtmlTheme.Default,
+        "asciidoctor" => HtmlTheme.Asciidoctor,
+        "clean" => HtmlTheme.Clean,
+        "github" => HtmlTheme.Github,
+        _ => null,
+    };
+
+    internal static string FormatExtension(OutputFormat format) => format switch
     {
         OutputFormat.Html => ".html",
         OutputFormat.Pdf => ".pdf",
@@ -458,7 +454,8 @@ public static class Program
         writer.WriteLine("  -w, --watch           Watch input file for changes and re-render");
         writer.WriteLine("  -v, --verbose         Enable verbose output");
         writer.WriteLine("  -q, --quiet           Suppress non-error output");
-        writer.WriteLine("  -r, --require <lib>   Ignored (Asciidoctor compatibility)");
+        writer.WriteLine("  -r, --require <lib>   'asciidoctor-kroki' renders diagram blocks through kroki.io");
+        writer.WriteLine("                        (sends the diagram source there); other names are ignored");
         writer.WriteLine("  --recursive           Process input directories recursively");
         writer.WriteLine("  --config <file>       Load project configuration (default: discover adocnet.json)");
         writer.WriteLine("  --extensions <path>   Load extensions from a DLL file (repeatable)");

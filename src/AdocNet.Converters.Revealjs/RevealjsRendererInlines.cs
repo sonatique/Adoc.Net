@@ -239,13 +239,13 @@ public sealed partial class RevealjsRenderer
                 if (string.Equals(n.StemType, "asciimath", StringComparison.OrdinalIgnoreCase))
                 {
                     sb.Append("\\$");
-                    sb.Append(n.Content);
+                    EscapeTo(sb, n.Content);
                     sb.Append("\\$");
                 }
                 else
                 {
                     sb.Append("\\(");
-                    sb.Append(n.Content);
+                    EscapeTo(sb, n.Content);
                     sb.Append("\\)");
                 }
                 break;

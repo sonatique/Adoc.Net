@@ -39,6 +39,10 @@ internal sealed partial class PdfWriter
                     skip = 1;
                 }
             }
+            // Not between the two halves of an emoji or other astral character: half of one is
+            // not a character, and the font lookup throws on it.
+            if (lineLen < remaining && char.IsHighSurrogate(text[pos + lineLen - 1]) && char.IsLowSurrogate(text[pos + lineLen]))
+                lineLen += lineLen > 1 ? -1 : 1;
             string line = text.Substring(pos, lineLen);
 
             EnsurePage();

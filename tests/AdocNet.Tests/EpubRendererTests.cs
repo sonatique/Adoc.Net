@@ -398,6 +398,109 @@ public class EpubRendererTests
         Assert.That(xhtml, Does.Contain("xmlns:epub=\"http://www.idpf.org/2007/ops\""));
     }
 
+    // ── Books: every chapter kept, preamble and footnotes written ────────
+
+    /// <summary>The chapter files in spine order, each parsed as XML so a malformed one fails the test.</summary>
+    private static List<(string Name, string Xhtml)> ReadChapters(byte[] bytes)
+    {
+        using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        var opf = System.Xml.Linq.XDocument.Parse(ReadOpf(bytes));
+        var ns = opf.Root!.Name.Namespace;
+        var hrefs = opf.Descendants(ns + "item").ToDictionary(i => (string)i.Attribute("id")!, i => (string)i.Attribute("href")!);
+        var chapters = new List<(string, string)>();
+        foreach (var itemref in opf.Descendants(ns + "itemref"))
+        {
+            var name = hrefs[(string)itemref.Attribute("idref")!];
+            using var reader = new StreamReader(zip.GetEntry("EPUB/" + name)!.Open());
+            var xhtml = reader.ReadToEnd();
+            using var xml = System.Xml.XmlReader.Create(new StringReader(xhtml),
+                new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore });
+            while (xml.Read()) { }
+            chapters.Add((name, xhtml));
+        }
+        return chapters;
+    }
+
+    [Test]
+    public void Book_chapters_with_equal_or_non_latin_titles_each_keep_their_file()
+    {
+        var doc = BlockParser.Parse(
+            "= Book\n:doctype: book\n\n== Введение\n\nBODYONE\n\n== Глава\n\nBODYTWO\n\n== Same\n\nBODYTHREE\n\n== Same\n\nBODYFOUR").Document;
+
+        var chapters = ReadChapters(new EpubRenderer().RenderToBytes(doc));
+
+        Assert.That(chapters.Select(c => c.Name).Distinct().Count(), Is.EqualTo(4));
+        var bodies = new[] { "BODYONE", "BODYTWO", "BODYTHREE", "BODYFOUR" };
+        for (int i = 0; i < bodies.Length; i++)
+            Assert.That(chapters[i].Xhtml, Does.Contain(bodies[i]), $"chapter {i + 1} in spine order");
+    }
+
+    [Test]
+    public void Book_table_of_contents_points_at_the_file_of_each_chapter()
+    {
+        var doc = BlockParser.Parse("= Book\n:doctype: book\n\n== Same\n\nBODYONE\n\n== Same\n\nBODYTWO").Document;
+        var bytes = new EpubRenderer().RenderToBytes(doc);
+
+        var chapters = ReadChapters(bytes);
+        var targets = System.Text.RegularExpressions.Regex.Matches(ReadToc(bytes), "<li><a href=\"([^\"#]+)#")
+            .Select(m => m.Groups[1].Value).ToList();
+
+        Assert.That(targets, Is.EqualTo(chapters.Select(c => c.Name).ToList()));
+    }
+
+    [Test]
+    public void Book_text_before_the_first_chapter_is_a_chapter_of_its_own()
+    {
+        var doc = BlockParser.Parse("= My Book\n:doctype: book\n\nPREAMBLETEXT\n\n== One\n\nBODYONE").Document;
+
+        var chapters = ReadChapters(new EpubRenderer().RenderToBytes(doc));
+
+        Assert.That(chapters, Has.Count.EqualTo(2));
+        Assert.That(chapters[0].Xhtml, Does.Contain("PREAMBLETEXT"));
+        Assert.That(chapters[1].Xhtml, Does.Contain("BODYONE").And.Not.Contain("PREAMBLETEXT"));
+    }
+
+    [Test]
+    public void Footnote_text_is_written_at_the_end_of_its_chapter_and_linked_both_ways()
+    {
+        var doc = BlockParser.Parse(
+            "= Book\n:doctype: book\n\n== One\n\nAlpha.footnote:[NOTEONE with *bold*]\n\n== Two\n\nBeta.footnote:shared[NOTETWO] Again.footnote:shared[]").Document;
+
+        var chapters = ReadChapters(new EpubRenderer().RenderToBytes(doc));
+
+        Assert.That(chapters[0].Xhtml, Does.Contain("<a id=\"noteref-1\" href=\"#note-1\" epub:type=\"noteref\">1</a>"));
+        Assert.That(chapters[0].Xhtml, Does.Match("<aside id=\"note-1\" epub:type=\"footnote\">\\s*<p><sup class=\"noteref\"><a href=\"#noteref-1\">1</a></sup> NOTEONE with <strong>bold</strong></p>"));
+        Assert.That(chapters[0].Xhtml, Does.Not.Contain("NOTETWO"));
+        // Numbers run through the book; a second reference to a named note reuses its number.
+        Assert.That(chapters[1].Xhtml, Does.Contain("<a id=\"noteref-2\" href=\"#note-2\" epub:type=\"noteref\">2</a>"));
+        Assert.That(chapters[1].Xhtml, Does.Contain("[<a href=\"#note-2\" epub:type=\"noteref\">2</a>]"));
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(chapters[1].Xhtml, "NOTETWO"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Named_footnote_keeps_its_number_in_a_later_chapter()
+    {
+        var doc = BlockParser.Parse(
+            "= Book\n:doctype: book\n\n== One\n\nAlpha.footnote:lic[LICENCE] Beta.footnote:[OTHER]\n\n== Two\n\nGamma.footnote:lic[] Delta.footnote:[THIRD]").Document;
+
+        var chapters = ReadChapters(new EpubRenderer().RenderToBytes(doc));
+
+        Assert.That(chapters[1].Xhtml, Does.Not.Contain("Unresolved"));
+        Assert.That(chapters[1].Xhtml, Does.Contain("<sup class=\"noteref\">[1]</sup>"), "the number of the note, without a link that leads nowhere in this file");
+        Assert.That(chapters[1].Xhtml, Does.Not.Contain("LICENCE"), "the text stays in the chapter that wrote it");
+        Assert.That(chapters[1].Xhtml, Does.Contain("<aside id=\"note-3\" epub:type=\"footnote\">"));
+    }
+
+    [Test]
+    public void Table_frame_and_grid_values_cannot_close_the_class_attribute()
+    {
+        var doc = BlockParser.Parse("= T\n\n[frame=\"x\\\"><i>F\", grid=\"y\\\"><i>G\"]\n|===\n|a\n|===\n").Document;
+
+        var chapter = ReadChapters(new EpubRenderer().RenderToBytes(doc)).Single().Xhtml;
+
+        Assert.That(chapter, Does.Not.Contain("<i>F").And.Not.Contain("<i>G"));
+    }
+
     private static string ReadNcx(byte[] bytes)
     {
         using var ms = new MemoryStream(bytes);

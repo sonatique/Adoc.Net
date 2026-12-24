@@ -610,6 +610,25 @@ public sealed partial class PdfRenderer
         w.MoveCursor(_paragraphSpacingAfter);
     }
 
+    /// <summary>
+    /// The file an image target names, or null: no base directory, no such file, or a path that
+    /// safe mode keeps out because it leaves the base directory.
+    /// </summary>
+    private string? ResolveImageFile(string target)
+    {
+        if (_baseDirectory is null) return null;
+        try
+        {
+            string fullPath = Path.GetFullPath(Path.Combine(_baseDirectory, target));
+            if (_safeMode >= SafeMode.Safe && !AssetPath.IsWithin(fullPath, _baseDirectory)) return null;
+            return File.Exists(fullPath) ? fullPath : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+        {
+            return null; // not a usable path
+        }
+    }
+
     private void RenderMissingImage(PdfWriter w, BlockImageNode image)
     {
         w.SetFillColor(0.9f, 0.9f, 0.9f);
@@ -650,10 +669,8 @@ public sealed partial class PdfRenderer
     private bool TryLoadSvg(string target, out SvgParser.SvgDocument svgDoc)
     {
         svgDoc = default;
-        if (_baseDirectory is null) return false;
         if (!target.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) return false;
-        string fullPath = Path.Combine(_baseDirectory, target);
-        if (!File.Exists(fullPath)) return false;
+        if (ResolveImageFile(target) is not { } fullPath) return false;
         byte[] data;
         try { data = File.ReadAllBytes(fullPath); }
         catch { return false; }
@@ -669,9 +686,7 @@ public sealed partial class PdfRenderer
     private bool TryLoadImage(string target, out ImageParser.ImageInfo info)
     {
         info = default;
-        if (_baseDirectory is null) return false;
-        string fullPath = Path.Combine(_baseDirectory, target);
-        if (!File.Exists(fullPath)) return false;
+        if (ResolveImageFile(target) is not { } fullPath) return false;
         byte[] data;
         try { data = File.ReadAllBytes(fullPath); }
         catch { return false; }

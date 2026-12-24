@@ -1892,6 +1892,187 @@ public class PdfRendererTests
     /// Creates a minimal byte array that looks like a JPEG with SOF0 marker
     /// containing the specified dimensions.
     /// </summary>
+    // ── Blocks, footnotes and limits that used to drop text or throw ─────
+
+    private static string RenderText(string source, PdfRenderOptions? options = null) =>
+        Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(AdocParser.Parse(source).Document, options ?? new PdfRenderOptions()));
+
+    [Test]
+    public void Open_block_content_is_in_the_pdf()
+    {
+        var pdf = RenderText("Before.\n\n--\nOPENWORD\n\n* ITEMWORD\n--\n\nAfter.");
+
+        Assert.That(pdf, Does.Contain("OPENWORD"));
+        Assert.That(pdf, Does.Contain("ITEMWORD"));
+    }
+
+    [Test]
+    public void Verse_lines_are_in_the_pdf_one_per_line()
+    {
+        var pdf = RenderText("[verse, Poet]\n____\nFIRSTLINE\nSECONDLINE\n    INDENTED\n*bold*  INDENTEDTOO\n____\n");
+
+        var first = Regex.Match(pdf, @"([\d.]+) ([\d.]+) Td\n/F\d+ [\d.]+ Tf\n\(FIRSTLINE\) Tj");
+        var second = Regex.Match(pdf, @"([\d.]+) ([\d.]+) Td\n/F\d+ [\d.]+ Tf\n\(SECONDLINE\) Tj");
+        Assert.That(first.Success && second.Success, Is.True, "both lines are drawn");
+        Assert.That(first.Groups[1].Value, Is.EqualTo(second.Groups[1].Value), "same left edge");
+        Assert.That(float.Parse(second.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture),
+            Is.LessThan(float.Parse(first.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)), "second line below the first");
+
+        // The spaces that open a line are its indentation: drawn as four no-break spaces (octal 240).
+        Assert.That(pdf, Does.Contain(@"(\240\240\240\240INDENTED) Tj"));
+        Assert.That(pdf, Does.Not.Contain(@"\240INDENTEDTOO"), "spaces inside a line are not indentation");
+    }
+
+    // The standard fonts draw a no-break space as a space; measured wider, an indented verse
+    // line wrapped while it still fit.
+    [TestCase("F1")]
+    [TestCase("F2")]
+    public void No_break_space_is_measured_as_wide_as_a_space(string font)
+        => Assert.That(HelveticaMetrics.MeasureHelvetica("a\u00A0\u00A0b", font, 10f), Is.EqualTo(HelveticaMetrics.MeasureHelvetica("a  b", font, 10f)));
+
+    [Test]
+    public void Footnotes_keep_their_numbers_when_a_table_of_contents_adds_a_second_pass()
+    {
+        var pdf = RenderText("= Doc\n:toc:\n\n== One\n\nAlpha.footnote:[NOTEONE]\n\n== Two\n\nBeta.footnote:[NOTETWO]\n");
+
+        Assert.That(Regex.Matches(pdf, "NOTEONE"), Has.Count.EqualTo(1));
+        Assert.That(Regex.Matches(pdf, "NOTETWO"), Has.Count.EqualTo(1));
+        Assert.That(pdf, Does.Contain("_footnotedef_2"));
+        Assert.That(pdf, Does.Not.Contain("_footnotedef_3"));
+    }
+
+    [Test]
+    public void Code_line_of_emoji_longer_than_the_page_wraps_without_throwing()
+    {
+        var line = string.Concat(Enumerable.Repeat("\U0001F600", 200));
+
+        Assert.DoesNotThrow(() => new PdfRenderer().RenderToBytes(AdocParser.Parse($"----\n{line}\n----\n").Document));
+    }
+
+    [Test]
+    public void Section_deeper_than_the_numbering_levels_renders()
+    {
+        var source = ":sectnums:\n:sectnumlevels: 7\n\n== L1\n\n=== L2\n\n==== L3\n\n===== L4\n\n====== L5\n\n======= L6\n\n======== DEEPEST\n\nText.";
+
+        Assert.That(RenderText(source), Does.Contain("DEEPEST"));
+    }
+
+    [Test]
+    public void Image_that_does_not_fit_under_the_text_moves_to_the_next_page([Range(0, 16, 2)] int paragraphsBefore)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(tempDir, "tall.png"), CreateMinimalPng(300, 400, colorType: 2));
+            File.WriteAllBytes(Path.Combine(tempDir, "huge.png"), CreateMinimalPng(300, 3000, colorType: 2));
+            var source = string.Concat(Enumerable.Repeat("Some body text here.\n\n", paragraphsBefore))
+                + "image::tall.png[Tall]\n\nBetween.\n\nimage::huge.png[Huge]\n";
+            var options = new PdfRenderOptions { BaseDirectory = tempDir };
+
+            var pdf = RenderText(source, options);
+
+            var placed = Regex.Matches(pdf, @"([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm\n/Im\d+ Do");
+            Assert.That(placed, Has.Count.EqualTo(2));
+            foreach (Match image in placed)
+            {
+                float height = float.Parse(image.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                float bottom = float.Parse(image.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+                Assert.That(bottom, Is.GreaterThanOrEqualTo(options.MarginBottom - 1f), "bottom edge above the margin");
+                Assert.That(bottom + height, Is.LessThanOrEqualTo(options.PageHeight - options.MarginTop + 1f), "top edge below the margin");
+            }
+
+            // An image moved to the next page is in that page's resources, not the previous page's.
+            var pages = Regex.Matches(pdf, @"/Type /Page /MediaBox[^\n]*?/Contents \[(\d+) 0 R[^\n]*");
+            int drawn = 0;
+            foreach (Match page in pages)
+            {
+                int start = pdf.IndexOf($"\n{page.Groups[1].Value} 0 obj", StringComparison.Ordinal);
+                string content = pdf.Substring(start, pdf.IndexOf("endstream", start, StringComparison.Ordinal) - start);
+                foreach (Match draw in Regex.Matches(content, @"/(Im\d+) Do"))
+                {
+                    drawn++;
+                    Assert.That(page.Value, Does.Contain($"/{draw.Groups[1].Value} "), "image listed in the resources of its page");
+                }
+            }
+            Assert.That(drawn, Is.EqualTo(2), "both drawings were found in page content");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public void Image_that_moves_to_the_next_page_takes_its_caption_along([Range(0, 16, 2)] int paragraphsBefore)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(tempDir, "tall.png"), CreateMinimalPng(300, 400, colorType: 2));
+            File.WriteAllBytes(Path.Combine(tempDir, "huge.png"), CreateMinimalPng(300, 3000, colorType: 2));
+            var source = string.Concat(Enumerable.Repeat("Some body text here.\n\n", paragraphsBefore))
+                + ".CAPTIONONE\nimage::tall.png[Tall]\n\nBetween.\n\n.CAPTIONTWO\nimage::huge.png[Huge]\n";
+            var options = new PdfRenderOptions { BaseDirectory = tempDir };
+
+            var pdf = RenderText(source, options);
+
+            int images = 0;
+            foreach (Match page in Regex.Matches(pdf, @"/Type /Page /MediaBox[^\n]*?/Contents \[(\d+) 0 R[^\n]*"))
+            {
+                int start = pdf.IndexOf($"\n{page.Groups[1].Value} 0 obj", StringComparison.Ordinal);
+                string content = pdf.Substring(start, pdf.IndexOf("endstream", start, StringComparison.Ordinal) - start);
+                var drawn = Regex.Matches(content, @"([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm\n/Im\d+ Do");
+                images += drawn.Count;
+                Assert.That(Regex.Matches(content, "CAPTION(ONE|TWO)"), Has.Count.EqualTo(drawn.Count), "each caption on the page of its image");
+                foreach (Match image in drawn)
+                {
+                    float bottom = float.Parse(image.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    Assert.That(bottom, Is.GreaterThanOrEqualTo(options.MarginBottom - 1f), "bottom edge above the margin");
+                }
+            }
+            Assert.That(images, Is.EqualTo(2));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [TestCase(SafeMode.Safe, false)]
+    [TestCase(SafeMode.Secure, false)]
+    [TestCase(SafeMode.Unsafe, true)]
+    public void Image_outside_the_base_directory_is_read_only_in_unsafe_mode(SafeMode safeMode, bool embedded)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        var docs = Path.Combine(root, "docs");
+        Directory.CreateDirectory(docs);
+        try
+        {
+            var outside = Path.Combine(root, "secret.png");
+            File.WriteAllBytes(outside, CreateMinimalPng(4, 2, colorType: 2));
+            var options = new PdfRenderOptions { BaseDirectory = docs, SafeMode = safeMode };
+
+            Assert.That(RenderText("image::../secret.png[Up]", options).Contains("/Subtype /Image"), Is.EqualTo(embedded), "relative escape");
+            Assert.That(RenderText($"image::{outside}[Abs]", options).Contains("/Subtype /Image"), Is.EqualTo(embedded), "absolute path");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void Png_with_a_negative_chunk_length_is_rejected_not_read_forever()
+    {
+        byte[] data = CreateMinimalPng(2, 2, colorType: 2);
+        // The chunk after IHDR (8 signature + 25 IHDR bytes) gets the length -12.
+        new byte[] { 0xFF, 0xFF, 0xFF, 0xF4 }.CopyTo(data, 33);
+
+        Assert.That(ImageParser.TryParsePng(data), Is.Null);
+    }
+
     private static byte[] CreateMinimalJpeg(int width, int height, int components)
     {
         using var ms = new MemoryStream();

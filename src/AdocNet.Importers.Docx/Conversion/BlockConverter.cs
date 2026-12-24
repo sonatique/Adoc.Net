@@ -522,6 +522,40 @@ internal sealed class BlockConverter
         FlushQuote();
         FlushLists();
 
+        if (_ctx.TableDepth >= ConversionContext.MaxTableDepth)
+        {
+            _ctx.Report.Lost("table.depth",
+                $"A table nested more than {ConversionContext.MaxTableDepth} levels deep was kept as the text of its cells.",
+                _ctx.ParagraphIndex);
+            // Descendants walks without recursion, whatever the depth. A paragraph, a line
+            // break and a tab separate words; the runs of one paragraph do not, a word can be
+            // split over them.
+            var text = new StringBuilder();
+            var separated = false;
+            foreach (var e in tbl.Descendants())
+            {
+                if (e.Name == Ns.W + "p" || e.Name == Ns.W + "br" || e.Name == Ns.W + "tab" || e.Name == Ns.W + "cr")
+                {
+                    separated = true;
+                }
+                else if (e.Name == Ns.W + "t")
+                {
+                    if (separated && text.Length > 0) text.Append(' ');
+                    separated = false;
+                    text.Append(e.Value);
+                }
+            }
+            if (text.Length > 0)
+            {
+                AddBlock(new ParagraphNode
+                {
+                    Text = string.Empty,
+                    Inlines = EscapeLeadingBlockMarkers(new List<InlineNode> { new TextInlineNode { Value = AsciidocText.EscapeInline(text.ToString()) } }),
+                });
+            }
+            return;
+        }
+
         var converter = new TableConverter(_ctx);
 
         if (_ctx.Options.DetectAdmonitions && converter.TryConvertAdmonition(tbl, out var admonition))

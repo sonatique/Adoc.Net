@@ -440,4 +440,22 @@ public class RevealjsRendererTests
         // (default "arabic" at depth 0). Wrapper class order: "<style> olist".
         Assert.That(output, Does.Contain("<div class=\"arabic olist\">\n<ol class=\"arabic\">"));
     }
+
+    [TestCase("1280", true)]
+    [TestCase("'100%'", true)]
+    [TestCase("\"100%\"", true)]
+    [TestCase("1});alert(1);({a:1", false)]
+    [TestCase("'x'+alert(1)+'", false)]
+    public void Size_attribute_reaches_the_script_only_as_a_number_or_a_quoted_size(string value, bool kept)
+    {
+        var doc = new DocumentNode { Title = "Deck" };
+        doc.SetAttribute("revealjs_width", value);
+        doc.SetAttribute("revealjs_height", value);
+
+        var output = Render(doc);
+
+        Assert.That(output.Contains("width: " + value), Is.EqualTo(kept));
+        Assert.That(output.Contains("height: " + value), Is.EqualTo(kept));
+        Assert.That(output, Does.Not.Contain("alert(1)"));
+    }
 }

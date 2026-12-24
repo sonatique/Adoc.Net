@@ -77,7 +77,7 @@ internal static class HelveticaMetrics
         float fallback = bold ? BoldDefaultWidth : DefaultWidth;
         float total = 0;
         foreach (var ch in text)
-            total += (ch < 128 ? table[ch] : fallback) * fontSize;
+            total += (ch < 128 ? table[ch] : ch == '\u00A0' ? table[' '] : fallback) * fontSize; // a no-break space is drawn as a space
         return total;
     }
 }

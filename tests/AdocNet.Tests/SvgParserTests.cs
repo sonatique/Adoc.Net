@@ -69,4 +69,31 @@ public class SvgParserTests
         Assert.That(ops, Does.Contain(" l\n"), "lineto");
         Assert.That(ops, Does.Contain("h\n"), "closepath");
     }
+
+    [Test]
+    public void Path_with_an_id_keeps_its_path_data()
+    {
+        var doc = SvgParser.Parse(Utf8(
+            "<svg viewBox=\"0 0 10 10\"><path id=\"tri\" stroke-width=\"2\" d=\"M0 0 L10 10 Z\" fill=\"#ff0000\"/></svg>"));
+
+        Assert.That(doc!.Value.Shapes, Has.Count.EqualTo(1));
+        Assert.That(doc.Value.Shapes[0].PathData, Is.EqualTo("M0 0 L10 10 Z"));
+    }
+
+    [Test]
+    public void Root_size_is_not_taken_from_a_longer_attribute_name()
+    {
+        var doc = SvgParser.Parse(Utf8(
+            "<svg viewBox=\"0 0 100 50\" stroke-width=\"3\" data-height=\"7\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\"/></svg>"));
+
+        Assert.That(doc!.Value.ViewBoxWidth, Is.EqualTo(100f).Within(0.01));
+    }
+
+    [Test]
+    public void Path_data_with_a_stray_character_ends()
+    {
+        var ops = SvgParser.ToPdfPathOps("M0 0 L10 10 # 5 5 Z", 1, 1, 0, 0, 10);
+
+        Assert.That(ops, Does.Contain("h\n"), "the commands after the stray character are still read");
+    }
 }

@@ -653,4 +653,32 @@ public class Beta16ParityTests
         Assert.That(html, Does.Contain("asciimath"));
         Assert.That(html, Does.Contain("mathjax"));
     }
+
+    [TestCase(SafeMode.Unsafe, true, true)]
+    [TestCase(SafeMode.Safe, true, false)]
+    [TestCase(SafeMode.Secure, false, false)]
+    public void Docinfo_files_follow_safe_mode(SafeMode safeMode, bool sharedRead, bool outsideRead)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "adocnet-docinfo-" + Guid.NewGuid().ToString("N")[..8]);
+        var docs = Path.Combine(root, "docs");
+        Directory.CreateDirectory(docs);
+        try
+        {
+            File.WriteAllText(Path.Combine(docs, "docinfo.html"), "<meta name=\"shared\">");
+            File.WriteAllText(Path.Combine(root, "other-docinfo.html"), "<meta name=\"outside\">");
+            var doc = new DocumentNode { Title = "T" };
+            doc.SetAttribute("docinfo", "shared,private");
+            doc.SetAttribute("docname", "../other"); // a document can set its own docname
+
+            var html = new HtmlRenderer().RenderToString(doc,
+                new HtmlRenderOptions { FullDocument = true, BaseDirectory = docs, SafeMode = safeMode });
+
+            Assert.That(html.Contains("<meta name=\"shared\">"), Is.EqualTo(sharedRead));
+            Assert.That(html.Contains("<meta name=\"outside\">"), Is.EqualTo(outsideRead));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
 }

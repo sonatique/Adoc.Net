@@ -361,13 +361,13 @@ public sealed partial class HtmlRenderer
                 else if (string.Equals(stemInline.StemType, "asciimath", StringComparison.OrdinalIgnoreCase))
                 {
                     sb.Append("\\$");
-                    sb.Append(stemInline.Content);
+                    EscapeTo(sb, stemInline.Content);
                     sb.Append("\\$");
                 }
                 else
                 {
                     sb.Append("\\(");
-                    sb.Append(stemInline.Content);
+                    EscapeTo(sb, stemInline.Content);
                     sb.Append("\\)");
                 }
                 break;

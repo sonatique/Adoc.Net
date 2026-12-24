@@ -394,4 +394,69 @@ public class RobustnessTests
         // Document title is suppressed in embedded mode (FullDocument=false).
         Assert.That(html, Is.EqualTo(""));
     }
+
+    // ── Limits on nesting and growth ─────────────────────────────────────
+
+    [Test]
+    public void Footnotes_nested_thousands_deep_parse_without_exhausting_the_stack()
+    {
+        const int depth = 5000;
+        var text = string.Concat(Enumerable.Repeat("footnote:[", depth)) + "end" + new string(']', depth);
+
+        var inlines = InlineParser.Parse(text);
+
+        Assert.That(inlines, Has.Count.EqualTo(1));
+        Assert.That(inlines[0], Is.InstanceOf<FootnoteInlineNode>());
+    }
+
+    [Test]
+    public void Footnote_inside_a_footnote_still_parses_as_a_footnote()
+    {
+        var inlines = InlineParser.Parse("footnote:[outer footnote:[inner]]");
+
+        var outer = (FootnoteInlineNode)inlines[0];
+        Assert.That(outer.Inlines.OfType<FootnoteInlineNode>().Single().Text, Is.EqualTo("inner"));
+    }
+
+    [Test]
+    public void Attribute_that_doubles_with_every_definition_stops_growing()
+    {
+        var source = new System.Text.StringBuilder(":a0: 0123456789\n");
+        for (int i = 1; i <= 40; i++)
+            source.Append($":a{i}: {{a{i - 1}}}{{a{i - 1}}}\n");
+        source.Append("\nText.\n");
+
+        var result = BlockParser.Parse(source.ToString());
+
+        Assert.That(result.Document.Attributes.Values.Max(v => v.Length), Is.LessThanOrEqualTo(65536));
+        Assert.That(result.Document.Attributes["a5"], Has.Length.EqualTo(320));
+        Assert.That(result.Diagnostics.Select(d => d.Message), Has.Some.Contains("references are kept as written"));
+    }
+
+    [Test]
+    public void Attribute_made_of_thousands_of_long_references_is_never_built()
+    {
+        var source = ":a: " + new string('x', 60000) + "\n:b: " + string.Concat(Enumerable.Repeat("{a}", 5000)) + "\n\nText.\n";
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var result = BlockParser.Parse(source);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.That(result.Document.Attributes["b"], Has.Length.EqualTo(15000), "kept as written");
+        Assert.That(result.Diagnostics.Select(d => d.Message), Has.Some.Contains("references are kept as written"));
+        // Expanded in full it is 300 million characters, 600 MB.
+        Assert.That(allocated, Is.LessThan(64L * 1024 * 1024));
+    }
+
+    [Test]
+    public void Html_renders_a_footnote_inside_a_footnote()
+    {
+        var doc = AdocParser.Parse("Text footnote:[outer footnote:[inner]].").Document;
+
+        var html = new HtmlRenderer().RenderToString(doc);
+
+        Assert.That(html, Does.Contain("id=\"_footnotedef_1\""));
+        Assert.That(html, Does.Contain("id=\"_footnotedef_2\""));
+        Assert.That(html, Does.Contain("inner"));
+    }
 }

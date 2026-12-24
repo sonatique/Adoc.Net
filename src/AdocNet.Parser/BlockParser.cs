@@ -331,7 +331,7 @@ internal static class BlockParser
                             continue;
                         value = ApplyLineContinuation(value!, lines, ref i);
                         lineNumber = i + 1;
-                        value = ExpandAttributeValue(value, document.Attributes);
+                        value = ExpandAttributeValue(value, document.Attributes, diagnostics, lineNumber);
                         document.SetAttribute(name!, value);
                         continue;
                     }
@@ -432,7 +432,7 @@ internal static class BlockParser
                 dlFrames.Clear();
                     attrValue = ApplyLineContinuation(attrValue!, lines, ref i);
                     lineNumber = i + 1;
-                    attrValue = ExpandAttributeValue(attrValue, document.Attributes);
+                    attrValue = ExpandAttributeValue(attrValue, document.Attributes, diagnostics, lineNumber);
                     document.SetAttribute(attrName!, attrValue);
                     continue;
                 }
@@ -5551,12 +5551,27 @@ internal static class BlockParser
     /// Expands <c>{name}</c> references in an attribute value using existing document attributes.
     /// This enables nested attribute expansion like <c>:full: {first} {last}</c>.
     /// </summary>
-    private static string ExpandAttributeValue(string value, IReadOnlyDictionary<string, string> attributes)
+    private static string ExpandAttributeValue(string value, IReadOnlyDictionary<string, string> attributes,
+        List<Diagnostic>? diagnostics = null, int lineNumber = 0)
     {
         if (attributes.Count == 0 || !value.Contains('{'))
             return value;
-        return InlineParser.ExpandAttributes(value, attributes);
+        var expanded = InlineParser.ExpandAttributes(value, attributes, maxLength: MaxExpandedAttributeLength);
+        if (expanded.Length <= MaxExpandedAttributeLength)
+            return expanded;
+
+        diagnostics?.Add(new Diagnostic(
+            DiagnosticSeverity.Warning,
+            $"Attribute value is longer than {MaxExpandedAttributeLength} characters once its references are expanded; the references are kept as written",
+            new SourceRange(new(lineNumber, 1), new(lineNumber, 1))));
+        return value;
     }
+
+    // A value built from other attributes can double with every definition
+    // (:b: {a}{a}, :c: {b}{b}, …), so a few hundred bytes of source reach gigabytes.
+    // ponytail: caps one stored value only. Many references to a capped value still
+    // multiply; add a per-document budget if that matters.
+    private const int MaxExpandedAttributeLength = 65536;
 
     /// <summary>
     /// Applies Asciidoctor-style attribute value line continuation.

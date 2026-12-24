@@ -147,6 +147,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
     // ── Image resolution state ─────────────────────────────────────────
     private string? _baseDirectory;
+    private SafeMode _safeMode;
     private IStemRenderer? _stemRenderer;
 
     // Set by LayoutPages for the duration of one render; each pass records afresh.
@@ -254,6 +255,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             writer.HeaderTitle = ht;
 
         _baseDirectory = pdfOptions.BaseDirectory;
+        _safeMode = pdfOptions.SafeMode;
         _stemRenderer = pdfOptions.StemRenderer;
         _titlePage = pdfOptions.TitlePage;
         _baseLineHeight = pdfOptions.LineSpacing;
@@ -444,10 +446,12 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         _sectnumMaxLevel = 3;
         if (context.Document.Attributes.TryGetValue("sectnumlevels", out var snl)
             && int.TryParse(snl, out var snlv) && snlv >= 0)
-            _sectnumMaxLevel = snlv;
+            _sectnumMaxLevel = Math.Min(snlv, _sectionCounters.Length); // one counter per level
         Array.Clear(_sectionCounters, 0, _sectionCounters.Length);
 
-        var footnotes = context.GetOrCreate(() => new FootnoteState());
+        // New for each pass: with a table of contents the document is laid out twice, and a
+        // state kept on the context gave the second pass the footnotes of the first.
+        var footnotes = new FootnoteState();
 
         writer.StartPage();
         // Set the document-wide body fill color ONCE up front so default text
@@ -1272,6 +1276,17 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         }
     }
 
+    private static string KeepIndent(string text, ref bool lineStart)
+    {
+        var chars = text.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+        {
+            if (lineStart && chars[i] == ' ') chars[i] = '\u00A0';
+            else lineStart = chars[i] == '\n';
+        }
+        return new string(chars);
+    }
+
     private void RenderVerbatimBlock(PdfWriter w, DelimitedBlockNode block) =>
         w.Tag("Code", () => RenderVerbatimBlockCore(w, block));
 
@@ -1382,12 +1397,25 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // A verse, and a quote written as a paragraph, hold their text themselves.
         if (block is { Content: { Length: > 0 } text, Children.Count: 0 })
         {
-            RenderOwnText(new ParagraphNode
+            bool verse = block.BlockKind == DelimitedBlockKind.Verse;
+            var inlines = block.Inlines.Count > 0 ? block.Inlines : new InlineNode[] { new TextInlineNode { Value = text } };
+            if (verse)
             {
-                Text = text,
-                Inlines = block.Inlines.Count > 0 ? block.Inlines : new InlineNode[] { new TextInlineNode { Value = text } },
-                HasHardbreaks = block.BlockKind == DelimitedBlockKind.Verse,
-            });
+                // The spaces that open a verse line are its indentation: no-break spaces, which
+                // the word wrap leaves alone.
+                // ponytail: not inside a span, such as a bold run that goes over two lines.
+                var kept = new InlineNode[inlines.Count];
+                bool lineStart = true;
+                for (int i = 0; i < kept.Length; i++)
+                {
+                    kept[i] = inlines[i] is TextInlineNode plain
+                        ? new TextInlineNode { Value = KeepIndent(plain.Value, ref lineStart), Source = plain.Source }
+                        : inlines[i];
+                    if (inlines[i] is not TextInlineNode) lineStart = false;
+                }
+                inlines = kept;
+            }
+            RenderOwnText(new ParagraphNode { Text = text, Inlines = inlines, HasHardbreaks = verse });
         }
 
         foreach (var child in block.Children)

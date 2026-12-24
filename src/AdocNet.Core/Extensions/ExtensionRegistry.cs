@@ -77,7 +77,7 @@ public sealed class ExtensionRegistry
 
         // Validate against filesystem
         if (registry.IsStale())
-            return Rebuild(dir, onWarning);
+            return Rebuild(dir, onWarning, registry._extensions);
 
         return registry;
     }
@@ -86,7 +86,13 @@ public sealed class ExtensionRegistry
     /// Rebuilds the registry by scanning the extensions directory.
     /// If <paramref name="registryDir"/> is null, uses the default <c>~/.adocnet/</c> directory.
     /// </summary>
-    public static ExtensionRegistry Rebuild(string? registryDir, Action<string>? onWarning)
+    public static ExtensionRegistry Rebuild(string? registryDir, Action<string>? onWarning) =>
+        Rebuild(registryDir, onWarning, previous: null);
+
+    // previous: the entries of the stale registry file. A rescan must not turn an extension
+    // the user disabled back on just because another one was installed or removed.
+    private static ExtensionRegistry Rebuild(
+        string? registryDir, Action<string>? onWarning, List<ExtensionInfo>? previous)
     {
         var dir = registryDir ?? GetDefaultRegistryDir();
         var registry = new ExtensionRegistry(dir, onWarning);
@@ -105,7 +111,10 @@ public sealed class ExtensionRegistry
             if (manifest is null)
                 continue;
 
-            registry._extensions.Add(ExtensionInfo.FromManifest(manifest));
+            var info = ExtensionInfo.FromManifest(manifest);
+            if (previous?.Find(e => string.Equals(e.Name, info.Name, StringComparison.Ordinal)) is { Enabled: false })
+                info = info.WithEnabled(false);
+            registry._extensions.Add(info);
         }
 
         registry.SortExtensions();

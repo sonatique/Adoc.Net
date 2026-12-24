@@ -35,6 +35,23 @@ public static class AssetPath
         return name.Replace('_', ' ').Replace('-', ' ');
     }
 
+    /// <summary>
+    /// True when <paramref name="path"/> is <paramref name="baseDirectory"/> or lies under it. Both
+    /// are made absolute first and the match ends at a directory separator, so
+    /// <c>/docs-private/x</c> is not under <c>/docs</c>. The safe-mode test for a file a document names.
+    /// </summary>
+    public static bool IsWithin(string path, string baseDirectory)
+    {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetFullPath(baseDirectory);
+        if (full.Equals(root, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var prefix = root.Length > 0 && root[root.Length - 1] == Path.DirectorySeparatorChar
+            ? root
+            : root + Path.DirectorySeparatorChar;
+        return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>A URL, a <c>data:</c> URI or another URI, as Asciidoctor tells them from paths.</summary>
     public static bool IsUri(string text) => text.IndexOf(':') >= 0 && UriSniff.IsMatch(text);
 

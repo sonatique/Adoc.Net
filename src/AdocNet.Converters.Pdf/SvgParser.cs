@@ -80,6 +80,7 @@ internal static class SvgParser
             SkipWhitespaceAndCommas(pathData, ref i);
             if (i >= pathData.Length) break;
 
+            int commandStart = i;
             char cmd = pathData[i];
             if (char.IsLetter(cmd))
             {
@@ -221,6 +222,9 @@ internal static class SvgParser
                     SkipUntilNextCommand(pathData, ref i);
                     break;
             }
+
+            // Neither a command nor a number (a stray '#'): step over it, or the loop never ends.
+            if (i == commandStart) i++;
         }
 
         return sb.ToString();
@@ -261,6 +265,11 @@ internal static class SvgParser
             if (attrIdx < 0) return null;
 
             int eqIdx = attrIdx + attrName.Length;
+            if (IsNameChar(xml, attrIdx - 1))
+            {
+                searchIdx = eqIdx; // the tail of a longer name: stroke-width is not width
+                continue;
+            }
             while (eqIdx < xml.Length && xml[eqIdx] == ' ') eqIdx++;
             if (eqIdx >= xml.Length || xml[eqIdx] != '=')
             {
@@ -380,7 +389,12 @@ internal static class SvgParser
     {
         // Within a single element tag string, find attr="value"
         string search = attrName + "=";
-        int idx = element.IndexOf(search, StringComparison.OrdinalIgnoreCase);
+        int idx = -1;
+        do
+        {
+            idx = element.IndexOf(search, idx + 1, StringComparison.OrdinalIgnoreCase);
+        }
+        while (idx >= 0 && IsNameChar(element, idx - 1)); // the d= inside id= is not the path data
         if (idx < 0) return null;
         int valStart = idx + search.Length;
         if (valStart >= element.Length) return null;
@@ -390,6 +404,10 @@ internal static class SvgParser
         if (valEnd < 0) return null;
         return element[(valStart + 1)..valEnd];
     }
+
+    /// <summary>True when the character at <paramref name="index"/> can be part of an attribute name.</summary>
+    private static bool IsNameChar(string s, int index) =>
+        index >= 0 && (char.IsLetterOrDigit(s[index]) || s[index] is '-' or '_' or ':' or '.');
 
     private static List<SvgShape> ParseShapesInDocumentOrder(string svg, Dictionary<string, PdfColor> classColors)
     {
