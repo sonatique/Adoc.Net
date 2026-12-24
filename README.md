@@ -255,7 +255,7 @@ adocnet-docbook input.adoc                    # → input.xml
 # Common options (all tools)
 adocnet input.adoc -o custom.html             # explicit output file
 adocnet input.adoc -a version=2.0             # set document attribute
-adocnet docs/ -r -D build/                    # convert directory
+adocnet docs/ --recursive -D build/           # convert directory
 adocnet docs/ --watch -v                      # watch and rebuild
 adocnet preview input.adoc                    # live preview with hot reload
 

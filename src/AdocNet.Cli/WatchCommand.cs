@@ -36,12 +36,15 @@ internal sealed class WatchCommand(ConvertCommand convertCommand, ConsoleLogger 
         }
         else
         {
-            // Single file mode: use -o or replace extension
+            // Single file mode: the watcher reports every .adoc in the folder, and any of them may
+            // be an include of the watched document. Rebuild that document, not the changed file.
+            filePath = run.InputPath;
             outputPath = run.OutputPath ?? Path.ChangeExtension(filePath, FormatExtension(run.Format));
         }
 
+        // A bare file name ("book.html") has an empty directory part, not a null one.
         var dir = Path.GetDirectoryName(outputPath);
-        if (dir is not null) Directory.CreateDirectory(dir);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         convertCommand.ConvertFile(filePath, outputPath, run);
     }
 

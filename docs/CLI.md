@@ -50,8 +50,8 @@ adocnet README.adoc -o custom.html      # → custom.html
 ### Directory conversion
 
 ```bash
-adocnet docs/ -r -D build/              # all .adoc → .html in build/
-adocnet-pdf docs/ -r -D build/          # all .adoc → .pdf in build/
+adocnet docs/ --recursive -D build/     # all .adoc → .html in build/
+adocnet-pdf docs/ --recursive -D build/ # all .adoc → .pdf in build/
 ```
 
 ### All output formats
@@ -104,7 +104,8 @@ Editing any `.adoc` file triggers a rebuild and browser refresh via WebSocket.
 | `-w, --watch` | Watch for changes and rebuild |
 | `-v, --verbose` | Show per-file status with timing |
 | `-q, --quiet` | Suppress non-error output |
-| `-r, --recursive` | Include subdirectories for directory input |
+| `--recursive` | Include subdirectories for directory input |
+| `-r, --require <lib>` | `asciidoctor-kroki` renders diagram blocks through the Kroki web service (the diagram source is sent to `https://kroki.io`). Without it diagram blocks stay listings. Other names are ignored. Not honoured with `--safe-mode secure`. |
 | `--config <file>` | Load config from file (default: discover `adocnet.json`) |
 | `-h, --help` | Show help |
 
@@ -169,10 +170,10 @@ dotnet run --project src/AdocNet.Cli.DocBook -- input.adoc
 adocnet intro.adoc -e --theme asciidoctor
 
 # Batch convert to PDF
-adocnet-pdf docs/ -r -D dist/
+adocnet-pdf docs/ --recursive -D dist/
 
 # Watch and rebuild
-adocnet docs/ -r -w -v
+adocnet docs/ --recursive -w -v
 
 # Preview with custom port
 adocnet preview docs/ --port 3000

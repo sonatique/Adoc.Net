@@ -16,6 +16,7 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
 {
     private const int ExitSuccess = 0;
     private const int ExitParseError = 1;
+    private const int ExitWriteError = 1;
     private const int ExitUsageError = 2;
 
     public int ConvertFile(string inputPath, string? outputPath, CliArgs.Run options)
@@ -59,17 +60,14 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
         }
 
         // ── Output ───────────────────────────────────────────────────────
-        if (options.DumpAst)
-        {
-            string astOutput = AstPrettyPrinter.Print(result.Document);
-            WriteTextOutput(outputPath, astOutput);
-        }
-        else
-        {
-            RenderOutput(options, result.Document, outputPath);
-        }
+        bool written = options.DumpAst
+            ? WriteTextOutput(outputPath, AstPrettyPrinter.Print(result.Document))
+            : RenderOutput(options, result.Document, inputPath, outputPath);
 
         sw.Stop();
+        if (!written)
+            return ExitWriteError;
+
         if (outputPath is not null)
             logger.LogSuccess(inputPath, outputPath, sw.Elapsed);
 
@@ -141,9 +139,19 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
         return $"{severity}: {diag.Message}{location}";
     }
 
-    private static void RenderOutput(CliArgs.Run run, DocumentNode document, string? outputPath = null)
+    /// <summary>
+    /// Kroki is a web service: rendering a diagram posts its source to it. Only on request
+    /// (<c>-r asciidoctor-kroki</c>), and never in secure mode.
+    /// </summary>
+    internal static bool UsesDiagramService(CliArgs.Run run) =>
+        run.RequireKroki && run.SafeMode < SafeMode.Secure;
+
+    private static bool RenderOutput(CliArgs.Run run, DocumentNode document, string inputPath, string? outputPath)
     {
         var effectiveOutputPath = outputPath ?? run.OutputPath;
+
+        // Images, docinfo files and data-uri targets resolve next to the file being converted.
+        var inputDir = Path.GetDirectoryName(Path.GetFullPath(inputPath));
 
         IDocumentRenderer renderer = run.Format switch
         {
@@ -158,15 +166,27 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
 
         RenderOptions options = run.Format switch
         {
-            OutputFormat.Html when run.Styled => new HtmlRenderOptions { Theme = run.Theme, FullDocument = true },
-            OutputFormat.Html => HtmlRenderOptions.Default,
-            OutputFormat.Pdf when run.PdfThemePath is not null => LoadPdfTheme(run),
-            OutputFormat.Pdf => PdfRenderOptions.Default,
+            OutputFormat.Html => new HtmlRenderOptions
+            {
+                Theme = run.Styled ? run.Theme : HtmlTheme.None,
+                FullDocument = run.Styled,
+                BaseDirectory = inputDir,
+                SafeMode = run.SafeMode,
+            },
+            OutputFormat.Pdf when run.PdfThemePath is not null => LoadPdfTheme(run, inputDir),
+            OutputFormat.Pdf => new PdfRenderOptions { BaseDirectory = inputDir },
+            OutputFormat.Epub => new EpubRenderOptions { BaseDirectory = inputDir, SafeMode = run.SafeMode },
             _ => RenderOptions.Default,
         };
 
-        // Auto-detect diagram blocks in the AST (plantuml, mermaid, ditaa, graphviz, dot)
-        bool hasDiagramBlocks = run.RequireKroki || ContainsDiagramBlocks(document);
+        bool hasDiagramBlocks = UsesDiagramService(run);
+        if (!hasDiagramBlocks && ContainsDiagramBlocks(document))
+        {
+            Console.Error.WriteLine(run.RequireKroki
+                ? "Warning: diagram blocks are not rendered in secure mode."
+                : "Note: diagram blocks are left as listings. Pass '-r asciidoctor-kroki' to render them " +
+                  "through https://kroki.io (the diagram source is sent to that service).");
+        }
 
         // Determine if any extensions should be loaded
         bool hasAutoExtensions = !run.NoAutoExtensions;
@@ -192,17 +212,17 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
 
             using var ms = new MemoryStream();
             engine.Convert("", ms, options);
-            WriteOutput(effectiveOutputPath, ms.ToArray(), run.Format);
+            return WriteOutput(effectiveOutputPath, ms.ToArray(), run.Format);
         }
         else
         {
             using var ms = new MemoryStream();
             renderer.Render(document, ms, options);
-            WriteOutput(effectiveOutputPath, ms.ToArray(), run.Format);
+            return WriteOutput(effectiveOutputPath, ms.ToArray(), run.Format);
         }
     }
 
-    private static PdfRenderOptions LoadPdfTheme(CliArgs.Run run)
+    private static PdfRenderOptions LoadPdfTheme(CliArgs.Run run, string? inputDir)
     {
         try
         {
@@ -210,14 +230,12 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
             var fontsDir = run.PdfFontsDir;
             if (fontsDir is null && run.Attributes is not null && run.Attributes.TryGetValue("pdf-fontsdir", out var attrFontsDir) && attrFontsDir.Length > 0)
                 fontsDir = attrFontsDir;
-            // Images in the document resolve relative to the input file.
-            var inputDir = Path.GetDirectoryName(Path.GetFullPath(run.InputPath));
             return PdfThemeLoader.Load(run.PdfThemePath!, fontsDir, inputDir);
         }
         catch (Exception ex) when (ex is IOException or FormatException)
         {
             Console.Error.WriteLine($"Warning: could not load PDF theme: {ex.Message}");
-            return PdfRenderOptions.Default;
+            return new PdfRenderOptions { BaseDirectory = inputDir };
         }
     }
 
@@ -255,16 +273,16 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
                 engine.LoadExtensions(dir);
     }
 
-    private static void WriteOutput(string? outputPath, byte[] content, OutputFormat format)
+    private static bool WriteOutput(string? outputPath, byte[] content, OutputFormat format)
     {
         bool isText = format is OutputFormat.Html or OutputFormat.DocBook or OutputFormat.Man or OutputFormat.Revealjs;
-        if (isText)
-            WriteTextOutput(outputPath, Encoding.UTF8.GetString(content));
-        else
-            WriteBinaryOutput(outputPath, content);
+        return isText
+            ? WriteTextOutput(outputPath, Encoding.UTF8.GetString(content))
+            : WriteBinaryOutput(outputPath, content);
     }
 
-    private static void WriteTextOutput(string? outputPath, string content)
+    /// <summary>Returns false when the file could not be written (the error is already printed).</summary>
+    private static bool WriteTextOutput(string? outputPath, string content)
     {
         if (outputPath is not null)
         {
@@ -275,6 +293,7 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Console.Error.WriteLine($"Error: cannot write file: {outputPath} ({ex.Message})");
+                return false;
             }
         }
         else
@@ -286,9 +305,10 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
             using var stdout = Console.OpenStandardOutput();
             stdout.Write(bytes, 0, bytes.Length);
         }
+        return true;
     }
 
-    private static void WriteBinaryOutput(string? outputPath, byte[] content)
+    private static bool WriteBinaryOutput(string? outputPath, byte[] content)
     {
         if (outputPath is not null)
         {
@@ -299,6 +319,7 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Console.Error.WriteLine($"Error: cannot write file: {outputPath} ({ex.Message})");
+                return false;
             }
         }
         else
@@ -306,5 +327,6 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
             using var stdout = Console.OpenStandardOutput();
             stdout.Write(content, 0, content.Length);
         }
+        return true;
     }
 }

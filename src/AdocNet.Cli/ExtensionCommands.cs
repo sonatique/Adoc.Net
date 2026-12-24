@@ -238,6 +238,12 @@ internal sealed class ExtensionCommands
             return ExitError;
         }
 
+        if (!IsSafeExtensionName(manifest.Name))
+        {
+            Console.Error.WriteLine($"Error: Extension name '{manifest.Name}' is not a valid folder name.");
+            return ExitError;
+        }
+
         var extensionsDir = ExtensionDirectoryLoader.GetDefaultExtensionDirectory();
         var targetDir = Path.Combine(extensionsDir, manifest.Name);
 
@@ -267,8 +273,40 @@ internal sealed class ExtensionCommands
         return ExitSuccess;
     }
 
+    /// <summary>
+    /// True when <paramref name="name"/> resolves to a direct child of the extensions directory.
+    /// Install and remove delete that folder recursively, so "..", rooted paths, nested paths
+    /// and the Windows forms that normalise to them (trailing dots or spaces) are refused.
+    /// </summary>
+    internal static bool IsSafeExtensionName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+
+        var root = Path.GetFullPath(ExtensionDirectoryLoader.GetDefaultExtensionDirectory());
+        string full;
+        try
+        {
+            full = Path.GetFullPath(Path.Combine(root, name));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+
+        return Path.GetFileName(full) == name
+            && string.Equals(Path.GetDirectoryName(full), root, StringComparison.Ordinal);
+    }
+
     private static int ExecuteRemove(string name)
     {
+        if (!IsSafeExtensionName(name))
+        {
+            Console.Error.WriteLine(
+                $"Error: '{name}' is not an extension name. Use a name shown by 'adocnet ext list'.");
+            return ExitError;
+        }
+
         var extensionsDir = ExtensionDirectoryLoader.GetDefaultExtensionDirectory();
         var targetDir = Path.Combine(extensionsDir, name);
 

@@ -53,6 +53,14 @@ public static class ExtensionDirectoryLoader
             if (registryEntry is not null && !registryEntry.Enabled)
                 continue;
 
+            if (!IsApiVersionCompatible(AdocEngine.ExtensionApiVersion, manifest.ApiVersion))
+            {
+                onWarning?.Invoke(
+                    $"Extension '{manifest.Name}' requires API version {manifest.ApiVersion}, " +
+                    $"host provides {AdocEngine.ExtensionApiVersion}, skipping");
+                continue;
+            }
+
             if (manifest.MinAdocNetVersion is not null)
             {
                 if (!IsVersionCompatible(currentVersion, manifest.MinAdocNetVersion))
