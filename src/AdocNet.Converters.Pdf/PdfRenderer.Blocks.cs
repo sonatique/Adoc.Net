@@ -953,9 +953,33 @@ public sealed partial class PdfRenderer
     {
         w.EnsurePage();
 
+        // Loaded and measured before the caption is written: a figure that starts a new page
+        // takes its caption along. Vector first, then raster, else the gray placeholder.
+        SvgParser.SvgDocument? svg = TryLoadSvg(image.Target, out var svgDoc) ? svgDoc : null;
+        ImageParser.ImageInfo? raster = svg is null && TryLoadImage(image.Target, out var imageInfo) ? imageInfo : null;
+        float width = w.ContentWidth, height = 68f; // the placeholder and the gap under it
+        if (svg is { } vector)
+        {
+            width = Math.Min(vector.Width, w.ContentWidth);
+            height = width * (vector.ViewBoxHeight / vector.ViewBoxWidth);
+        }
+        else if (raster is { } bitmap)
+        {
+            // Scale to fit content width, maintaining aspect ratio
+            float scale = Math.Min(1f, w.ContentWidth / bitmap.Width);
+            width = bitmap.Width * scale;
+            height = bitmap.Height * scale;
+        }
+
+        float captionHeight = image.Title is null ? 0f
+            : w.WrapText(image.Title, _fontItalic, _smallFontSize, w.ContentWidth).Count * _codeLeading;
+        (width, height) = FitFigure(w, width, height, captionHeight);
+
         if (image.Title is not null)
         {
             w.Tag("Caption", () => w.WriteWrappedText(image.Title, _fontItalic, _smallFontSize, _codeLeading));
+            // Does nothing unless the caption took more room than was kept for it.
+            (width, height) = FitFigure(w, width, height);
         }
 
         // Figure with alternative text: the alt text, else the file name (and a warning).
@@ -964,32 +988,26 @@ public sealed partial class PdfRenderer
             _warnings.Add($"Image '{image.Target}' has no alt text; its file name is used as the alternative text.");
         var figure = w.BeginTag("Figure", alt: alt);
         w.DrawingFigure = true;
-        try { RenderBlockImageCore(w, image); }
+        try { DrawBlockImage(w, image, svg, raster, width, height); }
         finally { w.DrawingFigure = false; w.EndTag(figure); }
         w.MoveCursor(_paragraphSpacingAfter);
     }
 
-    private void RenderBlockImageCore(PdfWriter w, BlockImageNode image)
+    private void DrawBlockImage(PdfWriter w, BlockImageNode image, SvgParser.SvgDocument? svg, ImageParser.ImageInfo? raster,
+        float width, float height)
     {
-        // Try SVG first (vector), then raster images
-        if (TryLoadSvg(image.Target, out var svgDoc))
+        if (svg is { } vector)
         {
-            RenderSvgImage(w, svgDoc, w.ContentWidth);
+            w.MoveCursor(height);
+            w.DrawSvg(vector, w.MarginLeftValue, w.CursorY, width, height);
         }
-        else if (TryLoadImage(image.Target, out var imageInfo))
+        else if (raster is { } bitmap)
         {
-            // Scale to fit content width, maintaining aspect ratio
-            float imgWidth = imageInfo.Width;
-            float imgHeight = imageInfo.Height;
-            float maxWidth = w.ContentWidth;
-            float scale = Math.Min(1f, maxWidth / imgWidth);
-            var (displayWidth, displayHeight) = FitFigure(w, imgWidth * scale, imgHeight * scale);
-
             // After the page break, if any: the image belongs to the resources of the page it is drawn on.
-            string imageRef = w.EmbedImage(imageInfo);
+            string imageRef = w.EmbedImage(bitmap);
 
-            w.MoveCursor(displayHeight);
-            w.DrawImage(imageRef, w.MarginLeftValue, w.CursorY, displayWidth, displayHeight);
+            w.MoveCursor(height);
+            w.DrawImage(imageRef, w.MarginLeftValue, w.CursorY, width, height);
         }
         else
         {
@@ -1005,25 +1023,13 @@ public sealed partial class PdfRenderer
     }
 
     /// <summary>
-    /// Renders an SVG at the current cursor position, scaling to fit the given max width.
-    /// </summary>
-    private void RenderSvgImage(PdfWriter w, SvgParser.SvgDocument svg, float maxWidth)
-    {
-        float aspectRatio = svg.ViewBoxHeight / svg.ViewBoxWidth;
-        float fullWidth = Math.Min(svg.Width, maxWidth);
-        var (displayWidth, displayHeight) = FitFigure(w, fullWidth, fullWidth * aspectRatio);
-
-        w.MoveCursor(displayHeight);
-        w.DrawSvg(svg, w.MarginLeftValue, w.CursorY, displayWidth, displayHeight);
-    }
-
-    /// <summary>
     /// Makes room for a figure: one taller than a whole page is scaled down to a page, and one
-    /// that does not fit under the cursor starts a new page. Returns the size to draw it at.
+    /// that does not fit in what is left of the page starts a new one. Returns the size to draw it at.
+    /// The height of a caption still to be written above the figure counts as part of it.
     /// </summary>
-    private static (float Width, float Height) FitFigure(PdfWriter w, float width, float height)
+    private static (float Width, float Height) FitFigure(PdfWriter w, float width, float height, float captionHeight = 0f)
     {
-        float pageRoom = w.PageHeight - w.MarginTopValue - (w.FirstLineOffset ?? w.BodyLeading) - w.MarginBottomValue;
+        float pageRoom = w.PageHeight - w.MarginTopValue - (w.FirstLineOffset ?? w.BodyLeading) - w.MarginBottomValue - captionHeight;
         if (height > pageRoom && pageRoom > 0)
         {
             width *= pageRoom / height;
@@ -1031,7 +1037,7 @@ public sealed partial class PdfRenderer
         }
 
         // The half point keeps a figure that fills the page from opening an empty one on rounding.
-        if (w.CursorY - height < w.MarginBottomValue - 0.5f)
+        if (w.CursorY - captionHeight - height < w.MarginBottomValue - 0.5f)
         {
             w.FinishPage();
             w.StartPage();

@@ -1796,7 +1796,7 @@ public class PdfRendererTests
     [Test]
     public void Verse_lines_are_in_the_pdf_one_per_line()
     {
-        var pdf = RenderText("[verse, Poet]\n____\nFIRSTLINE\nSECONDLINE\n____\n");
+        var pdf = RenderText("[verse, Poet]\n____\nFIRSTLINE\nSECONDLINE\n    INDENTED\n____\n");
 
         var first = Regex.Match(pdf, @"([\d.]+) ([\d.]+) Td\n/F\d+ [\d.]+ Tf\n\(FIRSTLINE\) Tj");
         var second = Regex.Match(pdf, @"([\d.]+) ([\d.]+) Td\n/F\d+ [\d.]+ Tf\n\(SECONDLINE\) Tj");
@@ -1804,7 +1804,17 @@ public class PdfRendererTests
         Assert.That(first.Groups[1].Value, Is.EqualTo(second.Groups[1].Value), "same left edge");
         Assert.That(float.Parse(second.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture),
             Is.LessThan(float.Parse(first.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)), "second line below the first");
+
+        // The spaces that open a line are its indentation: drawn as four no-break spaces (octal 240).
+        Assert.That(pdf, Does.Contain(@"(\240\240\240\240INDENTED) Tj"));
     }
+
+    // The standard fonts draw a no-break space as a space; measured wider, an indented verse
+    // line wrapped while it still fit.
+    [TestCase("F1")]
+    [TestCase("F2")]
+    public void No_break_space_is_measured_as_wide_as_a_space(string font)
+        => Assert.That(HelveticaMetrics.MeasureHelvetica("a\u00A0\u00A0b", font, 10f), Is.EqualTo(HelveticaMetrics.MeasureHelvetica("a  b", font, 10f)));
 
     [Test]
     public void Footnotes_keep_their_numbers_when_a_table_of_contents_adds_a_second_pass()
@@ -1872,6 +1882,43 @@ public class PdfRendererTests
                 }
             }
             Assert.That(drawn, Is.EqualTo(2), "both drawings were found in page content");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Test]
+    public void Image_that_moves_to_the_next_page_takes_its_caption_along([Range(0, 16, 2)] int paragraphsBefore)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(tempDir, "tall.png"), CreateMinimalPng(300, 400, colorType: 2));
+            File.WriteAllBytes(Path.Combine(tempDir, "huge.png"), CreateMinimalPng(300, 3000, colorType: 2));
+            var source = string.Concat(Enumerable.Repeat("Some body text here.\n\n", paragraphsBefore))
+                + ".CAPTIONONE\nimage::tall.png[Tall]\n\nBetween.\n\n.CAPTIONTWO\nimage::huge.png[Huge]\n";
+            var options = new PdfRenderOptions { BaseDirectory = tempDir };
+
+            var pdf = RenderText(source, options);
+
+            int images = 0;
+            foreach (Match page in Regex.Matches(pdf, @"/Type /Page /MediaBox[^\n]*?/Contents \[(\d+) 0 R[^\n]*"))
+            {
+                int start = pdf.IndexOf($"\n{page.Groups[1].Value} 0 obj", StringComparison.Ordinal);
+                string content = pdf.Substring(start, pdf.IndexOf("endstream", start, StringComparison.Ordinal) - start);
+                var drawn = Regex.Matches(content, @"([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm\n/Im\d+ Do");
+                images += drawn.Count;
+                Assert.That(Regex.Matches(content, "CAPTION(ONE|TWO)"), Has.Count.EqualTo(drawn.Count), "each caption on the page of its image");
+                foreach (Match image in drawn)
+                {
+                    float bottom = float.Parse(image.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    Assert.That(bottom, Is.GreaterThanOrEqualTo(options.MarginBottom - 1f), "bottom edge above the margin");
+                }
+            }
+            Assert.That(images, Is.EqualTo(2));
         }
         finally
         {

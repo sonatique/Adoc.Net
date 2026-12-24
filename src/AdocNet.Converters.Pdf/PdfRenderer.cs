@@ -1377,9 +1377,17 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         foreach (var child in block.Children)
             RenderBlock(w, child, indentLevel + 1, footnotes);
 
-        // A verse holds its lines as text, not as child blocks; every line break is kept.
-        if (block.BlockKind == DelimitedBlockKind.Verse && block.Content is { Length: > 0 } verse)
+        // A verse holds its lines as text, not as child blocks; every line break is kept, and so
+        // are the spaces that open a line: as no-break spaces, which the word wrap leaves alone.
+        // ponytail: the text is written as typed, as the DocBook and man renderers do. Inline
+        // markup in a verse needs the parser to attach inlines to the block.
+        if (block.BlockKind == DelimitedBlockKind.Verse && block.Content is { Length: > 0 } content)
         {
+            var verse = string.Join("\n", content.Split('\n').Select(line =>
+            {
+                int indent = line.Length - line.TrimStart(' ').Length;
+                return new string('\u00A0', indent) + line.Substring(indent);
+            }));
             RenderBlock(w, new ParagraphNode
             {
                 Text = verse,
