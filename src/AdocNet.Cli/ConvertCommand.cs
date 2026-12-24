@@ -193,7 +193,9 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
             if (hasDiagramBlocks)
             {
                 var kroki = new KrokiDiagramToolRunner();
-                var diagramDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(run.InputPath)) ?? ".", ".adocnet-diagrams");
+                // Beside the document, not beside the folder given on the command line: images
+                // are read from the document's folder, and safe mode reads nothing outside it.
+                var diagramDir = Path.Combine(inputDir ?? ".", ".adocnet-diagrams");
                 engine.RegisterBlockProcessor(new DiagramBlockProcessor(kroki, diagramDir));
             }
 

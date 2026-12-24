@@ -38,6 +38,11 @@ public class IncrementalHtmlRenderTests
     [TestCase("= T\n\n== One\n\nKept.footnote:[first]\n\n== Two\n\nOLD.footnote:[second]", TestName = "Edit_of_a_section_with_a_footnote_matches_a_full_render")]
     [TestCase("= T\n\n== One\n\nKept.\n\n== Two\n\nOLD", TestName = "Edit_that_adds_a_footnote_matches_a_full_render")]
     [TestCase("= T\n\n== One\n\nKept.\n\n== Two\n\nOLD", "NEW", TestName = "Edit_of_a_plain_section_in_a_full_page_matches_a_full_render")]
+    [TestCase("= T\n\n== One\n\n.First\n|===\n|a\n|===\n\n== Two\n\nOLD\n\n.Second\n|===\n|b\n|===\n", "NEW", TestName = "Edit_of_a_section_with_a_numbered_caption_matches_a_full_render")]
+    [TestCase("= T\n\n[[one]]\n== One\n\nKept.\n\n== Two\n\nOLD see <<one>>.", "NEW", TestName = "Edit_of_a_section_that_refers_to_another_matches_a_full_render")]
+    [TestCase("= T\n\n[[one]]\n== One OLD\n\nKept.\n\n== Two\n\nSee <<one>>.", "NEW", TestName = "Edit_of_a_title_another_section_refers_to_matches_a_full_render")]
+    [TestCase("= T\n\n[appendix]\n== First\n\nKept.\n\n[appendix]\n== Second\n\nOLD", "NEW", TestName = "Edit_of_a_second_appendix_matches_a_full_render")]
+    [TestCase("= T\n:doctype: book\n\n= Part One\n\n== Chapter\n\nKept.\n\n= Part Two\n\n== Other chapter\n\nOLD", "NEW", TestName = "Edit_in_the_second_part_of_a_book_matches_a_full_render")]
     public void Edit_matches_a_full_render(string source, string replacement = "NEW.footnote:[added]")
     {
         var renderer = new HtmlRenderer();

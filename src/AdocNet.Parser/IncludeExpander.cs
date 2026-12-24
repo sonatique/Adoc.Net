@@ -208,6 +208,9 @@ internal static class IncludeExpander
             if (!match.Success)
             {
                 // An entry in an included file counts for the conditionals and paths after it.
+                // ponytail: an entry shown inside a listing block counts too, as it does for the
+                // conditionals in ConditionalPreprocessor. Track block delimiters in both if a
+                // document about AsciiDoc itself trips on it.
                 ConditionalPreprocessor.TryApplyAttributeEntry(line, attributes, lockedNames);
                 EmitLine(i, line);
                 continue;

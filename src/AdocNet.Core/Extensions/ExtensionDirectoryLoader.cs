@@ -261,7 +261,8 @@ public static class ExtensionDirectoryLoader
     /// <summary>
     /// Returns true if the extension's declared API version is compatible with the host.
     /// Compatible when: extension major == host major and extension minor &lt;= host minor.
-    /// A null extension API version is always compatible (pre-beta.9 extension).
+    /// A null extension API version is always compatible (pre-beta.9 extension), and one with
+    /// no minor part ("1") counts as minor 0: such manifests loaded before the version was checked.
     /// </summary>
     internal static bool IsApiVersionCompatible(string hostApiVersion, string? extensionApiVersion)
     {
@@ -271,12 +272,13 @@ public static class ExtensionDirectoryLoader
         var hostParts = hostApiVersion.Split('.');
         var extParts = extensionApiVersion.Split('.');
 
-        if (hostParts.Length < 2 || extParts.Length < 2)
+        if (hostParts.Length < 2)
             return false;
 
         if (!int.TryParse(hostParts[0], out var hostMajor) || !int.TryParse(hostParts[1], out var hostMinor))
             return false;
-        if (!int.TryParse(extParts[0], out var extMajor) || !int.TryParse(extParts[1], out var extMinor))
+        int extMinor = 0;
+        if (!int.TryParse(extParts[0], out var extMajor) || (extParts.Length > 1 && !int.TryParse(extParts[1], out extMinor)))
             return false;
 
         return extMajor == hostMajor && extMinor <= hostMinor;

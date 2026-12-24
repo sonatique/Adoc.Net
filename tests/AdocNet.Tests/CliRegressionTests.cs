@@ -144,6 +144,15 @@ public class CliRegressionTests
         Assert.That(warnings, Has.Some.Contains("API version"));
     }
 
+    // A manifest that names only the major version loaded before the version was checked.
+    [TestCase("1", true)]
+    [TestCase("1.0", true)]
+    [TestCase("2", false)]
+    [TestCase("1.9", false)]
+    [TestCase("one", false)]
+    public void Api_version_without_a_minor_part_counts_as_minor_zero(string extensionVersion, bool compatible)
+        => Assert.That(ExtensionDirectoryLoader.IsApiVersionCompatible("1.0", extensionVersion), Is.EqualTo(compatible));
+
     // ── Images resolve next to the input file ────────────────────────────
 
     [Test]

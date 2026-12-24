@@ -4,6 +4,9 @@ internal sealed class WatchCommand(ConvertCommand convertCommand, ConsoleLogger 
 {
     private const int DebounceMs = 300;
 
+    // The watcher raises events on pool threads, and two saved includes rebuild one output file.
+    private readonly object _buildLock = new();
+
     /// <summary>Run the initial build (same as non-watch mode).</summary>
     public int RunInitialBuild(CliArgs.Run run)
     {
@@ -90,7 +93,7 @@ internal sealed class WatchCommand(ConvertCommand convertCommand, ConsoleLogger 
 
         try
         {
-            RebuildFile(filePath, run);
+            lock (_buildLock) RebuildFile(filePath, run);
         }
         catch (Exception ex)
         {

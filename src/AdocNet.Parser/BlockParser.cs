@@ -5527,13 +5527,13 @@ internal static class BlockParser
     {
         if (attributes.Count == 0 || !value.Contains('{'))
             return value;
-        var expanded = InlineParser.ExpandAttributes(value, attributes);
+        var expanded = InlineParser.ExpandAttributes(value, attributes, maxLength: MaxExpandedAttributeLength);
         if (expanded.Length <= MaxExpandedAttributeLength)
             return expanded;
 
         diagnostics?.Add(new Diagnostic(
             DiagnosticSeverity.Warning,
-            $"Attribute value is {expanded.Length} characters long once its references are expanded; the references are kept as written",
+            $"Attribute value is longer than {MaxExpandedAttributeLength} characters once its references are expanded; the references are kept as written",
             new SourceRange(new(lineNumber, 1), new(lineNumber, 1))));
         return value;
     }

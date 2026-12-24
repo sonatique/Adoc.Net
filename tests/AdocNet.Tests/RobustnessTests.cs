@@ -434,6 +434,21 @@ public class RobustnessTests
     }
 
     [Test]
+    public void Attribute_made_of_thousands_of_long_references_is_never_built()
+    {
+        var source = ":a: " + new string('x', 60000) + "\n:b: " + string.Concat(Enumerable.Repeat("{a}", 5000)) + "\n\nText.\n";
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var result = BlockParser.Parse(source);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.That(result.Document.Attributes["b"], Has.Length.EqualTo(15000), "kept as written");
+        Assert.That(result.Diagnostics.Select(d => d.Message), Has.Some.Contains("references are kept as written"));
+        // Expanded in full it is 300 million characters, 600 MB.
+        Assert.That(allocated, Is.LessThan(64L * 1024 * 1024));
+    }
+
+    [Test]
     public void Html_renders_a_footnote_inside_a_footnote()
     {
         var doc = AdocParser.Parse("Text footnote:[outer footnote:[inner]].").Document;

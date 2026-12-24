@@ -1122,7 +1122,10 @@ internal static class InlineParser
     // When incrementCounters is false, {counter:name} references expand to their next value but
     // the counter state is NOT mutated. Used by callers that expand a line speculatively (e.g. to
     // test whether it is a block macro) and would otherwise double-increment counters.
-    internal static string ExpandAttributes(string text, IReadOnlyDictionary<string, string> attributes, bool incrementCounters = true)
+    // maxLength: expansion stops once the result is longer than this; the rest is copied as
+    // written. For a caller that throws away a result over its limit and must not build it first.
+    internal static string ExpandAttributes(string text, IReadOnlyDictionary<string, string> attributes, bool incrementCounters = true,
+        int maxLength = int.MaxValue)
     {
         // Fast path: if no '{' exists, nothing to expand.
         if (!text.Contains('{')) return text;
@@ -1133,6 +1136,7 @@ internal static class InlineParser
         for (int i = 0; i < text.Length; i++)
         {
             if (text[i] != '{') continue;
+            if (sb.Length > maxLength) break;
 
             // Backslash-escaped brace: \{ → literal { (skip expansion, consume backslash)
             if (i > 0 && text[i - 1] == '\\')

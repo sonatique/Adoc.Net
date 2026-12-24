@@ -84,14 +84,19 @@ public sealed class IncrementalHtmlRenderer
         var spliced = SpliceModifiedSections(newDoc, previousHtml, diff, options);
 
         // Footnotes are numbered through the page and listed at its end, outside every section.
-        return spliced.Contains("_footnotedef_") ? FullRender(newDoc, options) : spliced;
+        // The number in a block caption counts the captions before it, and a cross reference
+        // shows the title of a section the edit may have changed.
+        // ponytail: any titled block or link to an anchor of the page gives up the splice, also
+        // where it would have been right. Compare the counters and the titles if that is too slow.
+        bool wholePage = spliced.Contains("_footnotedef_") || spliced.Contains("class=\"title\">") || spliced.Contains("<a href=\"#");
+        return wholePage ? FullRender(newDoc, options) : spliced;
     }
 
     /// <summary>
     /// True when a section cannot be rendered on its own and pasted in by its index: numbered
-    /// sections and a table of contents take their content from the whole page, and blocks
-    /// before the first section go in a preamble wrapper after which the markers count from 0
-    /// again, so an index names two places.
+    /// sections, appendix letters, the part numbers of a book and a table of contents take their
+    /// content from the whole page, and blocks before the first section go in a preamble wrapper
+    /// after which the markers count from 0 again, so an index names two places.
     /// </summary>
     private static bool SectionsDependOnThePage(DocumentNode doc)
     {
@@ -101,8 +106,13 @@ public sealed class IncrementalHtmlRenderer
         bool blockBefore = false;
         foreach (var child in doc.Children)
         {
-            if (child is SectionNode) return blockBefore;
-            blockBefore = true;
+            if (child is not SectionNode section)
+            {
+                blockBefore = true;
+                continue;
+            }
+            if (blockBefore || section.Level == 0 || string.Equals(section.Style, "appendix", StringComparison.OrdinalIgnoreCase))
+                return true;
         }
         return false;
     }
