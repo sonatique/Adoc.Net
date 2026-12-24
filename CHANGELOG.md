@@ -5,6 +5,47 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- **CLI** (`adocnet`): diagram blocks are rendered through the Kroki web
+  service only when asked for with `-r asciidoctor-kroki`. Without it they stay
+  listings and a note says so. Before, any `[plantuml]`, `[mermaid]`, … block
+  sent its source to `https://kroki.io` unless `--safe-mode secure` was given.
+- **CLI**: a write that fails (missing folder, no permission) ends with exit
+  code 1. It printed the error and returned 0.
+- **Extensions** (`ExtensionDirectoryLoader`): an installed extension whose
+  `apiVersion` does not match the host is skipped with a warning. It was loaded
+  and only `ext status` reported the mismatch.
+
+### Fixed
+
+- **CLI** (`ext remove`, `ext install --force`): the extension name must be a
+  plain folder name under the extensions directory. A path, `..` or a name
+  taken from a manifest could delete a folder anywhere on disk.
+- **CLI**: PDF and EPUB carry their images, and `-a data-uri` and docinfo files
+  work: the converters now get the folder of the converted file as base
+  directory.
+- **CLI** (`--watch`): a changed include rebuilds the watched document instead
+  of overwriting its output with the include alone; a file named without a
+  folder no longer fails to rebuild.
+- **Extensions** (`ExtensionRegistry`): installing or removing an extension no
+  longer turns the disabled ones back on.
+- **Parser** (`IncludeExpander`): in safe mode a nested include is checked
+  against the folder of the top document, not the folder of the file that
+  contains it, so `chapters/one.adoc` can include `../shared/note.adoc`.
+- **Parser** (`IncludeExpander`): an `include::` under `ifdef`/`ifndef` is
+  expanded when the condition names several attributes (`a,b`, `a+b`), a
+  built-in attribute, or one set in an earlier include. It was left in the
+  output as text. An attribute in an include path takes the value set above the
+  directive, not the last one in the file.
+- **Parser** (`InlineParser`): inline nesting stops at 32 levels; deeper text is
+  kept as plain text. Six hundred nested `footnote:[` ended the process with a
+  stack overflow.
+- **Parser** (`BlockParser`): an attribute whose value passes 65,536 characters
+  once its references are expanded keeps the references as written and reports
+  a warning. A chain of definitions that each double the previous one used
+  gigabytes of memory.
+
 ## [1.0.56] - 2026-12-09
 
 ### Fixed

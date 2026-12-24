@@ -394,4 +394,42 @@ public class RobustnessTests
         // Document title is suppressed in embedded mode (FullDocument=false).
         Assert.That(html, Is.EqualTo(""));
     }
+
+    // ── Limits on nesting and growth ─────────────────────────────────────
+
+    [Test]
+    public void Footnotes_nested_thousands_deep_parse_without_exhausting_the_stack()
+    {
+        const int depth = 5000;
+        var text = string.Concat(Enumerable.Repeat("footnote:[", depth)) + "end" + new string(']', depth);
+
+        var inlines = InlineParser.Parse(text);
+
+        Assert.That(inlines, Has.Count.EqualTo(1));
+        Assert.That(inlines[0], Is.InstanceOf<FootnoteInlineNode>());
+    }
+
+    [Test]
+    public void Footnote_inside_a_footnote_still_parses_as_a_footnote()
+    {
+        var inlines = InlineParser.Parse("footnote:[outer footnote:[inner]]");
+
+        var outer = (FootnoteInlineNode)inlines[0];
+        Assert.That(outer.Inlines.OfType<FootnoteInlineNode>().Single().Text, Is.EqualTo("inner"));
+    }
+
+    [Test]
+    public void Attribute_that_doubles_with_every_definition_stops_growing()
+    {
+        var source = new System.Text.StringBuilder(":a0: 0123456789\n");
+        for (int i = 1; i <= 40; i++)
+            source.Append($":a{i}: {{a{i - 1}}}{{a{i - 1}}}\n");
+        source.Append("\nText.\n");
+
+        var result = BlockParser.Parse(source.ToString());
+
+        Assert.That(result.Document.Attributes.Values.Max(v => v.Length), Is.LessThanOrEqualTo(65536));
+        Assert.That(result.Document.Attributes["a5"], Has.Length.EqualTo(320));
+        Assert.That(result.Diagnostics.Select(d => d.Message), Has.Some.Contains("references are kept as written"));
+    }
 }

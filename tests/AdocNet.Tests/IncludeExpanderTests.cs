@@ -754,6 +754,74 @@ public class IncludeExpanderTests
         Assert.That(last.IsSynthetic, Is.False);
     }
 
+    // ── Safe mode across nested includes ─────────────────────────────────────
+
+    private static ExpandResult ExpandSafe(string text, DictReader reader) =>
+        IncludeExpander.Expand(text, BaseDir, reader, IncludeExpander.DefaultMaxDepth,
+            attributes: null, allowUriRead: false, SafeMode.Safe);
+
+    [Test]
+    public void Safe_mode_lets_a_nested_include_reach_a_sibling_folder_of_the_document()
+    {
+        var reader = new DictReader()
+            .Add(Path.Combine(BaseDir, "chapters", "one.adoc"), "include::../shared/note.adoc[]")
+            .Add(Path.Combine(BaseDir, "shared", "note.adoc"), "Shared note.");
+
+        var result = ExpandSafe("include::chapters/one.adoc[]", reader);
+
+        Assert.That(result.Text, Is.EqualTo("Shared note."));
+        Assert.That(result.Diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void Safe_mode_stops_a_nested_include_that_leaves_the_document_folder()
+    {
+        var reader = new DictReader()
+            .Add(Path.Combine(BaseDir, "chapters", "one.adoc"), "include::../../outside/secret.adoc[]")
+            .Add("/outside/secret.adoc", "Secret.");
+
+        var result = ExpandSafe("include::chapters/one.adoc[]", reader);
+
+        Assert.That(result.Text, Does.Not.Contain("Secret."));
+        Assert.That(result.Diagnostics.Select(d => d.Message), Has.Some.Contains("blocked by safe mode"));
+    }
+
+    // ── Includes under a conditional ─────────────────────────────────────────
+
+    [TestCase("ifdef::flag[]", ":flag:", true, TestName = "Include_under_ifdef_sees_an_attribute_set_by_an_earlier_include")]
+    [TestCase("ifdef::missing,flag[]", ":flag:", true, TestName = "Include_under_ifdef_with_any_of_two_names")]
+    [TestCase("ifdef::missing+flag[]", ":flag:", false, TestName = "Include_under_ifdef_with_all_of_two_names_one_missing")]
+    [TestCase("ifdef::backend[]", "", true, TestName = "Include_under_ifdef_sees_a_built_in_attribute")]
+    [TestCase("ifndef::flag[]", ":flag:", false, TestName = "Include_under_ifndef_sees_an_attribute_set_by_an_earlier_include")]
+    public void Include_under_a_conditional(string directive, string attrsFile, bool expanded)
+    {
+        var reader = new DictReader()
+            .Add(Path.Combine(BaseDir, "attrs.adoc"), attrsFile)
+            .Add(Path.Combine(BaseDir, "part.adoc"), "Part.");
+        var text = $"include::attrs.adoc[]\n\n{directive}\ninclude::part.adoc[]\nendif::[]";
+
+        var result = IncludeExpander.Expand(text, BaseDir, reader);
+
+        Assert.That(result.Text.Contains("Part."), Is.EqualTo(expanded));
+        // The expander and the conditional pass must agree: a raw directive never reaches the output.
+        var parsed = AdocParser.Parse(text, new ParseOptions { BaseDirectory = BaseDir, IncludeReader = reader });
+        var html = new AdocNet.Converters.Html.HtmlRenderer().RenderToString(parsed.Document);
+        Assert.That(html, Does.Not.Contain("include::"));
+        Assert.That(html.Contains("Part."), Is.EqualTo(expanded));
+    }
+
+    [Test]
+    public void Attribute_in_an_include_path_takes_the_value_set_above_it()
+    {
+        var reader = new DictReader()
+            .Add(Path.Combine(BaseDir, "a", "x.adoc"), "From a.")
+            .Add(Path.Combine(BaseDir, "b", "x.adoc"), "From b.");
+
+        var result = IncludeExpander.Expand(":dir: a\ninclude::{dir}/x.adoc[]\n:dir: b\ninclude::{dir}/x.adoc[]", BaseDir, reader);
+
+        Assert.That(result.Text, Is.EqualTo(":dir: a\nFrom a.\n:dir: b\nFrom b."));
+    }
+
     /// <summary>Reader that throws IOException on Read to simulate I/O failures.</summary>
     private sealed class ThrowingReader : IIncludeReader
     {

@@ -136,15 +136,46 @@ internal static class InlineParser
         return end <= endIndex ? end : -1;
     }
 
+    // Macros that parse their own text (a footnote inside a footnote, …) nest without limit
+    // in the source. Past this depth the remaining text is kept as plain text, so a hostile
+    // document cannot overflow the stack. Mirrors BlockParser.MaxBlockNestingDepth.
+    private const int MaxInlineNestingDepth = 32;
+    [ThreadStatic] private static int _inlineDepth;
+
+    private static List<InlineNode> ParseInlines(
+        string text, int startIndex, int endIndex,
+        ActiveMarkers activeMarkers, bool doFormatting, bool doMacros, bool doReplacements, bool doPostReplacements,
+        bool doExperimental = false, IReadOnlyDictionary<string, string>? linkAttributes = null)
+    {
+        if (_inlineDepth >= MaxInlineNestingDepth)
+        {
+            var plainOnly = new List<InlineNode>();
+            FlushPlain(plainOnly, new StringBuilder(text, startIndex, endIndex - startIndex, endIndex - startIndex),
+                doReplacements, doPostReplacements, text, endIndex);
+            return plainOnly;
+        }
+
+        _inlineDepth++;
+        try
+        {
+            return ParseInlinesCore(text, startIndex, endIndex, activeMarkers, doFormatting, doMacros,
+                doReplacements, doPostReplacements, doExperimental, linkAttributes);
+        }
+        finally
+        {
+            _inlineDepth--;
+        }
+    }
+
     /// <summary>
     /// Recursive inline parser. Scans from <paramref name="startIndex"/> to <paramref name="endIndex"/>
     /// within <paramref name="text"/>, respecting <paramref name="activeMarkers"/> to prevent
     /// self-nesting of formatting markers.
     /// </summary>
-    private static List<InlineNode> ParseInlines(
+    private static List<InlineNode> ParseInlinesCore(
         string text, int startIndex, int endIndex,
         ActiveMarkers activeMarkers, bool doFormatting, bool doMacros, bool doReplacements, bool doPostReplacements,
-        bool doExperimental = false, IReadOnlyDictionary<string, string>? linkAttributes = null)
+        bool doExperimental, IReadOnlyDictionary<string, string>? linkAttributes)
     {
         var nodes = new List<InlineNode>();
         var plain = new StringBuilder();

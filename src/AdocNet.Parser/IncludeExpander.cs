@@ -118,16 +118,22 @@ internal static class IncludeExpander
 
         // First pass: build preliminary attribute map from document attribute definitions.
         var attrMap = BuildAttributeMap(text, attributes);
+        var lockedNames = attributes is null
+            ? null
+            : new HashSet<string>(attributes.Keys, StringComparer.OrdinalIgnoreCase);
 
         var (expanded, origins) = ExpandRecursive(
-            text, baseDirectory, sourceFile, lineMap: null, reader, diagnostics, visitedPaths,
-            0, maxDepth, attrMap, allowUriRead, safeMode);
+            text, baseDirectory, baseDirectory, sourceFile, lineMap: null, reader, diagnostics, visitedPaths,
+            0, maxDepth, attrMap, lockedNames, allowUriRead, safeMode);
         return new ExpandResult(expanded, diagnostics, origins);
     }
 
+    // baseDirectory resolves relative paths and moves to each included file's folder.
+    // jailDirectory is the top document's folder: the safe-mode limit for every level.
     private static (string Text, List<LineOrigin> Origins) ExpandRecursive(
         string text,
         string baseDirectory,
+        string jailDirectory,
         string? currentFile,
         int[]? lineMap,
         IIncludeReader reader,
@@ -135,7 +141,8 @@ internal static class IncludeExpander
         HashSet<string> visitedPaths,
         int currentDepth,
         int maxDepth,
-        IReadOnlyDictionary<string, string>? attributes,
+        Dictionary<string, string> attributes,
+        HashSet<string>? lockedNames,
         bool allowUriRead = false,
         SafeMode safeMode = SafeMode.Unsafe)
     {
@@ -200,6 +207,8 @@ internal static class IncludeExpander
             var match = IncludePattern.Match(line);
             if (!match.Success)
             {
+                // An entry in an included file counts for the conditionals and paths after it.
+                ConditionalPreprocessor.TryApplyAttributeEntry(line, attributes, lockedNames);
                 EmitLine(i, line);
                 continue;
             }
@@ -374,8 +383,8 @@ internal static class IncludeExpander
                     urlContent = ApplyLevelOffset(urlContent, levelOffset.Value);
 
                 var urlNested = ExpandRecursive(
-                    urlContent, baseDirectory, rawPath, urlLineMap, reader, diagnostics, visitedPaths,
-                    currentDepth + 1, maxDepth, attributes, allowUriRead, safeMode);
+                    urlContent, baseDirectory, jailDirectory, rawPath, urlLineMap, reader, diagnostics, visitedPaths,
+                    currentDepth + 1, maxDepth, attributes, lockedNames, allowUriRead, safeMode);
 
                 var (urlBlock, urlBlockOrigins) = TrimTrailingNewlines(urlNested.Text, urlNested.Origins);
                 EmitBlock(i, urlBlock, urlBlockOrigins);
@@ -389,7 +398,7 @@ internal static class IncludeExpander
                 rawPath = AttributeRefPattern.Replace(rawPath, m =>
                 {
                     var attrName = m.Groups[1].Value;
-                    if (attributes is not null && attributes.TryGetValue(attrName, out var val))
+                    if (attributes.TryGetValue(attrName, out var val))
                         return val;
                     hasUndefined = true;
                     return m.Value; // leave as-is
@@ -427,7 +436,7 @@ internal static class IncludeExpander
             // ── Safe mode: restrict to base directory ──
             if (safeMode >= SafeMode.Safe)
             {
-                if (!IsWithinBaseDirectory(resolvedPath, baseDirectory))
+                if (!IsWithinBaseDirectory(resolvedPath, jailDirectory))
                 {
                     diagnostics.Add(new Diagnostic(
                         DiagnosticSeverity.Warning,
@@ -570,8 +579,8 @@ internal static class IncludeExpander
             var includeDir = Path.GetDirectoryName(resolvedPath) ?? baseDirectory;
 
             var nested = ExpandRecursive(
-                includeContent, includeDir, resolvedPath, includeLineMap, reader, diagnostics, visitedPaths,
-                currentDepth + 1, maxDepth, attributes, allowUriRead, safeMode);
+                includeContent, includeDir, jailDirectory, resolvedPath, includeLineMap, reader, diagnostics, visitedPaths,
+                currentDepth + 1, maxDepth, attributes, lockedNames, allowUriRead, safeMode);
 
             // Remove trailing newline from included content to avoid double-blank-lines.
             var (block, blockOrigins) = TrimTrailingNewlines(nested.Text, nested.Origins);
@@ -627,7 +636,7 @@ internal static class IncludeExpander
     /// include directives should be expanded. The conditional lines themselves
     /// are always passed through (ConditionalPreprocessor handles them later).
     /// </summary>
-    private static bool TryHandleConditional(string line, Stack<bool> condStack, IReadOnlyDictionary<string, string>? attributes)
+    private static bool TryHandleConditional(string line, Stack<bool> condStack, Dictionary<string, string> attributes)
     {
         // endif::[] or endif::name[]
         if (line.StartsWith("endif::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]", StringComparison.Ordinal))
@@ -640,8 +649,7 @@ internal static class IncludeExpander
         if (line.StartsWith("ifdef::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]", StringComparison.Ordinal))
         {
             var attrName = ExtractConditionalAttribute(line, "ifdef::".Length);
-            bool active = attributes?.ContainsKey(attrName) == true;
-            condStack.Push(active);
+            condStack.Push(ConditionalPreprocessor.EvaluateAttributeCondition(attrName, attributes));
             return true;
         }
 
@@ -649,8 +657,7 @@ internal static class IncludeExpander
         if (line.StartsWith("ifndef::", StringComparison.Ordinal) && line.TrimEnd().EndsWith("[]", StringComparison.Ordinal))
         {
             var attrName = ExtractConditionalAttribute(line, "ifndef::".Length);
-            bool active = attributes?.ContainsKey(attrName) != true;
-            condStack.Push(active);
+            condStack.Push(!ConditionalPreprocessor.EvaluateAttributeCondition(attrName, attributes));
             return true;
         }
 
@@ -884,13 +891,15 @@ internal static class IncludeExpander
 
     /// <summary>
     /// Scans input text for <c>:name: value</c> attribute definitions and merges them
-    /// with API-provided attributes. API-provided attributes take precedence.
+    /// with the built-in defaults and the API-provided attributes, so conditionals see
+    /// the same names here as in <see cref="ConditionalPreprocessor"/>.
+    /// API-provided attributes take precedence.
     /// </summary>
     private static Dictionary<string, string> BuildAttributeMap(
         string text,
         IReadOnlyDictionary<string, string>? apiAttributes)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var map = BlockParser.GetDefaultAttributes();
 
         // Scan document for attribute definitions
         var lines = TextUtility.SplitLines(text);

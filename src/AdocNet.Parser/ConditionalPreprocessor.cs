@@ -320,7 +320,7 @@ internal static class ConditionalPreprocessor
     /// Evaluates an attribute condition expression (the part between :: and [).
     /// Supports: single attribute, comma-separated (OR/any), plus-separated (AND/all).
     /// </summary>
-    private static bool EvaluateAttributeCondition(
+    internal static bool EvaluateAttributeCondition(
         string attrExpr, IReadOnlyDictionary<string, string> attributes)
     {
         // OR: a,b,c — any attribute set
@@ -484,7 +484,7 @@ internal static class ConditionalPreprocessor
     /// (the line is still recognized as an attribute entry but the value is not applied).
     /// Returns <c>true</c> if the line was an attribute entry (set or unset).
     /// </summary>
-    private static bool TryApplyAttributeEntry(string line, Dictionary<string, string> attributes,
+    internal static bool TryApplyAttributeEntry(string line, Dictionary<string, string> attributes,
         HashSet<string>? lockedNames)
     {
         if (line.Length < 3 || line[0] != ':')
