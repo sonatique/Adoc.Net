@@ -11,7 +11,7 @@ internal sealed class WatchCommand(ConvertCommand convertCommand, ConsoleLogger 
             return convertCommand.ConvertDirectory(run);
 
         // In watch mode for a single file, always write to a file (not stdout)
-        var outputPath = run.OutputPath ?? Path.ChangeExtension(run.InputPath, FormatExtension(run.Format));
+        var outputPath = run.OutputPath ?? Path.ChangeExtension(run.InputPath, Program.FormatExtension(run.Format));
         return convertCommand.ConvertFile(run.InputPath, outputPath, run);
     }
 
@@ -23,7 +23,7 @@ internal sealed class WatchCommand(ConvertCommand convertCommand, ConsoleLogger 
         if (Directory.Exists(run.InputPath))
         {
             // Directory mode: resolve output path relative to input dir
-            var ext = FormatExtension(run.Format);
+            var ext = Program.FormatExtension(run.Format);
             if (run.OutDir is not null)
             {
                 var relative = Path.GetRelativePath(run.InputPath, filePath);
@@ -39,7 +39,7 @@ internal sealed class WatchCommand(ConvertCommand convertCommand, ConsoleLogger 
             // Single file mode: the watcher reports every .adoc in the folder, and any of them may
             // be an include of the watched document. Rebuild that document, not the changed file.
             filePath = run.InputPath;
-            outputPath = run.OutputPath ?? Path.ChangeExtension(filePath, FormatExtension(run.Format));
+            outputPath = run.OutputPath ?? Path.ChangeExtension(filePath, Program.FormatExtension(run.Format));
         }
 
         // A bare file name ("book.html") has an empty directory part, not a null one.
@@ -97,15 +97,4 @@ internal sealed class WatchCommand(ConvertCommand convertCommand, ConsoleLogger 
             logger.LogFailure(filePath, ex.Message);
         }
     }
-
-    private static string FormatExtension(OutputFormat format) => format switch
-    {
-        OutputFormat.Html => ".html",
-        OutputFormat.Pdf => ".pdf",
-        OutputFormat.DocBook => ".xml",
-        OutputFormat.Epub => ".epub",
-        OutputFormat.Man => ".1",
-        OutputFormat.Revealjs => ".html",
-        _ => ".html",
-    };
 }

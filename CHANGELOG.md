@@ -25,6 +25,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Extensions** (`ExtensionDirectoryLoader`): an installed extension whose
   `apiVersion` does not match the host is skipped with a warning. It was loaded
   and only `ext status` reported the mismatch.
+- **CLI** (`ext status`): uses the loader's API-version test, so an `apiVersion`
+  that is not `major.minor` is reported as incompatible, as loading treats it.
+- **CLI** (`adocnet.json`): the keys `allowUriRead` and `includeMaxDepth` are
+  gone. Nothing read them; a file that still has them loads as before.
 
 ### Fixed
 

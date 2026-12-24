@@ -99,23 +99,12 @@ internal sealed class ConvertCommand(ConsoleLogger logger)
 
     private static string ResolveOutputPath(string inputFile, string inputDir, string? outDir, OutputFormat format)
     {
-        var ext = FormatExtension(format);
+        var ext = Program.FormatExtension(format);
         if (outDir is null)
             return Path.ChangeExtension(inputFile, ext);
         var relative = Path.GetRelativePath(inputDir, inputFile);
         return Path.Combine(outDir, Path.ChangeExtension(relative, ext));
     }
-
-    private static string FormatExtension(OutputFormat format) => format switch
-    {
-        OutputFormat.Html => ".html",
-        OutputFormat.Pdf => ".pdf",
-        OutputFormat.DocBook => ".xml",
-        OutputFormat.Epub => ".epub",
-        OutputFormat.Man => ".1",
-        OutputFormat.Revealjs => ".html",
-        _ => ".html",
-    };
 
     internal static string FormatDiagnostic(Diagnostic diag)
     {

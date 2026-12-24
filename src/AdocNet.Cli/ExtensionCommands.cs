@@ -436,22 +436,12 @@ internal sealed class ExtensionCommands
                 continue;
             }
 
-            // Check API version compatibility using simple major.minor comparison
-            if (manifest.ApiVersion is not null)
+            // The loader's own test, so status reports what loading will do.
+            if (!ExtensionDirectoryLoader.IsApiVersionCompatible(AdocEngine.ExtensionApiVersion, manifest.ApiVersion))
             {
-                var hostParts = AdocEngine.ExtensionApiVersion.Split('.');
-                var extParts = manifest.ApiVersion.Split('.');
-                if (hostParts.Length >= 2 && extParts.Length >= 2 &&
-                    int.TryParse(hostParts[0], out var hMaj) && int.TryParse(hostParts[1], out var hMin) &&
-                    int.TryParse(extParts[0], out var eMaj) && int.TryParse(extParts[1], out var eMin))
-                {
-                    if (eMaj != hMaj || eMin > hMin)
-                    {
-                        results.Add((manifest.Name, manifest.Version, ExtensionState.Incompatible,
-                            $"Requires API version {manifest.ApiVersion}"));
-                        continue;
-                    }
-                }
+                results.Add((manifest.Name, manifest.Version, ExtensionState.Incompatible,
+                    $"Requires API version {manifest.ApiVersion}"));
+                continue;
             }
 
             // Try loading the entry DLL

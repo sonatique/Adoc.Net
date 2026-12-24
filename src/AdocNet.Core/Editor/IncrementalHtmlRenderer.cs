@@ -33,7 +33,7 @@ public sealed class IncrementalHtmlRenderer
     /// <param name="oldDoc">The previous document AST.</param>
     /// <param name="newDoc">The new document AST.</param>
     /// <param name="previousHtml">The full HTML from the previous render (with section markers).</param>
-    /// <param name="options">Render options. EnableIncrementalMarkers is forced to true.</param>
+    /// <param name="options">Render options. The caller turns the section markers on in them (HtmlRenderOptions.EnableIncrementalMarkers).</param>
     /// <returns>Updated HTML with changed sections re-rendered.</returns>
     public string Render(
         DocumentNode oldDoc,
@@ -189,33 +189,8 @@ public sealed class IncrementalHtmlRenderer
     private string RenderToString(DocumentNode doc, RenderOptions? options)
     {
         using var ms = new MemoryStream();
-        var renderOptions = EnsureMarkers(options);
-        _renderer.Render(doc, ms, renderOptions);
+        _renderer.Render(doc, ms, options ?? RenderOptions.Default);
         return Encoding.UTF8.GetString(ms.ToArray());
-    }
-
-    private static RenderOptions EnsureMarkers(RenderOptions? options)
-    {
-        // We need EnableIncrementalMarkers = true. Since HtmlRenderOptions is in
-        // a different assembly, we use duck-typing via reflection to set it.
-        // If the option is already set, return as-is.
-        if (options is null)
-            return new RenderOptions();
-
-        // Check if it's already an HtmlRenderOptions with markers enabled
-        // by checking the property via reflection (to avoid assembly coupling)
-        var type = options.GetType();
-        var markerProp = type.GetProperty("EnableIncrementalMarkers");
-        if (markerProp is not null)
-        {
-            var current = markerProp.GetValue(options);
-            if (current is true)
-                return options;
-        }
-
-        // Return options as-is — the caller should ensure markers are enabled.
-        // This avoids coupling AdocNet.Core to AdocNet.Converters.Html.
-        return options;
     }
 
     private static bool HasMetadataChanged(DocumentNode oldDoc, DocumentNode newDoc)

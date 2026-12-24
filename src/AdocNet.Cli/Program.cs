@@ -156,14 +156,7 @@ public static class Program
                 else
                 {
                     styled = true;
-                    theme = themeStr.ToLowerInvariant() switch
-                    {
-                        "default" => HtmlTheme.Default,
-                        "asciidoctor" => HtmlTheme.Asciidoctor,
-                        "clean" => HtmlTheme.Clean,
-                        "github" => HtmlTheme.Github,
-                        _ => HtmlTheme.None,
-                    };
+                    theme = ParseTheme(themeStr) ?? HtmlTheme.None;
                     if (theme == HtmlTheme.None)
                         return new CliArgs.Error($"Unknown theme: {themeStr}. Available themes: default, asciidoctor, clean, github.");
                 }
@@ -396,14 +389,7 @@ public static class Program
             {
                 if (i + 1 >= args.Length)
                     return new CliArgs.Error("Option --theme requires a theme name.");
-                theme = args[++i].ToLowerInvariant() switch
-                {
-                    "default" => HtmlTheme.Default,
-                    "asciidoctor" => HtmlTheme.Asciidoctor,
-                    "clean" => HtmlTheme.Clean,
-                    "github" => HtmlTheme.Github,
-                    _ => HtmlTheme.None,
-                };
+                theme = ParseTheme(args[++i]) ?? HtmlTheme.None;
                 if (theme == HtmlTheme.None)
                     return new CliArgs.Error("Unknown theme. Available: default, asciidoctor, clean, github.");
                 continue;
@@ -424,7 +410,17 @@ public static class Program
         return new CliArgs.Preview(inputPath, port, noOpen, Styled: true, theme, recursive);
     }
 
-    private static string FormatExtension(OutputFormat format) => format switch
+    /// <summary>The theme of that name, as <c>--theme</c> and the config file spell it; null when unknown.</summary>
+    internal static HtmlTheme? ParseTheme(string name) => name.ToLowerInvariant() switch
+    {
+        "default" => HtmlTheme.Default,
+        "asciidoctor" => HtmlTheme.Asciidoctor,
+        "clean" => HtmlTheme.Clean,
+        "github" => HtmlTheme.Github,
+        _ => null,
+    };
+
+    internal static string FormatExtension(OutputFormat format) => format switch
     {
         OutputFormat.Html => ".html",
         OutputFormat.Pdf => ".pdf",
