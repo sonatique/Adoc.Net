@@ -1101,4 +1101,11 @@ public class RevealjsCrossCuttingTests
         Assert.That(sectionCount, Is.EqualTo(2),
             $"Expected 2 sections (title + 1 slide), got {sectionCount}");
     }
+
+    [Test]
+    public void Table_colgroup_has_a_col_for_each_spanned_column()
+    {
+        var html = Render("= T\n\n== S\n\n|===\n| a 2+| b\n| c | d | e\n|===\n");
+        Assert.That(html, Does.Contain("<colgroup>\n<col>\n</col>\n<col>\n</col>\n<col>\n</col>\n</colgroup>"));
+    }
 }

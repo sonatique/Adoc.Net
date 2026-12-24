@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 
 namespace AdocNet.Importers.Html;
 
@@ -203,6 +204,8 @@ internal sealed class HtmlConverter
 
         if (name == "div" && e.ClassList.Contains("admonitionblock") && Admonition(e, listDepth) is { } admonition)
             return [WithAnchor(e, admonition)];
+        if (e.ClassList.Contains("markdown-alert") && Alert(e, listDepth) is { } alert)
+            return [WithAnchor(e, alert)];
         if (name == "div" && e.ClassList.Contains("hdlist") && HorizontalList(e) is { } horizontal)
             return [WithAnchor(e, horizontal)];
 
@@ -231,7 +234,20 @@ internal sealed class HtmlConverter
     private string? Admonition(IElement e, int listDepth)
     {
         var label = AdmonitionLabels.FirstOrDefault(e.ClassList.Contains);
-        if (label is null || e.QuerySelector("td.content") is not { } content) return null;
+        return label is null || e.QuerySelector("td.content") is not { } content ? null : Admonition(label, content, listDepth);
+    }
+
+    /// <summary>GitHub's <c>.markdown-alert</c> (a title paragraph, then the content) as an AsciiDoc admonition block.</summary>
+    private string? Alert(IElement e, int listDepth)
+    {
+        var label = AdmonitionLabels.FirstOrDefault(l => e.ClassList.Contains("markdown-alert-" + l));
+        if (label is null) return null;
+        e.QuerySelector(".markdown-alert-title")?.Remove();
+        return Admonition(label, e, listDepth);
+    }
+
+    private string Admonition(string label, IElement content, int listDepth)
+    {
         var body = string.Join("\n\n", Blocks(content, listDepth));
         R.Mapped();
         var d = AsciiDocBuilder.Delimiter('=', body);
@@ -419,7 +435,8 @@ internal sealed class HtmlConverter
 
     private string ImageAttributes(IElement img)
     {
-        var parts = new List<string> { AsciiDocBuilder.MacroText(img.GetAttribute("alt") ?? "") };
+        var alt = AsciiDocBuilder.MacroText(img.GetAttribute("alt") ?? "");
+        var parts = new List<string> { alt.Contains(',') ? "\"" + alt.Replace('"', '\'') + "\"" : alt };
         string? width = Dimension(img.GetAttribute("width")), height = Dimension(img.GetAttribute("height"));
         if (width is not null) parts.Add(width);
         if (height is not null) { if (width is null) parts.Add(""); parts.Add(height); }
@@ -427,8 +444,16 @@ internal sealed class HtmlConverter
         return string.Join(",", parts);
     }
 
-    private static string? Dimension(string? value) =>
-        value is not null && Regex.IsMatch(value.Trim(), @"^\d+(\.\d+)?(px)?$") ? value.Trim().Replace("px", "") : null;
+    /// <summary>
+    /// The image that <paramref name="html"/> is, when it is one <c>&lt;img&gt;</c> tag and nothing else: Markdown has no
+    /// other way to give an image its size.
+    /// </summary>
+    internal static IElement? ImageTag(string html) =>
+        Regex.IsMatch(html, @"^\s*<img\s(?:[^<>""']|""[^""]*""|'[^']*')*>\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            && new HtmlParser().ParseDocument(html).QuerySelector("img") is { } image && !string.IsNullOrWhiteSpace(image.GetAttribute("src")) ? image : null;
+
+    internal static string? Dimension(string? value) =>
+        value is not null && Regex.IsMatch(value.Trim(), @"^\d+(\.\d+)?(px|%)?$") ? value.Trim().Replace("px", "") : null;
 
     private string? BlockImage(IElement img, string? link, string? caption = null)
     {

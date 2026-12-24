@@ -99,4 +99,34 @@ public class DescriptionListTests
         Assert.That(html, Does.Contain("<dt class=\"hdlist1\"><strong>bold</strong></dt>"));
         Assert.That(html, Does.Contain("<em>italic</em>"));
     }
+
+    /// <summary>An attribute line, an anchor, a title or a comment after a blank line starts a list of its own, as in Asciidoctor.</summary>
+    [TestCase("[#two,reftext=\"second\"]")]
+    [TestCase("[[two]]")]
+    [TestCase("[.wide]")]
+    [TestCase(".Title")]
+    [TestCase("//-")]
+    [TestCase("// first\n// second")]
+    [TestCase("////\nhidden\n////")]
+    public void List_AfterASeparatingLine_IsAListOfItsOwn(string line)
+    {
+        var document = BlockParser.Parse($"[#one]\nOne::\nText one.\n\n{line}\nTwo::\nText two.\n").Document;
+
+        var lists = document.Children.OfType<DescriptionListNode>().ToList();
+        Assert.That(lists, Has.Count.EqualTo(2));
+        Assert.That(lists[0].Id, Is.EqualTo("one"));
+        Assert.That(lists[1].Id, Is.EqualTo(line.Contains("two") ? "two" : null));
+    }
+
+    [TestCase("\n")]
+    [TestCase("\n\n\n")]
+    [TestCase("// right below the text\n\n")]
+    [TestCase("// one\n// two\n\n")]
+    [TestCase(".NET is text here\n\n")]
+    public void List_AfterBlankLines_GoesOn(string blank)
+    {
+        var document = BlockParser.Parse($"One::\nText one.\n{blank}Two::\nText two.\n").Document;
+
+        Assert.That(document.Children.OfType<DescriptionListNode>().Single().Children, Has.Count.EqualTo(2));
+    }
 }

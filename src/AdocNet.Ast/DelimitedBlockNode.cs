@@ -16,6 +16,12 @@ public sealed class DelimitedBlockNode : BlockNode
     /// <summary>Raw text content for Literal, Listing, and Source blocks. Null for Example blocks.</summary>
     public string? Content { get; init; }
 
+    /// <summary>
+    /// Parsed inline nodes of <see cref="Content"/> for a verse, and for a quote written as a paragraph
+    /// (<c>[quote, Author]</c> over text without <c>____</c>). Empty for all other blocks.
+    /// </summary>
+    public IReadOnlyList<InlineNode> Inlines { get; init; } = [];
+
     /// <summary>Optional block title from a preceding <c>.Title</c> line.</summary>
     public string? Title { get; init; }
 

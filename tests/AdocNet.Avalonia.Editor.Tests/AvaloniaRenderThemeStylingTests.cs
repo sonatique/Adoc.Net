@@ -4,6 +4,7 @@ using global::Avalonia.Controls.Documents;
 using global::Avalonia.Headless.NUnit;
 using global::Avalonia.Media;
 using AdocNet.Avalonia;
+using AdocNet.Highlighting;
 using AdocNet.Layout.Builders;
 using AdocNet.Parser;
 
@@ -86,6 +87,62 @@ public class AvaloniaRenderThemeStylingTests
         Assert.That(Find(root, "Head").Foreground, Is.SameAs(Orange));
         Assert.That(Find(root, "cell").Foreground, Is.SameAs(Green), "body cells inherit the body brush");
         Assert.That(Find(root, "cell").FontFamily, Is.EqualTo(BodyFont));
+    }
+
+    private static AvaloniaRenderer CodeRenderer() => new()
+    {
+        Theme = new AvaloniaRenderTheme
+        {
+            SyntaxBrushes = new Dictionary<TokenKind, IBrush> { [TokenKind.Keyword] = Red, [TokenKind.Comment] = Green },
+        },
+    };
+
+    [AvaloniaTest]
+    public void Code_takes_the_themes_colours_and_keeps_its_text()
+    {
+        const string code = "/* two\nlines */\n\nint x = y;";
+        var layout = Layout($"[source,csharp]\n----\n{code}\n----\n");
+
+        var plainRoot = new AvaloniaRenderer().Render(layout);
+        var plain = Find(plainRoot, "two");
+        Assert.That(plain.Text, Is.EqualTo(code), "no colours unless the theme has some");
+
+        var colouredRoot = CodeRenderer().Render(layout);
+        var coloured = Find(colouredRoot, "two");
+        var runs = coloured.Inlines!.Cast<Run>().ToList();
+        Assert.That(string.Concat(runs.Select(r => r.Text)), Is.EqualTo(code));
+        Assert.That(runs.Where(r => r.IsSet(TextElement.ForegroundProperty)).Select(r => (r.Text, r.Foreground)),
+            Is.EqualTo(new[] { ("/* two\nlines */", Green), ("int", Red) }));
+        Assert.That(runs, Has.Count.EqualTo(4), "text between two colours is one run");
+
+        var window = new Window { Content = new StackPanel { Children = { plainRoot, colouredRoot } } };
+        window.Show();
+        Assert.That(plain.Bounds.Height, Is.GreaterThan(0));
+        Assert.That(coloured.Bounds.Size, Is.EqualTo(plain.Bounds.Size), "the lines break where they did");
+        window.Close();
+    }
+
+    [AvaloniaTest]
+    public void Very_long_code_stays_plain()
+    {
+        var code = string.Join("\n", Enumerable.Repeat("int x = y;", 2_000));
+        var block = Find(CodeRenderer().Render(Layout($"[source,csharp]\n----\n{code}\n----\n")), "int");
+        Assert.That(block.Text, Is.EqualTo(code));
+    }
+
+    [AvaloniaTest]
+    public void Coloured_code_keeps_the_numbers_of_its_callouts()
+    {
+        var layout = Layout("[source,csharp]\n----\nint x; <1>\n/* a <2>\nb */\n----\n<1> One\n<2> Two\n");
+        var inlines = Find(CodeRenderer().Render(layout), "int").Inlines!;
+        var shown = string.Concat(inlines.Select(i => i switch
+        {
+            LineBreak => "\n",
+            Bold bold => string.Concat(bold.Inlines.Cast<Run>().Select(r => r.Text)),
+            _ => ((Run)i).Text,
+        }));
+        Assert.That(shown, Is.EqualTo("int x; ①\n/* a ②\nb */"));
+        Assert.That(inlines.OfType<Run>().Where(r => r.Foreground == Green).Select(r => r.Text), Is.EqualTo(new[] { "/* a", "b */" }));
     }
 
     [AvaloniaTest]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AdocNet.Ast;
@@ -284,6 +285,49 @@ public class PdfRendererTests
 
         byte[] pdf = new PdfRenderer().RenderToBytes(doc);
         AssertPdfContains(pdf, "To be or not to be.");
+    }
+
+    [TestCase("[quote, Jane, Book]\n____\nBlock text.\n____", "Block text.", "Jane, Book")]
+    [TestCase("[quote, Jane]\nParagraph text.", "Paragraph text.", "Jane")]
+    [TestCase("[verse, Jane]\n____\nFirst *line*\nsecond line\n____", "line", "second line", "Jane")]
+    [TestCase("[verse, Jane]\nFirst line\nsecond line", "second line", "Jane")]
+    [TestCase("--\nOpen text.\n\n* An item\n--", "Open text.", "An item")]
+    public void Render_draws_the_text_and_author_of_quotes_verses_and_open_blocks(string adoc, params string[] lines)
+    {
+        var drawn = Converters.Pdf.PdfTextExtractor.ExtractText(new PdfRenderer().RenderToBytes(AdocParser.Parse(adoc).Document));
+        foreach (var line in lines)
+            Assert.That(drawn.Where(text => text.EndsWith(line, StringComparison.Ordinal)), Is.Not.Empty, $"{line} in: {string.Join(" | ", drawn)}");
+    }
+
+    [TestCase("a #marked *bold*# b")]
+    [TestCase("a [.line-through]#struck# b")]
+    [TestCase("a ((index term)) b")]
+    [TestCase("a xref:other.adoc#part[other document] b")]
+    [TestCase("|===\n|a #marked# ((index term)) *bold xref:other.adoc[other document]* b\n|===")]
+    [TestCase("|===\n|a #marked# footnote:[Note.] *((index term))* b\n|===")]
+    [TestCase("== a #marked# ((index term)) xref:other.adoc[other document] b")]
+    public void Render_draws_every_word_the_html_shows(string adoc)
+    {
+        var doc = AdocParser.Parse(adoc).Document;
+        static string Words(string text) => Regex.Replace(text, @"\s+|\[1\]|1\. ?", "");
+        var drawn = Words(string.Concat(Converters.Pdf.PdfTextExtractor.ExtractText(new PdfRenderer().RenderToBytes(doc))));
+        var html = Regex.Replace(new AdocNet.Converters.Html.HtmlRenderer().RenderToString(doc), "<[^>]*>", "");
+        Assert.That(drawn, Does.Contain(Words(html[html.IndexOf('a')..(html.IndexOf(" b", StringComparison.Ordinal) + 2)])));
+    }
+
+    [TestCase("#word#", 1)]
+    [TestCase("[.line-through]#word#", 1)]
+    [TestCase("[.underline]#word#", 1)]
+    [TestCase("[.underline.line-through]#word#", 2)]
+    [TestCase("[.red]#word#", 0)]
+    public void Render_marks_underlines_and_strikes_words(string adoc, int boxes)
+    {
+        static int Boxes(string source, bool tagged) =>
+            Regex.Matches(Encoding.Latin1.GetString(new PdfRenderer().RenderToBytes(
+                AdocParser.Parse(source).Document, new PdfRenderOptions { Accessibility = tagged })), @" re f\n").Count;
+
+        Assert.That(Boxes(adoc, false) - Boxes("word", false), Is.EqualTo(boxes));
+        Assert.That(Boxes(adoc, true) - Boxes("word", true), Is.EqualTo(boxes));
     }
 
     [Test]
@@ -1358,7 +1402,7 @@ public class PdfRendererTests
         Assert.That(text, Does.Not.Contain("Three) /"), "levels beyond toclevels (2) stay out of the outline");
     }
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         var dir = TestContext.CurrentContext.TestDirectory;
         while (dir is not null && !File.Exists(Path.Combine(dir, "AdocNet.slnx")))
@@ -1607,6 +1651,75 @@ public class PdfRendererTests
         }
     }
 
+    [TestCase("photo.png", "Alt", 40, 20, 0)]
+    [TestCase("photo.png", "Alt,200", 200, 100, 0)]
+    [TestCase("photo.png", "Alt,width=200px,align=center", 200, 100, 0.5)]
+    [TestCase("photo.png", "Alt,height=50,align=right", 100, 50, 1)]
+    [TestCase("photo.png", "Alt,200,50", 100, 50, 0)]        // inside both
+    [TestCase("photo.png", "Alt,width=50%", -0.5, -0.25, 0)] // of the text's width
+    [TestCase("photo.png", "Alt,width=9000", -1, -0.5, 0)]   // and no wider
+    [TestCase("photo.png", "Alt,width=wide", 40, 20, 0)]
+    [TestCase("photo.svg", "Alt,200,align=center", 200, 100, 0.5)]
+    public void Image_has_the_size_and_the_place_it_is_given(string file, string attributes, double width, double height, double across)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(tempDir, "photo.png"), CreateMinimalPng(40, 20, colorType: 2));
+            File.WriteAllText(Path.Combine(tempDir, "photo.svg"),
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"20\" viewBox=\"0 0 40 20\"><path d=\"M 0 0 L 40 0 L 40 20 L 0 20 Z\" fill=\"red\"/></svg>");
+            var options = new PdfRenderOptions { BaseDirectory = tempDir, PageWidth = 600, MarginLeft = 100, MarginRight = 100 };
+            var text = Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(AdocParser.Parse($"image::{file}[{attributes}]").Document, options));
+            // Below zero: a part of the text's 400 points.
+            if (width < 0) (width, height) = (-400 * width, -400 * height);
+            double left = 100 + (400 - width) * across;
+            if (file == "photo.svg")
+            {
+                var corners = Regex.Matches(text, @"([-\d.]+) ([-\d.]+) [ml]\b").Select(m => (X: Number(m, 1), Y: Number(m, 2))).ToList();
+                Assert.That((corners.Min(c => c.X), corners.Max(c => c.X)), Is.EqualTo((left, left + width)).Within(0.1));
+                Assert.That(corners.Max(c => c.Y) - corners.Min(c => c.Y), Is.EqualTo(height).Within(0.1));
+                return;
+            }
+            var placed = Regex.Match(text, @"([-\d.]+) 0 0 ([-\d.]+) ([-\d.]+) [-\d.]+ cm");
+            Assert.That((Number(placed, 1), Number(placed, 2), Number(placed, 3)), Is.EqualTo((width, height, left)).Within(0.1));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    private static double Number(Match match, int group) => double.Parse(match.Groups[group].Value, CultureInfo.InvariantCulture);
+
+    [TestCase(300, 2, 300)]   // not enough room under the text: the next page
+    [TestCase(2000, 2, null)] // taller than a page: as much of it as a page holds
+    [TestCase(100, 1, 100)]
+    public void Image_stays_on_the_page(int height, int page, double? drawn)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "adocnet_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(tempDir, "photo.png"), CreateMinimalPng(10, height, colorType: 2));
+            var source = string.Concat(Enumerable.Repeat("A line of text.\n\n", 20)) + ".Caption\nimage::photo.png[Alt]\n";
+            var options = new PdfRenderOptions { BaseDirectory = tempDir };
+            var pages = Regex.Matches(Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(AdocParser.Parse(source).Document, options)), @"stream\n(.*?)endstream", RegexOptions.Singleline)
+                .Select(m => m.Groups[1].Value).Where(s => s.Contains(" Tf\n")).ToList();
+            var placed = Regex.Match(pages[page - 1], @"([-\d.]+) 0 0 ([-\d.]+) ([-\d.]+) ([-\d.]+) cm");
+            Assert.That(placed.Success, Is.True);
+            Assert.That(pages[page - 1], Does.Contain("Caption"));
+            Assert.That(Number(placed, 4), Is.GreaterThanOrEqualTo(options.MarginBottom - 0.1));
+            Assert.That(Number(placed, 4) + Number(placed, 2), Is.LessThanOrEqualTo(options.PageHeight - options.MarginTop));
+            Assert.That(Number(placed, 1) / Number(placed, 2), Is.EqualTo(10.0 / height).Within(0.001));
+            if (drawn is { } tall) Assert.That(Number(placed, 2), Is.EqualTo(tall).Within(0.1));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
     [Test]
     public void Rgba_png_creates_smask_in_pdf()
     {
@@ -1796,7 +1909,7 @@ public class PdfRendererTests
     [Test]
     public void Verse_lines_are_in_the_pdf_one_per_line()
     {
-        var pdf = RenderText("[verse, Poet]\n____\nFIRSTLINE\nSECONDLINE\n    INDENTED\n____\n");
+        var pdf = RenderText("[verse, Poet]\n____\nFIRSTLINE\nSECONDLINE\n    INDENTED\n*bold*  INDENTEDTOO\n____\n");
 
         var first = Regex.Match(pdf, @"([\d.]+) ([\d.]+) Td\n/F\d+ [\d.]+ Tf\n\(FIRSTLINE\) Tj");
         var second = Regex.Match(pdf, @"([\d.]+) ([\d.]+) Td\n/F\d+ [\d.]+ Tf\n\(SECONDLINE\) Tj");
@@ -1807,6 +1920,7 @@ public class PdfRendererTests
 
         // The spaces that open a line are its indentation: drawn as four no-break spaces (octal 240).
         Assert.That(pdf, Does.Contain(@"(\240\240\240\240INDENTED) Tj"));
+        Assert.That(pdf, Does.Not.Contain(@"\240INDENTEDTOO"), "spaces inside a line are not indentation");
     }
 
     // The standard fonts draw a no-break space as a space; measured wider, an indented verse

@@ -277,6 +277,60 @@ public class MarkdownParserTests
     }
 
     [Test]
+    public void A_GitHub_alert_is_a_note_whose_text_starts_past_its_label()
+    {
+        const string source = "Intro.\n\n> [!NOTE]\n> Keep **it** cold.\n>\n> - a\n";
+        var note = Doc(source).Children.OfType<AdmonitionNode>().Single();
+        Assert.That(note.AdmonitionType, Is.EqualTo("NOTE"));
+        Assert.That(note.Source, Is.EqualTo(R(3, 1, 6, 5)));
+        var paragraph = Single<ParagraphNode>(note);
+        Assert.That(paragraph.Text, Is.EqualTo("Keep **it** cold."));
+        Assert.That(paragraph.Source, Is.EqualTo(R(4, 3, 19)));
+        Assert.That(paragraph.Inlines.OfType<StrongInlineNode>().Single().Source, Is.EqualTo(R(1, 6, 11)));
+        Assert.That(Single<ListNode>(note).Source, Is.EqualTo(R(6, 3, 5)));
+
+        var layout = Layout(source).Children.OfType<AdmonitionLayout>().Single();
+        Assert.That(layout.Kind, Is.EqualTo(AdmonitionKind.Note));
+        Assert.That(((ParagraphLayout)layout.Blocks[0]).Inlines.OfType<BoldRun>().Single().Source, Is.EqualTo(R(4, 8, 13)));
+    }
+
+    [TestCase("> [!tip]\n> a\n", "TIP")]
+    [TestCase("> [!IMPORTANT]  \r\n> a\r\n", "IMPORTANT")]
+    [TestCase("> [!WARNING]\na\n", "WARNING")]
+    [TestCase("> [!CAUTION]\n>\n> a\n", "CAUTION")]
+    public void Every_alert_kind_keeps_only_its_text(string source, string kind)
+    {
+        var note = Doc(source).Children.OfType<AdmonitionNode>().Single();
+        Assert.That(note.AdmonitionType, Is.EqualTo(kind));
+        Assert.That(Single<ParagraphNode>(note).Text, Is.EqualTo("a"));
+    }
+
+    [Test]
+    public void A_picture_or_a_table_right_after_the_label_is_the_note_s_content()
+    {
+        var picture = Doc("> [!NOTE]\n> ![Alt](a.png)\n").Children.OfType<AdmonitionNode>().Single();
+        Assert.That(Single<BlockImageNode>(picture).Source, Is.EqualTo(R(2, 3, 15)));
+        var table = Doc("> [!NOTE]\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n").Children.OfType<AdmonitionNode>().Single();
+        Assert.That(table.Children.Single().Source, Is.EqualTo(R(2, 3, 4, 11)));
+    }
+
+    [TestCase("> [!NOTE] on the label's line\n> b\n")]
+    [TestCase("> [!NOTE]\n")]
+    [TestCase("> [!FOO]\n> b\n")]
+    [TestCase("> \\[!NOTE]\n> b\n")]
+    [TestCase("> **[!NOTE]**\n> b\n")]
+    [TestCase("> a\n>\n> [!NOTE]\n> b\n")]
+    [TestCase("> > [!NOTE]\n> > b\n")]
+    [TestCase("- x\n\n  > [!NOTE]\n  > b\n")]
+    public void What_GitHub_shows_as_a_quote_stays_one_and_keeps_its_words(string source)
+    {
+        var blocks = Blocks(Doc(source)).ToList();
+        Assert.That(blocks.OfType<AdmonitionNode>(), Is.Empty);
+        Assert.That(blocks.OfType<DelimitedBlockNode>().All(b => b.BlockKind == DelimitedBlockKind.Quote), Is.True);
+        Assert.That(string.Join("\n", blocks.OfType<ParagraphNode>().Select(p => p.Text)), Does.Contain(source.Contains("FOO") ? "[!FOO]" : "[!NOTE]"));
+    }
+
+    [Test]
     public void Thematic_break()
     {
         Assert.That(Doc("a\n\n---\n").Children.OfType<ThematicBreakNode>().Single().Source, Is.EqualTo(R(3, 1, 3)));
@@ -296,6 +350,29 @@ public class MarkdownParserTests
         Assert.That(inlines.OfType<PassthroughInlineNode>().Select(p => p.Content), Is.EqualTo(new[] { "<b>", "</b>" }));
         Assert.That(new HtmlRenderer().RenderToString(result.Document), Does.Contain("Text <b>bold</b>."));
     }
+
+    [Test]
+    public void Html_tags_for_looks_are_the_nodes_asciidoc_has()
+    {
+        var inlines = Doc("a <u>b **c** <mark>d</mark></u> <DEL>e</DEL> H<sub>2</sub>O x<sup>n</sup>\n").Children.OfType<ParagraphNode>().Single().Inlines;
+        var underlined = (HighlightInlineNode)inlines[1];
+        Assert.That(underlined.Roles, Is.EqualTo(new[] { "underline" }));
+        Assert.That(underlined.Source, Is.EqualTo(R(1, 3, 31)));
+        Assert.That(underlined.Children.Select(n => n.GetType().Name), Is.EqualTo(new[] { "TextInlineNode", "StrongInlineNode", "TextInlineNode", "HighlightInlineNode" }));
+        Assert.That(((HighlightInlineNode)underlined.Children[3]).Roles, Is.Null);
+        Assert.That(((HighlightInlineNode)inlines[3]).Roles, Is.EqualTo(new[] { "line-through" }));
+        Assert.That((inlines.OfType<SubscriptInlineNode>().Single().Content, inlines.OfType<SuperscriptInlineNode>().Single().Content), Is.EqualTo(("2", "n")));
+        Assert.That(inlines.OfType<SubscriptInlineNode>().Single().Source, Is.EqualTo(R(1, 47, 58)));
+    }
+
+    [TestCase("a <u>b", "a <u>b")]
+    [TestCase("a b</u>", "a b</u>")]
+    [TestCase("a **<u>b** c</u>", "a <strong><u>b</strong> c</u>")]
+    [TestCase("a <u class=\"x\">b</u>", "a <u class=\"x\">b</u>")]
+    [TestCase("a <sub>**b**</sub>", "a <sub><strong>b</strong></sub>")]
+    [TestCase("a <sub></sub>", "a <sub></sub>")]
+    public void Html_tags_without_their_pair_or_node_pass_through(string markdown, string html) =>
+        Assert.That(new HtmlRenderer().RenderToString(Doc(markdown)), Does.Contain($"<p>{html}</p>"));
 
     [Test]
     public void Scripts_and_styles_never_pass_through()
@@ -409,6 +486,25 @@ public class MarkdownParserTests
         Assert.That((block.Target, block.Alt, block.Source), Is.EqualTo(("img/a.png", "Alt text", R(1, 1, 22))));
         var inline = doc.Children.OfType<ParagraphNode>().Single().Inlines.OfType<InlineImageNode>().Single();
         Assert.That((inline.Target, inline.Alt, inline.Source), Is.EqualTo(("b.png", "i", R(1, 6, 16))));
+    }
+
+    [Test]
+    public void Images_as_html_tags_have_a_size()
+    {
+        var doc = Doc("<img src=\"img/a.png\" alt=\"A &amp; b\" width=\"300\">\n\nText <IMG src='b.png' width=50% height=20px /> here.\n");
+        var block = doc.Children.OfType<BlockImageNode>().Single();
+        Assert.That((block.Target, block.Alt, block.Width, block.Height, block.Source), Is.EqualTo(("img/a.png", "A & b", "300", (string?)null, R(1, 1, 49))));
+        var inline = doc.Children.OfType<ParagraphNode>().Single().Inlines.OfType<InlineImageNode>().Single();
+        Assert.That((inline.Target, inline.Alt, inline.Width, inline.Height), Is.EqualTo(("b.png", "", "50%", "20")));
+        Assert.That(inline.Source, Is.EqualTo(R(1, 6, 46)));
+    }
+
+    [TestCase("<img alt=\"no file\">")]
+    [TestCase("<img src=\"a.png\">\n<b>x</b>")]
+    [TestCase("<p><img src=\"a.png\"></p>")]
+    public void Other_html_with_an_image_stays_html(string html)
+    {
+        Assert.That(Single<DelimitedBlockNode>(Doc(html + "\n")).Content?.Trim(), Is.EqualTo(html));
     }
 
     [Test]

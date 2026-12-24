@@ -1,5 +1,6 @@
 using global::Avalonia;
 using global::Avalonia.Controls;
+using global::Avalonia.Controls.Documents;
 using AdocNet.Ast;
 using global::Avalonia.Layout;
 using global::Avalonia.Media;
@@ -273,7 +274,8 @@ public sealed partial class PagedAvaloniaRenderer
                 }
                 if (last < 0) return null;
                 var columns = grid.ColumnDefinitions.Select(c => (c.Width, c.MinWidth)).ToArray();
-                return _renderer.RenderTablePart(table, new AvaloniaRenderer.TablePart(columns, heights, first, Math.Min(last, heights.Length - 1)));
+                return _renderer.RenderTablePart(table, new AvaloniaRenderer.TablePart(columns, heights, first, Math.Min(last, heights.Length - 1),
+                    TextElement.GetFontSize(grid)));
             }
             default:
                 return null;

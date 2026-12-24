@@ -36,9 +36,9 @@ public static class TableColumnWeights
         if (columnCount <= 0) return Array.Empty<double>();
 
         var weights = new double[columnCount];
-        ForEachPlacedCell(table, columnCount, (col, span, _, inlines) =>
+        ForEachPlacedCell(table, columnCount, (col, span, cell) =>
         {
-            double cellLen = PlainTextLength(inlines);
+            double cellLen = PlainTextLength(cell.Inlines);
             double perCol = cellLen / span;
             for (int s = 0; s < span && col + s < columnCount; s++)
             {
@@ -82,14 +82,14 @@ public static class TableColumnWeights
         if (columnCount <= 0) return Array.Empty<double>();
 
         var minChars = new int[columnCount];
-        ForEachPlacedCell(table, columnCount, (col, span, _, inlines) =>
+        ForEachPlacedCell(table, columnCount, (col, _, cell) =>
         {
             // The longest single word is what can't be broken; that's the
             // floor below which the cell content visibly overflows or
             // collapses to one letter per line. Spans contribute only to
             // the cell's starting column (a spanning cell with one giant
             // word still pins only the first column of its span).
-            int longestWord = LongestWordLength(inlines);
+            int longestWord = LongestWordLength(cell.Inlines);
             if (longestWord > minChars[col])
                 minChars[col] = longestWord;
         });
@@ -103,6 +103,40 @@ public static class TableColumnWeights
             result[c] = chars * pixelsPerChar + horizontalPaddingPixels;
         }
         return result;
+    }
+
+    /// <summary>
+    /// The longest word of each column in each kind of text a renderer measures apart, for a renderer that
+    /// knows its fonts. Cells over several columns are left out: no column needs their words alone.
+    /// </summary>
+    internal static (string? Regular, string? Bold, string? Mono)[] LongestWords(TableLayout table, int columnCount)
+    {
+        var words = new (string? Regular, string? Bold, string? Mono)[columnCount];
+        ForEachPlacedCell(table, columnCount, (col, span, cell) =>
+        {
+            if (span > 1) return;
+            var sb = new StringBuilder();
+            var mono = new List<(int Start, int End)>();
+            AppendPlainText(sb, cell.Inlines, mono);
+            string text = sb.ToString();
+            for (int start = 0, end; start < text.Length; start = end + 1)
+            {
+                for (end = start; end < text.Length && !char.IsWhiteSpace(text[end]);) end++;
+                int at = start;
+                ref var longest = ref mono.Exists(m => at >= m.Start && at < m.End) ? ref words[col].Mono
+                    : ref cell.IsHeader ? ref words[col].Bold : ref words[col].Regular;
+                if (longest is null || Width(text, start, end) > Width(longest, 0, longest.Length)) longest = text.Substring(start, end - start);
+            }
+        });
+        return words;
+
+        // In tenths of a small letter: capitals are wider.
+        static int Width(string text, int from, int to)
+        {
+            int width = 0;
+            for (int i = from; i < to; i++) width += char.IsUpper(text[i]) ? 13 : 10;
+            return width;
+        }
     }
 
     /// <summary>
@@ -136,13 +170,12 @@ public static class TableColumnWeights
     /// <summary>
     /// Walks the table's cells in their actual grid positions, honouring
     /// row-spans from prior rows. Calls <paramref name="visit"/> with the
-    /// resolved column index, column span, row span, and the cell's
-    /// inlines for each placed cell. Mirrors the placement logic in
+    /// resolved column index, column span and cell for each placed cell. Mirrors the placement logic in
     /// <c>AvaloniaRenderer.RenderTable</c>, so weight computation lines
     /// up with what the renderer actually shows.
     /// </summary>
     private static void ForEachPlacedCell(TableLayout table, int columnCount,
-        Action<int, int, int, IReadOnlyList<InlineLayout>> visit)
+        Action<int, int, TableCellLayout> visit)
     {
         // occupied[c] = how many more rows column c is occupied by an
         // earlier row-spanning cell.
@@ -167,7 +200,7 @@ public static class TableColumnWeights
                 int span = cell.ColSpan > 0 ? cell.ColSpan : 1;
                 int rowSpan = cell.RowSpan > 0 ? cell.RowSpan : 1;
 
-                visit(col, span, rowSpan, cell.Inlines);
+                visit(col, span, cell);
 
                 if (rowSpan > 1)
                 {
@@ -219,7 +252,7 @@ public static class TableColumnWeights
         return longest;
     }
 
-    private static void AppendPlainText(StringBuilder sb, IReadOnlyList<InlineLayout> inlines)
+    private static void AppendPlainText(StringBuilder sb, IReadOnlyList<InlineLayout> inlines, List<(int Start, int End)>? monospace = null)
     {
         foreach (var inline in inlines)
         {
@@ -229,25 +262,36 @@ public static class TableColumnWeights
                     sb.Append(text.Text);
                     break;
                 case BoldRun bold:
-                    AppendPlainText(sb, bold.Children);
+                    AppendPlainText(sb, bold.Children, monospace);
                     break;
                 case ItalicRun italic:
-                    AppendPlainText(sb, italic.Children);
+                    AppendPlainText(sb, italic.Children, monospace);
                     break;
                 case MonoRun mono:
+                    int start = sb.Length;
                     AppendPlainText(sb, mono.Children);
+                    monospace?.Add((start, sb.Length));
                     break;
                 case LinkRun link:
-                    AppendPlainText(sb, link.Children);
+                    AppendPlainText(sb, link.Children, monospace);
                     break;
                 case LineBreakRun:
                     sb.Append(' ');
                     break;
                 case StrikethroughRun strikethrough:
-                    AppendPlainText(sb, strikethrough.Children);
+                    AppendPlainText(sb, strikethrough.Children, monospace);
+                    break;
+                case UnderlineRun underline:
+                    AppendPlainText(sb, underline.Children, monospace);
+                    break;
+                case SuperscriptRun superscript:
+                    AppendPlainText(sb, superscript.Children, monospace);
+                    break;
+                case SubscriptRun subscript:
+                    AppendPlainText(sb, subscript.Children, monospace);
                     break;
                 case HighlightRun highlight:
-                    AppendPlainText(sb, highlight.Children);
+                    AppendPlainText(sb, highlight.Children, monospace);
                     break;
                 case ImageRun image:
                     sb.Append(image.Alt);

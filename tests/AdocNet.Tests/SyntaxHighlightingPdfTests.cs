@@ -1,6 +1,8 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using AdocNet.Ast;
 using AdocNet.Converters.Pdf;
+using AdocNet.Parser;
 
 namespace AdocNet.Tests;
 
@@ -25,6 +27,50 @@ public class SyntaxHighlightingPdfTests
         // Syntax highlighting should produce "rg" color operators (RGB fill color)
         // The default color scheme uses non-black colors for keywords
         Assert.That(content, Does.Contain(" rg\n"), "Should contain RGB color operators for syntax highlighting");
+    }
+
+    /// <summary>The code's text per line of the page, as the PDF writes it.</summary>
+    private static List<string> Lines(string pdf) =>
+        [.. Regex.Matches(pdf, @"BT\n\S+ \S+ Tf\n(\S+) (\S+) Td\n[(<](.*?)[)>] Tj\n").Cast<Match>()
+            .GroupBy(m => m.Groups[2].Value).Select(line => line.Key + " " + string.Concat(line.Select(m => m.Groups[3].Value)))];
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Colored_code_has_the_lines_of_plain_code(bool themed)
+    {
+        // A line that wraps, a comment over two lines, a tab, a blank line, and more than a page.
+        var code = "/* one\ntwo */\n\n\tint x = 1; // " + string.Join(" ", Enumerable.Repeat("long words", 30));
+        var doc = new DocumentNode();
+        doc.AddChild(new DelimitedBlockNode
+        {
+            BlockKind = DelimitedBlockKind.Source,
+            Language = "csharp",
+            Content = string.Join("\n", Enumerable.Repeat(code, 12)),
+        });
+        var fonts = Path.Combine(PdfRendererTests.FindRepoRoot(), "src", "AdocNet.Converters.Epub", "Resources");
+        var look = themed // a theme's fonts wrap code at its spaces
+            ? new PdfRenderOptions { FontPath = Path.Combine(fonts, "notoserif-regular-latin.ttf"), MonoFontPath = Path.Combine(fonts, "mplus1mn-regular-ascii-conums.ttf") }
+            : new PdfRenderOptions();
+
+        string Render(SyntaxColorScheme? colors) =>
+            Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(doc, new PdfRenderOptions(look) { SyntaxColors = colors }));
+
+        var plain = Lines(Render(null));
+        Assert.That(plain, Has.Count.GreaterThan(60));
+        Assert.That(Lines(Render(SyntaxColorScheme.Default)), Is.EqualTo(plain));
+        if (themed) return; // glyph numbers instead of text
+        Assert.That(Regex.Matches(Render(SyntaxColorScheme.Default), @"0 0\.5 0 rg\nBT\n\S+ \S+ Tf\n\S+ \S+ Td\n\(two \*/\) Tj"), Has.Count.EqualTo(12), "the comment's second line is green too");
+    }
+
+    [Test]
+    public void Text_after_colored_code_has_the_body_color()
+    {
+        var doc = AdocParser.Parse(":source-language: csharp\n\n[source]\n----\nint x;\n----\n\nAfter\n").Document;
+        var options = new PdfRenderOptions { SyntaxColors = SyntaxColorScheme.Default, BodyColor = new PdfColor(0.2f, 0.3f, 0.4f) };
+        var pdf = Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(doc, options));
+        Assert.That(pdf, Does.Contain("0 0 0.75 rg\nBT\n"), "int, in the language of the document");
+        var colors = Regex.Matches(pdf[..pdf.IndexOf("(After)", StringComparison.Ordinal)], @"(\S+ \S+ \S+) rg\n");
+        Assert.That(colors[^1].Groups[1].Value, Is.EqualTo("0.2 0.3 0.4"));
     }
 
     [Test]

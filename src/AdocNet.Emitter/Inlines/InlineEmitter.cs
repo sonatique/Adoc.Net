@@ -24,6 +24,7 @@ internal static class InlineEmitter
     {
         if (ctx.TryEmitOriginal(node)) return;
 
+        int start;
         switch (node)
         {
             case HardBreakInlineNode hardBreak:
@@ -86,16 +87,18 @@ internal static class InlineEmitter
                 ctx.Output.Append("link:");
                 ctx.Output.Append(link.Url);
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 EmitLinkMacroAttributes(link, ctx);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case InlineImageNode image:
                 ctx.Output.Append("image:");
                 ctx.Output.Append(image.Target);
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 EmitInlineImageAttributes(image, ctx);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case InlineMacroNode macro:
@@ -103,8 +106,9 @@ internal static class InlineEmitter
                 ctx.Output.Append(':');
                 ctx.Output.Append(macro.Target);
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 ctx.Output.Append(macro.Content);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case CrossReferenceInlineNode xref:
@@ -127,9 +131,10 @@ internal static class InlineEmitter
                     ctx.Output.Append(interXref.Id);
                 }
                 ctx.Output.Append('[');
+                start = ctx.Output.Length;
                 if (interXref.Label is not null)
                     ctx.Output.Append(interXref.Label);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case FootnoteInlineNode footnote:
@@ -158,8 +163,9 @@ internal static class InlineEmitter
             case StemInlineNode stem:
                 ctx.Output.Append(stem.StemType);
                 ctx.Output.Append(":[");
+                start = ctx.Output.Length;
                 ctx.Output.Append(stem.Content);
-                ctx.Output.Append(']');
+                CloseBracket(start, ctx);
                 break;
 
             case IndexTermNode indexTerm:
@@ -199,6 +205,13 @@ internal static class InlineEmitter
             ctx.Output.Append('.');
             ctx.Output.Append(roles[i]);
         }
+        ctx.Output.Append(']');
+    }
+
+    /// <summary>Ends a macro whose text began at <paramref name="start"/>, with the brackets in it escaped.</summary>
+    private static void CloseBracket(int start, EmitContext ctx)
+    {
+        ctx.Output.Replace("]", "\\]", start, ctx.Output.Length - start);
         ctx.Output.Append(']');
     }
 
@@ -264,21 +277,24 @@ internal static class InlineEmitter
         }
     }
 
-    private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx)
+    private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx) =>
+        EmitImageAttributes(image.Alt, image.Width, image.Height, ctx);
+
+    /// <summary>The positional attributes of an image: alt, width, height. An alt text with a comma in it is quoted.</summary>
+    internal static void EmitImageAttributes(string alt, string? width, string? height, EmitContext ctx)
     {
-        // Positional: alt, width, height.
-        ctx.Output.Append(image.Alt);
-        bool hasWidth = !string.IsNullOrEmpty(image.Width);
-        bool hasHeight = !string.IsNullOrEmpty(image.Height);
-        if (hasWidth || hasHeight)
+        // ponytail: an alt text with both a comma and a double quote gets single ones; the parser knows no escaped quote.
+        ctx.Output.Append(alt.Contains(',') ? "\"" + alt.Replace('"', '\'') + "\"" : alt);
+        bool hasHeight = !string.IsNullOrEmpty(height);
+        if (hasHeight || !string.IsNullOrEmpty(width))
         {
             ctx.Output.Append(',');
-            ctx.Output.Append(image.Width ?? string.Empty);
+            ctx.Output.Append(width);
         }
         if (hasHeight)
         {
             ctx.Output.Append(',');
-            ctx.Output.Append(image.Height);
+            ctx.Output.Append(height);
         }
     }
 

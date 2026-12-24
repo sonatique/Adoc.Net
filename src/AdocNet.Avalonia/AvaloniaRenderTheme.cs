@@ -1,4 +1,5 @@
 using global::Avalonia.Media;
+using AdocNet.Highlighting;
 using AdocNet.Layout;
 
 namespace AdocNet.Avalonia;
@@ -26,6 +27,13 @@ public sealed class AvaloniaRenderTheme
 
     /// <summary>Foreground brush for the language label above a source block.</summary>
     public IBrush CodeLanguageForeground { get; set; } = new SolidColorBrush(Color.FromRgb(136, 136, 136));
+
+    /// <summary>
+    /// Colours of the parts of a source block (keywords, strings, comments, …), in the languages
+    /// <see cref="SyntaxTokenizer"/> knows. A kind missing here keeps the text's colour, and so
+    /// does a block of more than 20,000 characters. Empty by default: code is not coloured.
+    /// </summary>
+    public IReadOnlyDictionary<TokenKind, IBrush> SyntaxBrushes { get; set; } = new Dictionary<TokenKind, IBrush>();
 
     /// <summary>Brush for table cell borders.</summary>
     public IBrush TableBorderBrush { get; set; } = new SolidColorBrush(Color.FromRgb(200, 200, 200));

@@ -28,6 +28,17 @@ public class InlineRootEmitTests
     public void Hard_break_keeps_its_marker_and_line_feed()
         => Assert.That(Emit(new HardBreakInlineNode()), Is.EqualTo(" +\n"));
 
+    [TestCase("stem:[x[1\\]]")]
+    [TestCase("latexmath:[a_{[1\\]}]")]
+    [TestCase("link:a.html[see [1\\] here]")]
+    [TestCase("xref:other.adoc[see [1\\]]")]
+    [TestCase("kbd:[\\]]")]
+    public void Brackets_in_a_macro_come_back_escaped(string source)
+    {
+        var node = AdocNet.Parser.AdocParser.Parse(source).Document.Children.OfType<ParagraphNode>().Single().Inlines.Single();
+        Assert.That(Emit(node), Is.EqualTo(source.Replace("stem:", "asciimath:")));
+    }
+
     [Test]
     public void Strong_wraps_its_children()
         => Assert.That(Emit(new StrongInlineNode { Children = Text("bold") }), Is.EqualTo("*bold*"));

@@ -121,7 +121,7 @@ public sealed partial class HtmlRenderer
             // Asciidoctor uses Unicode check/cross marks, not <input> checkboxes
             sb.Append(item.Checked.Value
                 ? "&#10003; "
-                : "&#10007; ");
+                : "&#10063; ");
         }
         RenderInlines(sb, item.Inlines, item.Text, footnotes, state);
         sb.Append("</p>");

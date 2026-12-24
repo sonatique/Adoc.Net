@@ -32,6 +32,17 @@ public class BlockEmitterTests
         AssertRoundTrip(". first\n. second\n. third\n");
     }
 
+    [TestCase("A:: one\n\n//-\n\nB:: two\n")]
+    [TestCase("A:: one\n\n[horizontal]\nB:: two\n")]
+    [TestCase("A:: one\n\n[#second]\nB:: two\n")]
+    [TestCase("A:: one\n\n.Title\nB:: two\n")]
+    public void Description_lists_one_after_the_other_stay_two(string source)
+    {
+        AssertRoundTrip(source);
+        var emitted = AdocParser.Parse(Emitter.Emit(AdocParser.Parse(source).Document)).Document;
+        Assert.That(emitted.Children.OfType<DescriptionListNode>().Count(), Is.EqualTo(2));
+    }
+
     [Test]
     public void Nested_unordered_list_round_trips()
     {
@@ -128,5 +139,7 @@ public class BlockEmitterTests
     public void Block_image_with_dimensions_round_trips()
     {
         AssertRoundTrip("image::cat.png[A cat,200,150]\n");
+        AssertRoundTrip("image::cat.png[A cat,,150]\n");
+        AssertRoundTrip("image::cat.png[\"A cat, asleep\",200]\n");
     }
 }

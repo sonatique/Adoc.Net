@@ -460,6 +460,7 @@ public class ConformanceTests
         // Normalize checklist markers: both &#10003; and <input checked disabled> mean "checked"
         html = html.Replace("&#10003; ", "[✓] ");
         html = html.Replace("&#10007; ", "[✗] ");
+        html = html.Replace("&#10063; ", "[✗] ");
         html = Regex.Replace(html, @"<input[^>]*checked[^>]*>\s*", "[✓] ");
         html = Regex.Replace(html, @"<input[^>]*>\s*", "[✗] ");
 

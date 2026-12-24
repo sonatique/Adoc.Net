@@ -17,17 +17,8 @@ internal static class MediaBlockEmitter
         ctx.Output.Append("image::");
         ctx.Output.Append(node.Target);
         ctx.Output.Append('[');
-        ctx.Output.Append(node.Alt);
-
-        var parts = new List<string>();
-        if (!string.IsNullOrEmpty(node.Width)) parts.Add(node.Width!);
-        if (!string.IsNullOrEmpty(node.Height)) parts.Add(node.Height!);
-        if (!string.IsNullOrEmpty(node.Link)) parts.Add($"link={node.Link}");
-        foreach (var part in parts)
-        {
-            ctx.Output.Append(',');
-            ctx.Output.Append(part);
-        }
+        InlineEmitter.EmitImageAttributes(node.Alt, node.Width, node.Height, ctx);
+        if (!string.IsNullOrEmpty(node.Link)) ctx.Output.Append(",link=").Append(node.Link);
 
         ctx.Output.Append("]\n");
     }

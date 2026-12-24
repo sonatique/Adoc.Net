@@ -55,6 +55,15 @@ public class MarkdownImporterTests
     }
 
     [Test]
+    public void GitHub_alerts_become_admonitions_and_other_quotes_stay_quotes()
+    {
+        var adoc = Adoc("> [!WARNING]\n> Hot *plate*.\n>\n> - a\n\n> [!FOO]\n> b\n");
+        Assert.That(adoc, Does.Contain("[WARNING]\n====\nHot _plate_.\n\n* a\n===="));
+        Assert.That(adoc, Does.Contain("!FOO] b\n____"));
+        Assert.That(adoc, Does.Not.Contain("[!WARNING]"));
+    }
+
+    [Test]
     public void Lists_nest_and_task_items_become_checklists()
     {
         var adoc = Adoc("- a\n  - b\n    1. c\n- [x] done\n- [ ] todo\n\n3. three\n4. four\n");
@@ -67,6 +76,15 @@ public class MarkdownImporterTests
     {
         var adoc = Adoc("| L | C | R |\n|:--|:-:|--:|\n| a | b \\| c | `d` |\n");
         Assert.That(adoc, Does.Contain("[cols=\"1,^1,>1\",options=\"header\"]\n|===\n|L\n|C\n|R\n\n|a\n|b \\| c\n|`d`\n|==="));
+    }
+
+    [Test]
+    public void Images_as_html_tags_have_a_size()
+    {
+        var result = new MarkdownImporter().ImportString("<img src=\"img/a.png\" alt=\"A cat, asleep\" width=\"300\">\n\nText <img src=\"b.png\" width=\"50%\"> here.\n");
+        Assert.That(result.AsciiDoc, Does.Contain("image::img/a.png[\"A cat, asleep\",300]"));
+        Assert.That(result.AsciiDoc, Does.Contain("Text image:b.png[,50%] here."));
+        Assert.That(result.AsciiDoc, Does.Not.Contain("++++"));
     }
 
     [Test]

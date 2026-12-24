@@ -107,6 +107,64 @@ public class SyntaxTokenizerTests
         Assert.That(tokens.Any(t => t.Kind == TokenKind.Keyword && t.Text == "FROM"));
     }
 
+    // ── Where a kind starts and ends ────────────────────────────────────
+
+    private static string[] Of(TokenKind kind, string source, string language) =>
+        SyntaxTokenizer.Tokenize(source, language).Where(t => t.Kind == kind).Select(t => t.Text).ToArray();
+
+    [Test]
+    public void SQL_keywords_and_types_are_found_in_any_case()
+    {
+        Assert.That(Of(TokenKind.Keyword, "select a from t", "sql"), Is.EqualTo(new[] { "select", "from" }));
+        Assert.That(Of(TokenKind.Type, "a varchar(9)", "sql"), Is.EqualTo(new[] { "varchar" }));
+    }
+
+    [TestCase("csharp")]
+    [TestCase("java")]
+    [TestCase("js")]
+    [TestCase("py")]
+    [TestCase("json")]
+    public void A_string_left_open_ends_with_its_line(string language)
+    {
+        Assert.That(Of(TokenKind.String, "a = \"open\nb = \"c\"\n", language), Is.EqualTo(new[] { "\"open", "\"c\"" }));
+    }
+
+    [TestCase("csharp", "\\\"")]
+    [TestCase("json", "\"\\")]
+    [TestCase("js", "\\'")]
+    [TestCase("js", "\\`")]
+    [TestCase("xml", "  ")]
+    [TestCase("xml", "a-")]
+    [CancelAfter(20_000)]
+    public void A_long_line_is_read_once(string language, string part, CancellationToken token)
+    {
+        var source = string.Concat(Enumerable.Repeat(part, 150_000));
+        var task = Task.Run(() => SyntaxTokenizer.Tokenize(source, language), CancellationToken.None);
+        Assert.That(task.Wait(10_000, token), Is.True);
+        Assert.That(string.Concat(task.Result.Select(t => t.Text)), Is.EqualTo(source));
+    }
+
+    [TestCase("csharp")]
+    [TestCase("java")]
+    [TestCase("py")]
+    public void A_string_in_three_quotes_spans_lines(string language)
+    {
+        const string text = "\"\"\"\n one \"two\"\n\"\"\"";
+        Assert.That(Of(TokenKind.String, "a = " + text + "\n", language), Is.EqualTo(new[] { text }));
+    }
+
+    [Test]
+    public void Quotes_in_the_text_of_XML_are_text()
+    {
+        Assert.That(Of(TokenKind.String, "<p class=\"a\" id = 'b'>Don't say \"it's\"</p>", "html"), Is.EqualTo(new[] { "\"a\"", "'b'" }));
+    }
+
+    [Test]
+    public void CSharp_indexers_are_not_attributes()
+    {
+        Assert.That(Of(TokenKind.Attribute, "[Test]\nvar x = a[i] + f()[0] + b[0][j];", "cs"), Is.EqualTo(new[] { "[Test]" }));
+    }
+
     // ── Unsupported language ────────────────────────────────────────────
 
     [Test]

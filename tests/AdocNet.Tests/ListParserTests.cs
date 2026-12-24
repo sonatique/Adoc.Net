@@ -256,6 +256,42 @@ public class ListParserTests
         });
     }
 
+    [TestCase("* a\nb", 2, 1)]
+    [TestCase("* a\n+\nb c", 3, 3)]
+    [TestCase("* a\n+\n----\ncode\n----", 5, 4)]
+    [TestCase("* a\n+\nNOTE: x\ny", 4, 1)]
+    [TestCase("* a\n+\n--\nx\n\ny\n--", 7, 2)]
+    [TestCase("* a\n** b\nc", 3, 1)]
+    [TestCase("* a\n. b", 2, 3)]
+    [TestCase("term:: a\n+\nb", 3, 1)]
+    [TestCase("term:: a\n+\nNOTE: b", 3, 7)]
+    [TestCase("term:: a\n+\n----\nb\n----", 5, 4)]
+    [TestCase("term::\n  * a\n  b", 3, 3)]
+    [TestCase("term::\n  * a\n+\nmore", 4, 4)]
+    [TestCase("a:: x\nb::: y", 2, 6)]
+    public void List_and_last_item_source_range_end_with_the_last_line_of_the_item(string text, int line, int column)
+    {
+        var document = BlockParser.Parse(text + "\n\nAfter.").Document;
+        Assert.That(document.Children, Has.Count.EqualTo(2));
+
+        // Down the last children: the list, its last item, and a list nested there.
+        for (AstNode? node = document.Children[0]; node is ListNode or ListItemNode or DescriptionListNode or DescriptionItemNode;
+             node = node.Children.Count > 0 ? node.Children[^1] : null)
+            Assert.That(node.Source.End, Is.EqualTo(new SourcePosition(line, column)), node.Kind.ToString());
+    }
+
+    [Test]
+    public void Item_source_range_stops_before_the_next_item_and_the_next_block()
+    {
+        var list = (ListNode)BlockParser.Parse("* a\n** b\nc\n* d\n\n[NOTE]\n====\nx\n====").Document.Children[0];
+        Assert.Multiple(() =>
+        {
+            Assert.That(list.Source.End, Is.EqualTo(new SourcePosition(4, 3)));
+            Assert.That(list.Children[0].Source.End, Is.EqualTo(new SourcePosition(3, 1)));
+            Assert.That(list.Children[1].Source, Is.EqualTo(new SourceRange(new(4, 1), new(4, 3))));
+        });
+    }
+
     // ── Blank-line separation parity (Asciidoctor) ──────────────────────────────
     // Asciidoctor keeps list items in one list across blank lines as long as the
     // next non-blank line is a list item of the same kind.
@@ -357,5 +393,27 @@ public class ListParserTests
         // "--" is the open-block delimiter, not a deeper list marker.
         var result = BlockParser.Parse("-- not a list");
         Assert.That(result.Document.Children.OfType<ListNode>(), Is.Empty);
+    }
+
+    [TestCase(". one\n* [ ] two\n* [x] three", "False,True")]
+    [TestCase(". one\n.. two\n\n* [ ] three\n** four", "False")]
+    [TestCase("* [ ] one\n. two\n* [x] three", "False,True")]
+    public void Checklist_item_that_starts_a_list_in_another_kind_of_list_has_its_box(string source, string expected)
+    {
+        var result = BlockParser.Parse(source);
+
+        static IEnumerable<AstNode> All(AstNode n) => n.Children.SelectMany(c => new[] { c }.Concat(All(c)));
+        var boxes = All(result.Document).OfType<ListItemNode>().Where(i => i.Checked is not null).ToList();
+        Assert.That(string.Join(",", boxes.Select(i => i.Checked)), Is.EqualTo(expected));
+        Assert.That(boxes.Select(i => i.Text), Has.None.StartsWith("["));
+    }
+
+    [Test]
+    public void Checklist_boxes_in_html_are_the_ones_Asciidoctor_writes()
+    {
+        var html = new AdocNet.Converters.Html.HtmlRenderer().RenderToString(BlockParser.Parse("* [ ] one\n* [x] two").Document);
+
+        Assert.That(html, Does.Contain("<p>&#10063; one</p>"));
+        Assert.That(html, Does.Contain("<p>&#10003; two</p>"));
     }
 }

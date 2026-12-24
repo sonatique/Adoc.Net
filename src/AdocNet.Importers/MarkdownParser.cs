@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using AdocNet.Ast;
+using AdocNet.Importers.Html;
 using AdocNet.Parser;
 using Markdig;
 using Markdig.Extensions.DefinitionLists;
@@ -24,8 +25,8 @@ namespace AdocNet.Importers;
 /// </summary>
 /// <remarks>
 /// Markdown syntax is the one <see cref="MarkdownImporter"/> reads: CommonMark plus GitHub Flavored
-/// Markdown (pipe tables with alignment, task lists, strikethrough, autolinks, footnotes), grid
-/// tables, definition lists and YAML front matter. Headings map to sections as the importer maps
+/// Markdown (pipe tables with alignment, task lists, strikethrough, autolinks, footnotes, alerts),
+/// grid tables, definition lists and YAML front matter. Headings map to sections as the importer maps
 /// them, so a single leading <c>#</c> heading becomes the document title. Text is literal: AsciiDoc
 /// substitutions never apply.
 /// </remarks>
@@ -232,6 +233,12 @@ public static class MarkdownParser
                         Source = ToRange(code.Span),
                     };
                 case QuoteBlock quote:
+                    if (GitHubAlert.TakeLabel(quote) is { } kind)
+                    {
+                        var note = new AdmonitionNode { AdmonitionType = kind, Source = ToRange(quote.Span) };
+                        AddBlocks(quote, note);
+                        return note;
+                    }
                     var quoteNode = new DelimitedBlockNode { BlockKind = DelimitedBlockKind.Quote, Source = ToRange(quote.Span) };
                     AddBlocks(quote, quoteNode);
                     return quoteNode;
@@ -419,6 +426,13 @@ public static class MarkdownParser
         private AstNode? ConvertHtml(HtmlBlock html)
         {
             var content = html.Lines.ToString();
+            if (HtmlConverter.ImageTag(content) is { } image)
+                return new BlockImageNode
+                {
+                    Target = image.GetAttribute("src")!, Alt = image.GetAttribute("alt") ?? "",
+                    Width = HtmlConverter.Dimension(image.GetAttribute("width")), Height = HtmlConverter.Dimension(image.GetAttribute("height")),
+                    Source = ToRange(html.Span),
+                };
             // As the importer: comments are dropped, and scripts and styles never pass through.
             if (html.Type == HtmlBlockType.Comment
                 || html.Type == HtmlBlockType.ScriptPreOrStyle && Regex.IsMatch(content, @"^\s*<(script|style)\b", RegexOptions.IgnoreCase))
@@ -468,9 +482,49 @@ public static class MarkdownParser
                     }
                 }
                 if (skipUntil is not null) continue;
+                if (inline is HtmlInline closing && CloseTag(closing, origin, result)) continue;
                 ConvertInline(inline, origin, from, result);
             }
             return MergeText(result);
+        }
+
+        /// <summary>
+        /// Turns what <paramref name="closing"/> ends, back to its opening tag in <paramref name="output"/>, into the
+        /// node AsciiDoc has for it, as the importer does: Markdown has no marks of its own for these looks.
+        /// False when there is no such node, or no opening tag in the same text.
+        /// </summary>
+        private bool CloseTag(HtmlInline closing, SourcePosition origin, List<InlineNode> output)
+        {
+            var match = Regex.Match(closing.Tag, @"^</(u|ins|mark|s|del|strike|sub|sup)\s*>$", RegexOptions.IgnoreCase);
+            if (!match.Success) return false;
+            var tag = match.Groups[1].Value.ToLowerInvariant();
+            int open = output.FindLastIndex(node => node is PassthroughInlineNode opening
+                && opening.Content.Equals($"<{tag}>", StringComparison.OrdinalIgnoreCase));
+            if (open < 0) return false;
+
+            var children = MergeText(output.GetRange(open + 1, output.Count - open - 1));
+            var range = new SourceRange(output[open].Source.Start, Relative(ToRange(closing.Span), origin).End);
+            InlineNode node;
+            if (tag is "sub" or "sup")
+            {
+                // These hold plain text only; with anything else in them the tags stay as they are.
+                if (children.Count != 1 || children[0] is HardBreakInlineNode || children[0] is not TextInlineNode text) return false;
+                node = tag == "sub"
+                    ? new SubscriptInlineNode { Content = text.Value, Source = range }
+                    : new SuperscriptInlineNode { Content = text.Value, Source = range };
+            }
+            else
+            {
+                node = new HighlightInlineNode
+                {
+                    Children = children,
+                    Roles = tag switch { "mark" => null, "u" or "ins" => ["underline"], _ => ["line-through"] },
+                    Source = range,
+                };
+            }
+            output.RemoveRange(open, output.Count - open);
+            output.Add(node);
+            return true;
         }
 
         private void ConvertInline(Inline inline, SourcePosition origin, int from, List<InlineNode> output)
@@ -533,6 +587,14 @@ public static class MarkdownParser
                     return;
                 case HtmlEntityInline entity:
                     output.Add(new TextInlineNode { Value = entity.Transcoded.ToString(), Source = range });
+                    return;
+                case HtmlInline html when HtmlConverter.ImageTag(html.Tag) is { } tag:
+                    output.Add(new InlineImageNode
+                    {
+                        Target = tag.GetAttribute("src")!, Alt = tag.GetAttribute("alt") ?? "",
+                        Width = HtmlConverter.Dimension(tag.GetAttribute("width")), Height = HtmlConverter.Dimension(tag.GetAttribute("height")),
+                        Source = range,
+                    });
                     return;
                 case HtmlInline html:
                     output.Add(new PassthroughInlineNode { Content = html.Tag, Source = range });

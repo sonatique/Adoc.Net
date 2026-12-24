@@ -11,6 +11,7 @@ using global::Avalonia.Media.Imaging;
 using global::Avalonia.Svg.Skia;
 using global::Avalonia.Threading;
 using AdocNet;
+using AdocNet.Highlighting;
 using AdocNet.Layout;
 using AvInline = global::Avalonia.Controls.Documents.Inline;
 
@@ -21,7 +22,7 @@ namespace AdocNet.Avalonia;
 /// </summary>
 public class AvaloniaRenderer
 {
-    private const string BulletPrefix = "\u2022 ";
+    private const string Bullet = "\u2022";
 
     /// <summary>
     /// Visual styling (brushes, fonts, sizes). Defaults to a fresh
@@ -140,10 +141,10 @@ public class AvaloniaRenderer
     /// <summary>
     /// The part of a table's grid to build: its columns, the height of every grid row, and the rows
     /// <see cref="FirstRow"/> to <see cref="LastRow"/> whose cells are built. The rows before and after
-    /// become one empty row each, as tall as they are together.
+    /// become one empty row each, as tall as they are together. <see cref="FontSize"/> is that of the laid out table.
     /// </summary>
     internal readonly record struct TablePart(
-        IReadOnlyList<(GridLength Width, double MinWidth)> Columns, IReadOnlyList<double> RowHeights, int FirstRow, int LastRow);
+        IReadOnlyList<(GridLength Width, double MinWidth)> Columns, IReadOnlyList<double> RowHeights, int FirstRow, int LastRow, double FontSize);
 
     /// <summary>True when <see cref="RenderBlock"/> is not overridden, so list and table parts render as the whole blocks do.</summary>
     internal bool RendersBlocksItself => _rendersBlocksItself ??=
@@ -271,8 +272,8 @@ public class AvaloniaRenderer
         for (int i = from; i <= to; i++)
         {
             var item = list.Items[i];
-            var prefix = list.Ordered ? $"{i + 1}. " : item.Checked is null ? BulletPrefix : "";
-            var itemPanel = RenderListItem(item, prefix);
+            var marker = list.Ordered ? $"{i + 1}." : item.Checked is null ? Bullet : "";
+            var itemPanel = RenderListItem(item, marker, list.Ordered ? list.Items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length : 0);
             panel.Children.Add(itemPanel);
         }
         if (part is { After: > 0 } after)
@@ -281,25 +282,22 @@ public class AvaloniaRenderer
         return panel;
     }
 
-    private StackPanel RenderListItem(ListItemLayout item, string prefix)
+    private StackPanel RenderListItem(ListItemLayout item, string marker, int digits)
     {
         var panel = new StackPanel();
 
-        var textBlock = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 2),
-        };
-        if (prefix.Length > 0)
-            textBlock.Inlines!.Add(new Run(prefix));
+        var markerBlock = new TextBlock();
+        if (marker.Length > 0)
+            markerBlock.Inlines!.Add(new Run(marker));
         if (item.Checked is { } isChecked)
         {
             // Drawn rather than a ☑/☐ glyph: font fallback shows ☑ as a colour emoji on Windows.
-            textBlock.Inlines!.Add(new InlineUIContainer { Child = CheckBox(isChecked, textBlock) });
-            textBlock.Inlines!.Add(new Run(" "));
+            if (marker.Length > 0) markerBlock.Inlines!.Add(new Run(" "));
+            markerBlock.Inlines!.Add(new InlineUIContainer { Child = CheckBox(isChecked, markerBlock) });
         }
+        var textBlock = new TextBlock { TextWrapping = TextWrapping.Wrap };
         AddInlines(textBlock, item.Inlines);
-        panel.Children.Add(textBlock);
+        panel.Children.Add(new ListItemRow(markerBlock, textBlock, digits) { Margin = new Thickness(0, 0, 0, 2) });
 
         foreach (var nested in item.Blocks)
         {
@@ -346,6 +344,11 @@ public class AvaloniaRenderer
         return box;
     }
 
+    // ponytail: longer code stays plain. Avalonia finds each run of a TextBlock by walking from the
+    // first, so the time to lay one out grows with the square of its colours: a second for 50 KB of
+    // JSON. A TextBlock with a text source of its own would lift this.
+    private const int MaxColouredCode = 20_000;
+
     private Control RenderCodeBlock(CodeBlockLayout codeBlock)
     {
         var codeText = new TextBlock
@@ -353,10 +356,11 @@ public class AvaloniaRenderer
             FontFamily = Theme.MonospaceFont,
             TextWrapping = TextWrapping.Wrap, // a long line goes on below, as in the PDF, not off the edge
         };
-        if (codeBlock.Callouts.Count == 0)
+        var language = Theme.SyntaxBrushes.Count > 0 && codeBlock.Text.Length <= MaxColouredCode ? codeBlock.Language : null;
+        if (codeBlock.Callouts.Count == 0 && (language is null || !SyntaxTokenizer.IsLanguageSupported(language)))
             codeText.Text = codeBlock.Text;
         else
-            AddCalloutLines(codeText.Inlines!, codeBlock);
+            AddCode(codeText.Inlines!, codeBlock, language);
 
         Control child;
         if (codeBlock.Language != null)
@@ -403,21 +407,49 @@ public class AvaloniaRenderer
         return withList;
     }
 
-    /// <summary>The code's lines, each followed by the numbers of the callouts that mark it.</summary>
-    private static void AddCalloutLines(InlineCollection target, CodeBlockLayout codeBlock)
+    /// <summary>The code in its colours, each line followed by the numbers of the callouts that mark it.</summary>
+    private void AddCode(InlineCollection target, CodeBlockLayout codeBlock, string? language)
     {
-        var lines = codeBlock.Text.Split('\n');
-        for (int i = 0; i < lines.Length; i++)
+        var text = new StringBuilder();
+        IBrush? brush = null;
+        int line = 0;
+        foreach (var token in SyntaxTokenizer.Tokenize(codeBlock.Text, language))
         {
-            if (i > 0)
+            // Neighbours of one colour share a run: a long block would have thousands of them.
+            Theme.SyntaxBrushes.TryGetValue(token.Kind, out var next);
+            if (next != brush) Flush();
+            brush = next;
+
+            int start = 0;
+            for (int end; codeBlock.Callouts.Count > 0 && (end = token.Text.IndexOf('\n', start)) >= 0; start = end + 1)
+            {
+                text.Append(token.Text, start, end - start);
+                EndLine();
                 target.Add(new LineBreak());
-            target.Add(new Run(lines[i]));
+            }
+            text.Append(token.Text, start, token.Text.Length - start);
+        }
+        EndLine();
+
+        void Flush()
+        {
+            if (text.Length == 0) return;
+            var run = new Run(text.ToString());
+            if (brush is not null) run.Foreground = brush;
+            target.Add(run);
+            text.Clear();
+        }
+
+        void EndLine()
+        {
+            Flush();
             foreach (var callout in codeBlock.Callouts)
             {
-                if (callout.Line != i) continue;
+                if (callout.Line != line) continue;
                 target.Add(new Run(" "));
                 target.Add(new Bold { Inlines = { new Run(Conum(callout.Number)) } });
             }
+            line++;
         }
     }
 
@@ -559,7 +591,8 @@ public class AvaloniaRenderer
         if (colCount == 0)
             return wrapper;
 
-        var grid = new Grid();
+        var grid = new TableGrid(part is null ? TableColumnWeights.LongestWords(table, colCount) : null,
+            CellPadding.Left + CellPadding.Right + CellBorder.Right, Theme.MonospaceFont);
         if (part is { } columns)
         {
             if (columns.Columns.Count != colCount || columns.RowHeights.Count != table.Rows.Count
@@ -567,24 +600,18 @@ public class AvaloniaRenderer
                 return null;
             foreach (var (width, minWidth) in columns.Columns)
                 grid.ColumnDefinitions.Add(new ColumnDefinition(width) { MinWidth = minWidth });
+            TextElement.SetFontSize(grid, columns.FontSize);
         }
         else
         {
             // Star weights are content-proportional (longest plain-text cell length
             // per column, honouring row-spans) and capped at 3× the median so a
             // single prose cell can't squeeze the rest of the table to one-letter-
-            // per-line. Each column also gets a MinWidth equal to its longest
-            // single word, so narrow columns never collapse below their content.
+            // per-line. The grid keeps each column as wide as its longest single
+            // word, so narrow columns never collapse below their content.
             // See issues #16, #26.
-            var columnWeights = TableColumnWeights.Compute(table, colCount);
-            var columnMinWidths = TableColumnWeights.ComputeMinWidthsPixels(table, colCount);
-            for (int c = 0; c < colCount; c++)
-            {
-                grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(columnWeights[c], GridUnitType.Star))
-                {
-                    MinWidth = columnMinWidths[c],
-                });
-            }
+            foreach (var weight in TableColumnWeights.Compute(table, colCount))
+                grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(weight, GridUnitType.Star)));
         }
         // In a part, the rows before FirstRow share the first grid row.
         int rowShift = part is { } shifted ? (shifted.FirstRow > 0 ? 1 : 0) - shifted.FirstRow : 0;
@@ -679,6 +706,9 @@ public class AvaloniaRenderer
         return wrapper;
     }
 
+    private static readonly Thickness CellPadding = new(6, 4);
+    private static readonly Thickness CellBorder = new(0, 0, 1, 1);
+
     private Border RenderTableCell(TableCellLayout cell)
     {
         var textBlock = new TextBlock
@@ -693,14 +723,15 @@ public class AvaloniaRenderer
             },
         };
         if (cell.IsHeader && Theme.TableHeaderForeground is { } headerFg)
-            textBlock.Foreground = headerFg;
+            textBlock.Foreground = _linkForeground = headerFg; // a link's own colour may not show on the header's
         AddInlines(textBlock, cell.Inlines);
+        _linkForeground = null;
 
         return new Border
         {
             BorderBrush = Theme.TableBorderBrush,
-            BorderThickness = new Thickness(0, 0, 1, 1),
-            Padding = new Thickness(6, 4),
+            BorderThickness = CellBorder,
+            Padding = CellPadding,
             Background = cell.IsHeader ? Theme.TableHeaderBackground : null,
             Child = textBlock,
         };
@@ -708,9 +739,15 @@ public class AvaloniaRenderer
 
     // ── Description list rendering ──────────────────────────────────
 
-    private StackPanel RenderDescriptionList(DescriptionListLayout descList)
+    // A longer term wraps, so that the descriptions beside it keep their room.
+    private const double HorizontalTermMaxWidth = 240;
+
+    private Panel RenderDescriptionList(DescriptionListLayout descList)
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var margin = new Thickness(0, 0, 0, 8);
+        bool horizontal = string.Equals(descList.Style, "horizontal", StringComparison.OrdinalIgnoreCase);
+        var grid = horizontal ? new Grid { Margin = margin, ColumnDefinitions = new ColumnDefinitions("Auto,*") } : null;
+        Panel panel = grid ?? (Panel)new StackPanel { Margin = margin };
 
         foreach (var item in descList.Items)
         {
@@ -730,6 +767,13 @@ public class AvaloniaRenderer
             };
             AddInlines(descBlock, item.Description);
             panel.Children.Add(descBlock);
+
+            if (grid is null) continue;
+            termBlock.MaxWidth = HorizontalTermMaxWidth;
+            Grid.SetRow(termBlock, grid.RowDefinitions.Count);
+            Grid.SetRow(descBlock, grid.RowDefinitions.Count);
+            Grid.SetColumn(descBlock, 1);
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         }
 
         return panel;
@@ -742,6 +786,7 @@ public class AvaloniaRenderer
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         var host = new Decorator();
         panel.Children.Add(host);
+        var across = image.Alignment switch { "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Left };
         var background = Theme.ImageBackground; // this render's theme, not the one current when the image decodes
         ShowImage(LoadImage(image.Target), host,
             picture =>
@@ -751,17 +796,19 @@ public class AvaloniaRenderer
                     Source = picture,
                     Stretch = Stretch.Uniform,
                     StretchDirection = StretchDirection.DownOnly,
-                    HorizontalAlignment = HorizontalAlignment.Left,
+                    HorizontalAlignment = across,
                 };
                 if (PixelSize(image.Width) is { } width) control.MaxWidth = width;
                 if (PixelSize(image.Height) is { } height) control.MaxHeight = height;
+                // A size it is given can be larger than its own.
+                if (!double.IsInfinity(control.MaxWidth) || !double.IsInfinity(control.MaxHeight)) control.StretchDirection = StretchDirection.Both;
                 return OnBackground(control, background);
             },
             () => new Border
             {
                 Background = Theme.CodeBlockBackground,
                 Padding = new Thickness(8),
-                HorizontalAlignment = HorizontalAlignment.Left,
+                HorizontalAlignment = across,
                 Child = new TextBlock
                 {
                     Text = string.IsNullOrEmpty(image.Alt) ? image.Target : image.Alt,
@@ -776,6 +823,7 @@ public class AvaloniaRenderer
                 Text = image.Title,
                 FontStyle = FontStyle.Italic,
                 TextWrapping = TextWrapping.Wrap,
+                TextAlignment = image.Alignment switch { "center" => TextAlignment.Center, "right" => TextAlignment.Right, _ => TextAlignment.Left },
                 Margin = new Thickness(0, 4, 0, 0),
             });
         }
@@ -1027,6 +1075,21 @@ public class AvaloniaRenderer
         }
     }
 
+    /// <summary>The colour of the links in the text being built, when not the theme's.</summary>
+    private IBrush? _linkForeground;
+
+    /// <summary>The lines under and through the text being built: a span with its own loses those around it.</summary>
+    private TextDecorationCollection? _decorations;
+
+    /// <summary>Adds the inlines to <paramref name="span"/> with <paramref name="own"/> lines, on top of those around it.</summary>
+    private void AddDecorated(Span span, TextDecorationCollection own, IReadOnlyList<InlineLayout> inlines)
+    {
+        var outer = _decorations;
+        _decorations = span.TextDecorations = outer is null || outer == own ? own : new TextDecorationCollection(outer.Union(own));
+        AddInlines(span.Inlines, inlines);
+        _decorations = outer;
+    }
+
     /// <summary>Adds the inlines to a block's text, making any link in it clickable.</summary>
     private void AddInlines(TextBlock textBlock, IReadOnlyList<InlineLayout> inlines)
     {
@@ -1183,12 +1246,8 @@ public class AvaloniaRenderer
             {
                 // Part of the text, so it wraps and selects with it; the TextBlock holding it
                 // finds it under the pointer (see WireLinks).
-                var span = new LinkSpan(link.Href)
-                {
-                    Foreground = Theme.LinkBrush,
-                    TextDecorations = global::Avalonia.Media.TextDecorations.Underline,
-                };
-                AddInlines(span.Inlines, link.Children);
+                var span = new LinkSpan(link.Href) { Foreground = _linkForeground ?? Theme.LinkBrush };
+                AddDecorated(span, global::Avalonia.Media.TextDecorations.Underline, link.Children);
                 return span;
             }
 
@@ -1197,8 +1256,15 @@ public class AvaloniaRenderer
 
             case StrikethroughRun strikethrough:
             {
-                var span = new Span { TextDecorations = global::Avalonia.Media.TextDecorations.Strikethrough };
-                AddInlines(span.Inlines, strikethrough.Children);
+                var span = new Span();
+                AddDecorated(span, global::Avalonia.Media.TextDecorations.Strikethrough, strikethrough.Children);
+                return span;
+            }
+
+            case UnderlineRun underline:
+            {
+                var span = new Span();
+                AddDecorated(span, global::Avalonia.Media.TextDecorations.Underline, underline.Children);
                 return span;
             }
 
@@ -1298,6 +1364,9 @@ public class AvaloniaRenderer
                     break;
                 case StrikethroughRun strikethrough:
                     AppendPlainText(sb, strikethrough.Children);
+                    break;
+                case UnderlineRun underline:
+                    AppendPlainText(sb, underline.Children);
                     break;
                 case HighlightRun highlight:
                     AppendPlainText(sb, highlight.Children);

@@ -98,6 +98,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private IReadOnlyDictionary<string, string> _documentAttributes = new Dictionary<string, string>();
     private int _sectnumMaxLevel = 3;
     private readonly int[] _sectionCounters = new int[6];
+    private int _tableCounter;
 
     /// <summary>
     /// Tracks footnotes collected during PDF rendering.
@@ -105,6 +106,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private sealed class FootnoteState
     {
         public List<(int Number, string? Id, FootnoteInlineNode Node)> Footnotes { get; } = [];
+        private readonly Dictionary<FootnoteInlineNode, (int, bool)> _given = [];
         private int _nextNumber = 1;
 
         /// <summary>
@@ -112,8 +114,12 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         /// is the first reference to it (i.e. a newly allocated number rather than
         /// a reuse of a named footnote / back-reference). The first reference owns
         /// the back-link target so the footnote entry can link back to it.
+        /// The same node (a table cell's is measured, then drawn) gets the same answer.
         /// </summary>
-        public (int Number, bool IsFirstReference) Register(FootnoteInlineNode node)
+        public (int Number, bool IsFirstReference) Register(FootnoteInlineNode node) =>
+            _given.TryGetValue(node, out var given) ? given : _given[node] = Number(node);
+
+        private (int Number, bool IsFirstReference) Number(FootnoteInlineNode node)
         {
             if (node.Id is not null)
             {
@@ -219,6 +225,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (_recorder is not null)
             writer.Recorder = _recorder = new PdfPageRecorder(); // the last pass is the one returned
         _blockDepth = 0;
+        _tableCounter = 0;
 
         writer.ShowPageNumbers = pdfOptions.ShowPageNumbers;
         writer.HeaderTemplate = pdfOptions.HeaderText;
@@ -1257,8 +1264,8 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
             case DelimitedBlockKind.Example:
             case DelimitedBlockKind.Quote:
-            case DelimitedBlockKind.Sidebar:
             case DelimitedBlockKind.Verse:
+            case DelimitedBlockKind.Sidebar:
                 RenderStructuralBlock(w, block, indentLevel, footnotes);
                 break;
 
@@ -1267,6 +1274,17 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                     RenderBlock(w, child, indentLevel, footnotes);
                 break;
         }
+    }
+
+    private static string KeepIndent(string text, ref bool lineStart)
+    {
+        var chars = text.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+        {
+            if (lineStart && chars[i] == ' ') chars[i] = '\u00A0';
+            else lineStart = chars[i] == '\n';
+        }
+        return new string(chars);
     }
 
     private void RenderVerbatimBlock(PdfWriter w, DelimitedBlockNode block) =>
@@ -1310,11 +1328,13 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (_prawnMetrics) w.ContentRightIndent = savedRightIndent + _codePadding;
 
         // Render content: highlighted if supported, plain monospace otherwise
+        var language = block.Language;
+        if (language is null) _documentAttributes.TryGetValue("source-language", out language);
         if (_syntaxColors is not null && block.BlockKind == DelimitedBlockKind.Source
-            && block.Language is not null
-            && Highlighting.SyntaxTokenizer.IsLanguageSupported(block.Language))
+            && language is not null
+            && Highlighting.SyntaxTokenizer.IsLanguageSupported(language))
         {
-            RenderHighlightedVerbatim(w, content, block.Language);
+            RenderHighlightedVerbatim(w, content, language);
         }
         else
         {
@@ -1374,27 +1394,44 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         float lineTop = w.CursorY + ascent;
         w.SetStrokeColor(0.7f, 0.7f, 0.7f);
 
+        // A verse, and a quote written as a paragraph, hold their text themselves.
+        if (block is { Content: { Length: > 0 } text, Children.Count: 0 })
+        {
+            bool verse = block.BlockKind == DelimitedBlockKind.Verse;
+            var inlines = block.Inlines.Count > 0 ? block.Inlines : new InlineNode[] { new TextInlineNode { Value = text } };
+            if (verse)
+            {
+                // The spaces that open a verse line are its indentation: no-break spaces, which
+                // the word wrap leaves alone.
+                // ponytail: not inside a span, such as a bold run that goes over two lines.
+                var kept = new InlineNode[inlines.Count];
+                bool lineStart = true;
+                for (int i = 0; i < kept.Length; i++)
+                {
+                    kept[i] = inlines[i] is TextInlineNode plain
+                        ? new TextInlineNode { Value = KeepIndent(plain.Value, ref lineStart), Source = plain.Source }
+                        : inlines[i];
+                    if (inlines[i] is not TextInlineNode) lineStart = false;
+                }
+                inlines = kept;
+            }
+            RenderOwnText(new ParagraphNode { Text = text, Inlines = inlines, HasHardbreaks = verse });
+        }
+
         foreach (var child in block.Children)
             RenderBlock(w, child, indentLevel + 1, footnotes);
 
-        // A verse holds its lines as text, not as child blocks; every line break is kept, and so
-        // are the spaces that open a line: as no-break spaces, which the word wrap leaves alone.
-        // ponytail: the text is written as typed, as the DocBook and man renderers do. Inline
-        // markup in a verse needs the parser to attach inlines to the block.
-        if (block.BlockKind == DelimitedBlockKind.Verse && block.Content is { Length: > 0 } content)
+        if (block.Attribution is { Length: > 0 } author)
         {
-            var verse = string.Join("\n", content.Split('\n').Select(line =>
+            RenderOwnText(new ParagraphNode
             {
-                int indent = line.Length - line.TrimStart(' ').Length;
-                return new string('\u00A0', indent) + line.Substring(indent);
-            }));
-            RenderBlock(w, new ParagraphNode
-            {
-                Text = verse,
-                HasHardbreaks = true,
-                Inlines = [new TextInlineNode { Value = verse }],
-            }, indentLevel + 1, footnotes);
+                Text = "\u2014 " + author + (block.CitationSource is { Length: > 0 } work ? ", " + work : ""),
+            });
         }
+
+        // Not through RenderBlock, which would record it as a block of its own.
+        void RenderOwnText(ParagraphNode paragraph) =>
+            w.Tag("P", () => RenderParagraph(w, paragraph, indentLevel + 1, footnotes));
 
         // Cursor is _bodyLeading + ParagraphSpacing below the last text baseline.
         // Line bottom = last baseline - descent.
@@ -1415,35 +1452,43 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (inlines.Count == 0) return fallback;
 
         var sb = new System.Text.StringBuilder();
-        foreach (var inline in inlines)
+        Append(inlines);
+        return sb.ToString();
+
+        void Append(IReadOnlyList<InlineNode> nodes)
         {
-            switch (inline)
+            foreach (var inline in nodes)
             {
-                case TextInlineNode t: sb.Append(t.Value); break;
-                case StrongInlineNode s: sb.Append(s.Content); break;
-                case EmphasisInlineNode e: sb.Append(e.Content); break;
-                case MonospaceInlineNode m: sb.Append(m.Content); break;
-                case LinkInlineNode l: sb.Append(l.Url); break;
-                case InlineLinkMacroNode lm: sb.Append(lm.Label); break;
-                case InlineImageNode img: sb.Append(img.Alt); break;
-                case SuperscriptInlineNode sup: sb.Append(sup.Content); break;
-                case SubscriptInlineNode sub: sb.Append(sub.Content); break;
-                case PassthroughInlineNode pt: sb.Append(pt.Content); break;
-                case StemInlineNode st: sb.Append(st.Content); break;
-                case CrossReferenceInlineNode xref: sb.Append(XrefText(xref)); break;
-                case FootnoteInlineNode fn:
-                    // When a footnote registry is supplied (table cells, #57), register
-                    // the footnote and emit its [n] marker — matching paragraph rendering
-                    // — instead of inlining the body text and dropping it from the list.
-                    if (footnotes is not null)
-                        sb.Append($"[{footnotes.Register(fn).Number}]");
-                    else
-                        sb.Append(fn.Text ?? string.Empty);
-                    break;
-                case InlineMacroNode macro: sb.Append(macro.Content); break;
+                switch (inline)
+                {
+                    case TextInlineNode t: sb.Append(t.Value); break;
+                    case StrongInlineNode s: Append(s.Children); break;
+                    case EmphasisInlineNode e: Append(e.Children); break;
+                    case MonospaceInlineNode m: Append(m.Children); break;
+                    case HighlightInlineNode h: Append(h.Children); break;
+                    case IndexTermNode term: sb.Append(string.Join(", ", term.Terms)); break;
+                    case InterDocumentXrefNode other: sb.Append(InterDocumentText(other)); break;
+                    case LinkInlineNode l: sb.Append(l.Url); break;
+                    case InlineLinkMacroNode lm: sb.Append(lm.Label); break;
+                    case InlineImageNode img: sb.Append(img.Alt); break;
+                    case SuperscriptInlineNode sup: sb.Append(sup.Content); break;
+                    case SubscriptInlineNode sub: sb.Append(sub.Content); break;
+                    case PassthroughInlineNode pt: sb.Append(pt.Content); break;
+                    case StemInlineNode st: sb.Append(st.Content); break;
+                    case CrossReferenceInlineNode xref: sb.Append(XrefText(xref)); break;
+                    case FootnoteInlineNode fn:
+                        // When a footnote registry is supplied (table cells, #57), register
+                        // the footnote and emit its [n] marker — matching paragraph rendering
+                        // — instead of inlining the body text and dropping it from the list.
+                        if (footnotes is not null)
+                            sb.Append($"[{footnotes.Register(fn).Number}]");
+                        else
+                            sb.Append(fn.Text ?? string.Empty);
+                        break;
+                    case InlineMacroNode macro: sb.Append(macro.Content); break;
+                }
             }
         }
-        return sb.ToString();
     }
 
     /// <summary>

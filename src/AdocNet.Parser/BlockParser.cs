@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AdocNet;
 using AdocNet.Ast;
 using AdocNet.Internal.Compatibility;
@@ -1629,6 +1630,7 @@ internal static class BlockParser
                     {
                         BlockKind = openKind,
                         Content = openIsStructural ? null : openRawContent,
+                        Inlines = openKind == DelimitedBlockKind.Verse ? InlineParser.Parse(openRawContent, SubstitutionKind.Normal, document.Attributes) : [],
                         Title = pendingBlockTitle,
                         Style = (openKind == DelimitedBlockKind.Open && pendingAbstract) ? "abstract"
                             : openKind is DelimitedBlockKind.Listing or DelimitedBlockKind.Literal ? pendingBlockStyle : null,
@@ -2132,6 +2134,7 @@ internal static class BlockParser
                     {
                         BlockKind = delimKind,
                         Content = isStructural ? null : rawContent,
+                        Inlines = delimKind == DelimitedBlockKind.Verse ? InlineParser.Parse(rawContent, SubstitutionKind.Normal, document.Attributes) : [],
                         Title = pendingBlockTitle,
                         Style = delimKind is DelimitedBlockKind.Listing or DelimitedBlockKind.Literal ? pendingBlockStyle : null,
                         Language = delimKind == DelimitedBlockKind.Source ? pendingSourceLang : null,
@@ -2230,6 +2233,7 @@ internal static class BlockParser
                     Text = fullText,
                     Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes),
                     Source = new SourceRange(new(admonStartLine, 1), new(i + 1, lines[i].Length)),
+                    ContentStart = TextStart(line, admonText, admonStartLine, admonType.Length),
                 };
                 ApplyPendingId(admonNode, admonStartLine, line.Length);
                 if (pendingBlockRoles is not null)
@@ -2303,10 +2307,10 @@ internal static class BlockParser
                 {
                     // Fresh start (no frames or going back to root).
                     // Reattach to the immediately-preceding description list so a list can continue
-                    // across a blank line — but NOT when a new style is pending (e.g. a [qanda]
-                    // block-attribute line after a [horizontal] list), which must start a separate,
-                    // differently-styled list rather than merging into the previous one.
-                    if (pendingDlStyle is null &&
+                    // across a blank line — but NOT when a block attribute line, an anchor, a title or
+                    // a comment stands between (e.g. [#id] or [qanda]): the list after it is another
+                    // one, with its own id and style.
+                    if (!FollowsSeparatingLine(lines, i) &&
                         currentContainer.Children.Count > 0 &&
                         currentContainer.Children[^1] is DescriptionListNode existingDl)
                     {
@@ -2414,8 +2418,11 @@ internal static class BlockParser
                                     lastNestedItem.Inlines = InlineParser.Parse(lastNestedItem.Text, EffectiveNormal(), document.Attributes);
                                 }
                             }
+                            EndAt(nestedListForDlItem.Children[^1], new(nextIdx + 1, lines[nextIdx].Length));
                             nextIdx++;
                         }
+                        nestedListForDlItem.Source = new SourceRange(
+                            nestedListForDlItem.Children[0].Source.Start, nestedListForDlItem.Children[^1].Source.End);
                         i = nextIdx - 1;
                     }
                     else
@@ -2466,13 +2473,13 @@ internal static class BlockParser
                 if (nestedListForDlItem is not null)
                     item.AddChild(nestedListForDlItem);
                 dl.AddChild(item);
-                dl.Source = new SourceRange(
-                    dl.Source.IsNone ? item.Source.Start : dl.Source.Start,
-                    item.Source.End);
+                if (dl.Source.IsNone)
+                    dl.Source = item.Source;
 
                 // Update last item at this depth
                 if (dlFrames.Count > 0)
                     dlFrames[^1] = (dlFrames[^1].List, dlFrames[^1].Depth, item);
+                ExtendDescriptionLists(dlFrames, item.Source.End);
 
                 pendingBlockTitle = null;
                 pendingSourceLang = null;
@@ -2640,6 +2647,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(j + 1, 1), new(contClosingIdx + 1, lines[contClosingIdx].Length)),
                             };
                             lastItem.AddChild(contBlock);
+                            ExtendLists(listFrames, contBlock.Source.End);
                             i = contClosingIdx;
                             pendingSourceLang = null;
                             pendingHighlight = null;
@@ -2677,8 +2685,10 @@ internal static class BlockParser
                             Text = fullText,
                             Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes),
                             Source = new SourceRange(new(j + 1, 1), new(aj, lines[aj - 1].Length)),
+                            ContentStart = TextStart(nextLine, contAdmonText, j + 1, contAdmonType.Length),
                         };
                         lastItem.AddChild(contAdmon);
+                        ExtendLists(listFrames, contAdmon.Source.End);
                         i = aj - 1;
                         continue;
                     }
@@ -2732,6 +2742,7 @@ internal static class BlockParser
                             if (currentPara.Count > 0)
                                 AddOpenParagraph(contClosingIdx - 1);
                             lastItem.AddChild(openBlock);
+                            ExtendLists(listFrames, openBlock.Source.End);
                             i = contClosingIdx;
                             continue;
                         }
@@ -2758,6 +2769,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(contStart + 1, 1), new(j, lines[j - 1].Length)),
                             };
                             lastItem.AddChild(contPara);
+                            ExtendLists(listFrames, contPara.Source.End);
                             i = j - 1; // position at last consumed line
                             continue;
                         }
@@ -2852,6 +2864,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(j + 1, 1), new(contClosingIdx + 1, lines[contClosingIdx].Length)),
                             };
                             continuationTarget.AddChild(contBlock);
+                            ExtendDescriptionLists(dlFrames, contBlock.Source.End, continuationTarget);
                             i = contClosingIdx;
                             pendingSourceLang = null;
                             pendingHighlight = null;
@@ -2889,8 +2902,10 @@ internal static class BlockParser
                             Text = fullText,
                             Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes),
                             Source = new SourceRange(new(j + 1, 1), new(aj, lines[aj - 1].Length)),
+                            ContentStart = TextStart(nextLine, contAdmonText, j + 1, contAdmonType.Length),
                         };
                         continuationTarget.AddChild(contAdmon);
+                        ExtendDescriptionLists(dlFrames, contAdmon.Source.End, continuationTarget);
                         i = aj - 1;
                         continue;
                     }
@@ -2917,6 +2932,7 @@ internal static class BlockParser
                                 Source = new SourceRange(new(contStart + 1, 1), new(j, lines[j - 1].Length)),
                             };
                             continuationTarget.AddChild(contPara);
+                            ExtendDescriptionLists(dlFrames, contPara.Source.End, continuationTarget);
                             i = j - 1;
                             continue;
                         }
@@ -3026,6 +3042,7 @@ internal static class BlockParser
                         lastItem.Text = fullText;
                         lastItem.Inlines = InlineParser.Parse(fullText, EffectiveNormal(), document.Attributes);
                         i = peekIdx - 1; // advance main loop index
+                        ExtendLists(listFrames, new(peekIdx, lines[i].Length));
                     }
                 }
 
@@ -3053,6 +3070,7 @@ internal static class BlockParser
                 {
                     BlockKind = DelimitedBlockKind.Quote,
                     Content = quoteContent,
+                    Inlines = InlineParser.Parse(quoteContent, ResolvePendingSubs(EffectiveNormal()) ?? EffectiveNormal(), document.Attributes),
                     Title = pendingBlockTitle,
                     Attribution = pendingQuoteAttribution,
                     CitationSource = pendingQuoteCitation,
@@ -3621,6 +3639,24 @@ internal static class BlockParser
         string? pendingListStyle = null)
     {
         int lineLength = line.Length;
+
+        // Detect checklist prefix: [x], [X], [ ], or [*]
+        bool? checkedState = null;
+        var itemText = text;
+        if (kind == ListKind.Unordered && text.Length >= 3)
+        {
+            if (text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("[*] ", StringComparison.Ordinal))
+            {
+                checkedState = true;
+                itemText = text[4..];
+            }
+            else if (text.StartsWith("[ ] ", StringComparison.Ordinal))
+            {
+                checkedState = false;
+                itemText = text[4..];
+            }
+        }
+
         // Pop any frames whose depth exceeds the current item's depth (going shallower).
         while (frames.Count > 0 && frames[^1].Depth > depth)
             frames.RemoveAt(frames.Count - 1);
@@ -3669,15 +3705,16 @@ internal static class BlockParser
                     // Add the item directly and return early
                     var mixedItem = new ListItemNode
                     {
-                        Text    = text,
-                        Inlines = InlineParser.Parse(text, EffectiveNormalSubs(attributes), attributes),
-                        Checked = null,
+                        Text    = itemText,
+                        Inlines = InlineParser.Parse(itemText, EffectiveNormalSubs(attributes), attributes),
+                        Checked = checkedState,
                         Source  = new SourceRange(new(lineNumber, 1), new(lineNumber, lineLength)),
-                        ContentStart = TextStart(line, text, lineNumber, depth),
+                        ContentStart = TextStart(line, itemText, lineNumber, depth),
                     };
                     targetList.AddChild(mixedItem);
                     targetList.Source = new SourceRange(mixedItem.Source.Start, mixedItem.Source.End);
                     frames[^1] = (targetList, depth, mixedItem);
+                    ExtendLists(frames, mixedItem.Source.End);
                     return;
                 }
                 // No parent item: fall through to fresh start
@@ -3720,23 +3757,6 @@ internal static class BlockParser
             frames.Add((targetList, depth, null));
         }
 
-        // Detect checklist prefix: [x], [X], [ ], or [*]
-        bool? checkedState = null;
-        var itemText = text;
-        if (kind == ListKind.Unordered && text.Length >= 3)
-        {
-            if (text.StartsWith("[x] ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("[*] ", StringComparison.Ordinal))
-            {
-                checkedState = true;
-                itemText = text[4..];
-            }
-            else if (text.StartsWith("[ ] ", StringComparison.Ordinal))
-            {
-                checkedState = false;
-                itemText = text[4..];
-            }
-        }
-
         var item = new ListItemNode
         {
             Text    = itemText,
@@ -3747,14 +3767,63 @@ internal static class BlockParser
         };
         targetList.AddChild(item);
 
-        // Keep the list's source range updated so it spans its first to last direct item.
-        targetList.Source = new SourceRange(
-            targetList.Source.IsNone ? item.Source.Start : targetList.Source.Start,
-            item.Source.End);
+        if (targetList.Source.IsNone)
+            targetList.Source = item.Source;
 
         // Record the last item added at this depth for potential nested-list attachment.
         frames[^1] = (frames[^1].List, frames[^1].Depth, item);
+        ExtendLists(frames, item.Source.End);
     }
+
+    /// <summary>
+    /// Ends the open lists and their last items at <paramref name="end"/>, after something was added to the
+    /// innermost one: an item's range covers its further lines, its attached blocks and its nested lists.
+    /// </summary>
+    private static void ExtendLists(List<(ListNode List, int Depth, ListItemNode? LastItem)> frames, SourcePosition end)
+    {
+        foreach (var (list, _, item) in frames)
+        {
+            EndAt(list, end);
+            if (item is not null) EndAt(item, end);
+        }
+    }
+
+    /// <summary>
+    /// Whether what stands before line <paramref name="index"/> ends a list above it: a block attribute line or
+    /// anchor (<c>[...]</c>), a comment block, or, after a blank line, a block title (<c>.Title</c>) or comment lines.
+    /// </summary>
+    private static bool FollowsSeparatingLine(string[] lines, int index)
+    {
+        do index--; while (index >= 0 && string.IsNullOrWhiteSpace(lines[index]));
+        for (; index >= 0 && lines[index].TrimEnd() is { Length: > 0 } line; index--)
+        {
+            if (line[0] == '[' && line[^1] == ']' || line.StartsWith("////", StringComparison.Ordinal)) return true;
+            bool separates = line[0] == '.' && line.Length > 1 && line[1] is not ('.' or ' ')
+                || line.StartsWith("//", StringComparison.Ordinal);
+            if (!separates) return false;
+            // Right below the text of the last item it is part of that item.
+            if (index == 0 || string.IsNullOrWhiteSpace(lines[index - 1])) return true;
+        }
+        return false;
+    }
+
+    /// <summary>As <see cref="ExtendLists"/>, for description lists, and the list in the last description when the addition went in there.</summary>
+    private static void ExtendDescriptionLists(
+        List<(DescriptionListNode List, int Depth, DescriptionItemNode? LastItem)> frames, SourcePosition end, AstNode? addedTo = null)
+    {
+        foreach (var (list, _, item) in frames)
+        {
+            EndAt(list, end);
+            if (item is not null) EndAt(item, end);
+        }
+        if (addedTo is ListItemNode && frames[^1].LastItem is { } last)
+        {
+            EndAt(last.Children[^1], end);
+            EndAt(addedTo, end);
+        }
+    }
+
+    private static void EndAt(AstNode node, SourcePosition end) => node.Source = new SourceRange(node.Source.Start, end);
 
     private static bool TryParseListItem(string line, out ListKind kind, out int depth, out string text)
     {
@@ -4141,13 +4210,22 @@ internal static class BlockParser
             int srcLine = i + 1;
             var lineSource = new SourceRange(new SourcePosition(srcLine, 1), new SourcePosition(srcLine, line.Length));
             var row = new TableRowNode { Source = lineSource };
+            int from = 0; // each cell's text is looked for after the one before it
             foreach (var cellText in cellTexts)
             {
+                var cellSource = lineSource;
+                if (TextStart(line, cellText, srcLine, from) is { IsNone: false } start)
+                {
+                    from = start.Column - 1 + cellText.Length;
+                    cellSource = new SourceRange(start, new SourcePosition(srcLine, from));
+                }
+                else if (cellText.Length > 0)
+                    from = line.Length; // escaped quotes: this cell and the rest keep the whole line
                 var cell = new TableCellNode
                 {
                     Text = cellText,
                     Inlines = InlineParser.Parse(cellText, EffectiveNormalSubs(attributes), attributes),
-                    Source = lineSource,
+                    Source = cellSource,
                 };
                 row.AddChild(cell);
             }
@@ -4280,6 +4358,7 @@ internal static class BlockParser
                     // first physical line, so only the line component shifts (issue #45).
                     Source = ShiftRangeByLine(cellInfos[j].Source, eff.StartLine),
                     RowSource = cellSource,
+                    RowSpanSource = ShiftRangeByLine(cellInfos[j].RowSpanSource, eff.StartLine),
                 };
             allCells.AddRange(cellInfos);
         }
@@ -4289,14 +4368,14 @@ internal static class BlockParser
         // (followed by a blank line) defines the column count.
         if (colCount == 0 && effectiveHeader && allCells.Count > 0)
         {
-            // Find how many cells are on the first content line (the header).
+            // Find how many columns the cells on the first content line (the header) cover.
             int firstLineCount = 0;
             for (int i = 0; i < effectiveLines.Count; i++)
             {
                 var line = effectiveLines[i].Content;
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 if (!line.Contains(cellSeparator)) continue;
-                firstLineCount = ParseTableCellsWithSpans(line, cellSeparator).Count;
+                firstLineCount = Math.Min(MaxTableColumns, ParseTableCellsWithSpans(line, cellSeparator).Sum(c => c.ColSpan));
                 break;
             }
             if (firstLineCount > 1)
@@ -4304,8 +4383,8 @@ internal static class BlockParser
         }
 
         // Use column-aware row grouping when column count is known
-        // and cell count doesn't already divide evenly into rows by line count.
-        bool useColumnGrouping = colCount > 0 && allCells.Count >= colCount;
+        // and the cells cover at least one row of them.
+        bool useColumnGrouping = colCount > 0 && allCells.Sum(c => (long)c.ColSpan) >= colCount;
 
         if (useColumnGrouping)
         {
@@ -4313,6 +4392,9 @@ internal static class BlockParser
             // accounting for column spans and row spans.
             // activeRowSpans[col] tracks how many more rows a cell at that column occupies.
             var activeRowSpans = new int[colCount];
+            // The cell (index in allCells) whose row span holds each column; the first cell of the row being filled.
+            var spanningCell = new int[colCount];
+            int rowFirstCell = 0, cellIndex = -1;
             var currentRow = new TableRowNode();
             // The row span is the union of the row-wide source of every effective
             // line that contributed a cell to the row — the cells themselves now
@@ -4330,6 +4412,7 @@ internal static class BlockParser
 
             foreach (var info in allCells)
             {
+                cellIndex++;
                 // Skip columns occupied by active rowspans.
                 while (colsUsed < colCount && activeRowSpans[colsUsed] > 0)
                     colsUsed++;
@@ -4342,7 +4425,10 @@ internal static class BlockParser
                 if (info.RowSpan > 1)
                 {
                     for (int c = colsUsed; c < colsUsed + info.ColSpan && c < colCount; c++)
+                    {
                         activeRowSpans[c] = info.RowSpan;
+                        spanningCell[c] = cellIndex;
+                    }
                 }
 
                 colsUsed += info.ColSpan;
@@ -4363,6 +4449,7 @@ internal static class BlockParser
                     table.AddChild(currentRow);
                     currentRow = new TableRowNode();
                     currentRowSource = SourceRange.None;
+                    rowFirstCell = cellIndex + 1;
                     // Decrement active rowspans for the next row.
                     // Do NOT pre-count occupied columns — the while loop at
                     // cell placement time handles skipping occupied slots.
@@ -4411,6 +4498,23 @@ internal static class BlockParser
                         $"Table ended with an incomplete row: expected {availableSlots} cell(s) but found {actualCells}; dropping the incomplete row",
                         new SourceRange(new SourcePosition(line, 1), new SourcePosition(line, 1))));
                 }
+            }
+
+            // A row span that still owes rows when the table ends: the rows it counts on do not
+            // exist, so the cells after it were placed in the wrong columns. Cells of a row cut
+            // short are not in the table, and their spans are not reported.
+            var reported = new HashSet<int>();
+            for (int c = 0; c < colCount; c++)
+            {
+                if (activeRowSpans[c] <= 0 || spanningCell[c] >= rowFirstCell && currentRow.Children.Count > 0 || !reported.Add(spanningCell[c]))
+                    continue;
+                var spanning = allCells[spanningCell[c]];
+                if (spanning.RowSpanSource.IsNone) continue;
+                int owed = activeRowSpans[c];
+                diagnostics.Add(new Diagnostic(
+                    DiagnosticSeverity.Warning,
+                    $"A cell spans {spanning.RowSpan} rows, but the table has only {spanning.RowSpan - owed} row(s) from it: the span runs {owed} row(s) past the end",
+                    spanning.RowSpanSource));
             }
         }
         else
@@ -4475,6 +4579,7 @@ internal static class BlockParser
                 ColSpan = info.ColSpan,
                 RowSpan = info.RowSpan,
                 Alignment = info.Alignment,
+                VerticalAlignment = info.VerticalAlignment,
                 ContentStyle = TableCellStyle.AsciiDoc,
                 Source = info.Source,
             };
@@ -4498,6 +4603,7 @@ internal static class BlockParser
             ColSpan = info.ColSpan,
             RowSpan = info.RowSpan,
             Alignment = info.Alignment,
+            VerticalAlignment = info.VerticalAlignment,
             ContentStyle = info.ContentStyle,
             Source  = info.Source,
         };
@@ -4584,6 +4690,8 @@ internal static class BlockParser
         node.Source = ShiftRangeByOrigin(node.Source, origin);
         if (node is ListItemNode listItem)
             listItem.ContentStart = ShiftPositionByOrigin(listItem.ContentStart, origin);
+        else if (node is AdmonitionNode admonition)
+            admonition.ContentStart = ShiftPositionByOrigin(admonition.ContentStart, origin);
         else if (node is DescriptionItemNode descItem)
             descItem.DescriptionStart = ShiftPositionByOrigin(descItem.DescriptionStart, origin);
         foreach (var child in node.Children)
@@ -4677,7 +4785,7 @@ internal static class BlockParser
 
     /// <summary>
     /// Upper bound on the number of table columns. Guards against an adversarial
-    /// <c>[cols="N*"]</c> repeat multiplier driving unbounded allocation (OOM).
+    /// <c>[cols="N*"]</c> repeat multiplier or <c>N+|</c> span driving unbounded allocation (OOM).
     /// </summary>
     private const int MaxTableColumns = 1000;
 
@@ -4981,18 +5089,17 @@ internal static class BlockParser
         if (bracketContent.Length == 0)
             return new ImageAttributes { Alt = "" };
 
-        int commaIdx = bracketContent.IndexOf(',');
-        if (commaIdx < 0)
+        if (bracketContent.IndexOf(',') < 0 && !ImageAttributeName.IsMatch(bracketContent))
             return new ImageAttributes { Alt = bracketContent };
 
         string? alt = null, width = null, height = null, link = null, align = null, floatVal = null;
         var positional = new List<string>();
 
-        foreach (var part in bracketContent.Split(','))
+        foreach (var part in SplitQuotedParts(bracketContent))
         {
             var trimmed = part.Trim();
             var eqIdx = trimmed.IndexOf('=');
-            if (eqIdx > 0)
+            if (eqIdx > 0 && trimmed[0] != '"')
             {
                 var key = trimmed[..eqIdx].Trim().ToLowerInvariant();
                 var value = trimmed[(eqIdx + 1)..].Trim().Trim('"');
@@ -5008,7 +5115,7 @@ internal static class BlockParser
             }
             else
             {
-                positional.Add(trimmed);
+                positional.Add(trimmed.Length > 1 && trimmed[0] == '"' && trimmed[^1] == '"' ? trimmed[1..^1] : trimmed);
             }
         }
 
@@ -5018,6 +5125,35 @@ internal static class BlockParser
         height ??= positional.Count > 2 ? positional[2] : null;
 
         return new ImageAttributes { Alt = alt, Width = width, Height = height, Link = link, Align = align, Float = floatVal };
+    }
+
+    /// <summary>One attribute alone, as <c>width=200</c>; other words with an equals sign in them are the alternative text.</summary>
+    private static readonly Regex ImageAttributeName = new(@"^\s*(alt|width|height|link|align|float)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The parts between the commas of <paramref name="text"/>. A quote that opens a part or a value keeps the
+    /// commas up to the one that closes it; any other is a character like the rest (<c>3" pipe, 200</c>).
+    /// </summary>
+    private static List<string> SplitQuotedParts(string text)
+    {
+        var parts = new List<string>();
+        int start = 0;
+        char before = ','; // the last one that is not a space
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == ',')
+            {
+                parts.Add(text[start..i]);
+                start = i + 1;
+            }
+            else if (text[i] == '"' && before is (',' or '=') && text.IndexOf('"', i + 1) is > 0 and var close)
+            {
+                i = close;
+            }
+            if (text[i] != ' ') before = text[i];
+        }
+        parts.Add(text[start..]);
+        return parts;
     }
 
     /// <summary>Parsed image macro attributes.</summary>
@@ -5057,7 +5193,10 @@ internal static class BlockParser
     /// (used to compose the owning row's <see cref="AstNode.Source"/>). Both default
     /// to <see cref="SourceRange.None"/> for callers that don't track line numbers.
     /// </summary>
-    private readonly record struct CellInfo(string Text, int ColSpan, int RowSpan, TableAlignment? Alignment, TableCellStyle ContentStyle = TableCellStyle.Default, SourceRange Source = default, SourceRange RowSource = default);
+    private readonly record struct CellInfo(string Text, int ColSpan, int RowSpan, TableAlignment? Alignment, TableCellStyle ContentStyle = TableCellStyle.Default, SourceRange Source = default, SourceRange RowSource = default, SourceRange RowSpanSource = default)
+    {
+        public TableVerticalAlignment? VerticalAlignment { get; init; }
+    }
 
     private static readonly Dictionary<char, TableCellStyle> CellStyleLetters = new()
     {
@@ -5091,77 +5230,27 @@ internal static class BlockParser
 
         if (pipePositions.Count == 0) return cells;
 
-        // For each pipe, determine:
-        // 1. Its span prefix (text immediately before the pipe that matches span pattern)
-        // 2. The cell content (text after the pipe until the next cell boundary)
-
-        // Collect span prefixes for each pipe
-        var prefixes = new string?[pipePositions.Count];
-
-        // First pipe: prefix is everything before it (trimmed)
+        // For each pipe: the spec right before it, and where that spec starts
+        // (the pipe itself when there is none): the cell before ends there.
+        var specs = new CellSpec[pipePositions.Count];
+        var specStarts = new int[pipePositions.Count];
+        for (int p = 0; p < pipePositions.Count; p++)
         {
-            var before = line.AsSpan(0, pipePositions[0]).Trim();
-            if (before.Length > 0)
-            {
-                var beforeStr = before.ToString();
-                if (IsValidSpanPrefix(beforeStr))
-                    prefixes[0] = beforeStr;
-                else if (before.Length == 1 && CellStyleLetters.ContainsKey(before[0]))
-                    prefixes[0] = beforeStr;
-                else if (before.Length >= 2 && CellStyleLetters.ContainsKey(before[^1]) && IsValidSpanPrefix(beforeStr[..^1]))
-                    prefixes[0] = beforeStr;
-            }
-        }
-
-        // Subsequent pipes: extract trailing span prefix from segment between previous pipe and this one
-        for (int p = 1; p < pipePositions.Count; p++)
-        {
-            int segStart = pipePositions[p - 1] + 1;
-            int segEnd = pipePositions[p];
-            var seg = line.AsSpan(segStart, segEnd - segStart);
-            prefixes[p] = ExtractTrailingSpanPrefix(seg);
+            int pipe = pipePositions[p];
+            int from = p == 0 ? 0 : pipePositions[p - 1] + 1;
+            if (TryFindCellSpec(line, from, pipe, atLineStart: p == 0, out specs[p], out specStarts[p])) continue;
+            specs[p] = new CellSpec(1, 1, null, null, TableCellStyle.Default);
+            specStarts[p] = pipe;
         }
 
         // Build cells
         for (int p = 0; p < pipePositions.Count; p++)
         {
-            int colSpan = 1;
-            int rowSpan = 1;
-            TableAlignment? alignment = null;
-            var cellStyle = TableCellStyle.Default;
+            var spec = specs[p];
 
-            if (prefixes[p] is not null)
-            {
-                var prefix = prefixes[p]!;
-                // Check if the last character is a style letter
-                if (prefix.Length >= 1 && CellStyleLetters.TryGetValue(prefix[^1], out var style))
-                {
-                    cellStyle = style;
-                    var spanPart = prefix[..^1];
-                    if (spanPart.Length > 0)
-                        ParseSpanPrefix(spanPart, out colSpan, out rowSpan, out alignment);
-                }
-                else
-                {
-                    ParseSpanPrefix(prefix, out colSpan, out rowSpan, out alignment);
-                }
-            }
-
-            // Cell content: from this pipe+1 to end-of-line or start of next cell's prefix+pipe
+            // Cell content: from this pipe+1 to end-of-line or start of next cell's spec
             int contentStart = pipePositions[p] + 1;
-            int contentEnd;
-
-            if (p + 1 < pipePositions.Count)
-            {
-                contentEnd = pipePositions[p + 1];
-                // Remove the next cell's span prefix from end of this content
-                if (prefixes[p + 1] is not null)
-                    contentEnd -= prefixes[p + 1]!.Length;
-            }
-            else
-            {
-                contentEnd = line.Length;
-            }
+            int contentEnd = p + 1 < pipePositions.Count ? specStarts[p + 1] : line.Length;
 
             if (contentEnd < contentStart)
                 contentEnd = contentStart;
@@ -5194,129 +5283,121 @@ internal static class BlockParser
                 cellRange = new SourceRange(pt, pt);
             }
 
-            cells.Add(new CellInfo(contentStr, colSpan, rowSpan, alignment, cellStyle, cellRange));
+            // The row span's own text (".N+"), which comes first in the spec, for an editor to change.
+            var rowSpanRange = SourceRange.None;
+            if (spec.RowSpan > 1 && line.IndexOf('.', specStarts[p], pipePositions[p] - specStarts[p]) is >= 0 and var dot)
+                rowSpanRange = new SourceRange(RelativePositionAt(line, dot), RelativePositionAt(line, line.IndexOf('+', dot)));
+
+            cells.Add(new CellInfo(contentStr, spec.ColSpan, spec.RowSpan, spec.Alignment, spec.Style, cellRange, RowSpanSource: rowSpanRange) { VerticalAlignment = spec.VerticalAlignment });
         }
 
         return cells;
     }
 
+    /// <summary>What stands right before a cell's separator: a span, an alignment, a style; each optional.</summary>
+    private readonly record struct CellSpec(int ColSpan, int RowSpan, TableAlignment? Alignment, TableVerticalAlignment? VerticalAlignment, TableCellStyle Style);
+
     /// <summary>
-    /// Extracts a trailing cell specifier prefix from a segment between two pipes.
-    /// Returns null if no prefix is found.
-    /// A prefix matches patterns like: "2+", ".3+", "2.3+", or a single style letter (a,e,h,l,m),
-    /// or a span prefix followed by a style letter (e.g. "2+e"), preceded by whitespace.
+    /// Finds the spec of the cell whose separator is at <paramref name="pipe"/>, in the text from
+    /// <paramref name="from"/>. As in Asciidoctor, a spec touches its separator and follows whitespace:
+    /// in <c>| e | f</c>, <c>|e|f</c> and <c>| 2+ | f</c> the text before the second separator is
+    /// content. At the start of a line the spec is all there is before the separator.
     /// </summary>
-#if !NETSTANDARD2_0
-    private static string? ExtractTrailingSpanPrefix(ReadOnlySpan<char> segment)
+    private static bool TryFindCellSpec(string line, int from, int pipe, bool atLineStart, out CellSpec spec, out int start)
     {
-        var trimmed = segment.TrimEnd();
-#else
-    private static string? ExtractTrailingSpanPrefix(string segment)
-    {
-        var trimmed = segment.TrimEnd();
-#endif
-        if (trimmed.Length == 0)
-            return null;
-
-        // Check if the last character is a style letter
-        bool endsWithStyle = CellStyleLetters.ContainsKey(trimmed[^1]);
-
-        // A single style letter preceded by whitespace or start of segment
-        if (endsWithStyle && trimmed.Length == 1)
-            return trimmed.ToString();
-        if (endsWithStyle && trimmed.Length > 1 && char.IsWhiteSpace(trimmed[^2]))
-            return trimmed[^1..].ToString();
-
-        // Style letter preceded by a span prefix (ending in +)
-        if (endsWithStyle && trimmed.Length >= 3 && trimmed[^2] == '+')
-        {
-            // Find start of the span prefix by scanning backwards from the '+'
-            int prefixStart = trimmed.Length - 2; // position of '+'
-            while (prefixStart > 0)
-            {
-                char c = trimmed[prefixStart - 1];
-                if (char.IsDigit(c) || c == '.' || c == '<' || c == '>' || c == '^')
-                    prefixStart--;
-                else
-                    break;
-            }
-
-            if (prefixStart > 0 && !char.IsWhiteSpace(trimmed[prefixStart - 1]))
-                goto checkSpanOnly;
-
-            var candidate = trimmed[prefixStart..].ToString();
-            // Validate: everything except the last char should be a valid span prefix
-            if (IsValidSpanPrefix(candidate[..^1]))
-                return candidate;
-        }
-
-        checkSpanOnly:
-        // Original logic: span prefix ending in '+'
-        if (trimmed[^1] != '+')
-            return null;
-
-        // Find start of the prefix by scanning backwards
-        {
-            int prefixStart = trimmed.Length - 1;
-            while (prefixStart > 0)
-            {
-                char c = trimmed[prefixStart - 1];
-                if (char.IsDigit(c) || c == '.' || c == '<' || c == '>' || c == '^')
-                    prefixStart--;
-                else
-                    break;
-            }
-
-            // The prefix must be preceded by whitespace (or be the entire segment)
-            if (prefixStart > 0 && !char.IsWhiteSpace(trimmed[prefixStart - 1]))
-                return null;
-
-            var candidate = trimmed[prefixStart..].ToString();
-            if (IsValidSpanPrefix(candidate))
-                return candidate;
-        }
-
-        return null;
+        start = pipe;
+        while (start > from && !char.IsWhiteSpace(line[start - 1]))
+            start--;
+        spec = default;
+        if (start == pipe) return false;
+        if (atLineStart ? !string.IsNullOrWhiteSpace(line.Substring(from, start - from)) : start == from) return false;
+        return TryParseCellSpec(line, start, pipe, out spec);
     }
 
     /// <summary>
-    /// Validates that a string is a valid span prefix: N+, .N+, N.M+.
+    /// Parses <c>[colspan][.rowspan]+</c>, then <c>[&lt;^&gt;][.&lt;^&gt;]</c>, then a style letter.
+    /// False when the text is something else. A letter that names no style is read and ignored.
     /// </summary>
-    private static bool IsValidSpanPrefix(string s)
+    private static bool TryParseCellSpec(string s, int start, int end, out CellSpec spec)
     {
-        if (s.Length < 2 || s[^1] != '+') return false;
-        var body = s.AsSpan(0, s.Length - 1); // remove trailing +
-        int pos = 0;
+        int colSpan = 1, rowSpan = 1;
+        TableAlignment? align = null;
+        TableVerticalAlignment? valign = null;
+        var style = TableCellStyle.Default;
+        int pos = start;
 
-        // First part: optional digits (colspan)
-        bool hasColDigits = false;
-        while (pos < body.Length && char.IsDigit(body[pos]))
+        // Span: digits, a dot and digits, or both, then '+'. Not a span without the '+' or without a number.
+        int p = pos;
+        int cols = ReadSpan(s, ref p, end);
+        int rows = -1;
+        bool dot = p < end && s[p] == '.';
+        if (dot)
         {
-            hasColDigits = true;
-            pos++;
+            p++;
+            rows = ReadSpan(s, ref p, end);
+        }
+        if (p < end && s[p] == '+' && (cols >= 0 || rows >= 0))
+        {
+            if (cols > 0) colSpan = Math.Min(cols, MaxTableColumns); // the columns a row spans are allocated
+            if (rows > 0) rowSpan = rows;
+            pos = p + 1;
         }
 
-        // Optional dot + digits (rowspan)
-        bool hasDot = false;
-        if (pos < body.Length && body[pos] == '.')
+        if (pos < end && HorizontalMark(s[pos]) is { } h)
         {
-            hasDot = true;
+            align = h;
             pos++;
-            bool hasRowDigits = false;
-            while (pos < body.Length && char.IsDigit(body[pos]))
+            if (pos < end && s[pos] == '.')
             {
-                hasRowDigits = true;
                 pos++;
+                if (pos < end && VerticalMark(s[pos]) is { } v)
+                {
+                    valign = v;
+                    pos++;
+                }
             }
-            if (!hasRowDigits) return false;
+        }
+        else if (pos + 1 < end && s[pos] == '.' && VerticalMark(s[pos + 1]) is { } v)
+        {
+            valign = v;
+            pos += 2;
         }
 
-        // Must have consumed everything
-        if (pos != body.Length) return false;
+        if (pos < end && s[pos] is >= 'a' and <= 'z')
+        {
+            CellStyleLetters.TryGetValue(s[pos], out style);
+            pos++;
+        }
 
-        // Must have at least colspan or rowspan
-        return hasColDigits || hasDot;
+        spec = new CellSpec(colSpan, rowSpan, align, valign, style);
+        return pos == end && end > start;
     }
+
+    // The digits at pos as a number, -1 when there are none. A number too long to hold stops growing.
+    private static int ReadSpan(string s, ref int pos, int end)
+    {
+        if (pos >= end || s[pos] is < '0' or > '9') return -1;
+        int value = 0;
+        for (; pos < end && s[pos] is >= '0' and <= '9'; pos++)
+            value = value > 100_000_000 ? value : value * 10 + (s[pos] - '0');
+        return value;
+    }
+
+    private static TableAlignment? HorizontalMark(char c) => c switch
+    {
+        '<' => TableAlignment.Left,
+        '^' => TableAlignment.Center,
+        '>' => TableAlignment.Right,
+        _ => null,
+    };
+
+    private static TableVerticalAlignment? VerticalMark(char c) => c switch
+    {
+        '<' => TableVerticalAlignment.Top,
+        '^' => TableVerticalAlignment.Middle,
+        '>' => TableVerticalAlignment.Bottom,
+        _ => null,
+    };
 
     /// <summary>
     /// Returns true when <paramref name="line"/> opens a new table row — i.e.
@@ -5332,63 +5413,11 @@ internal static class BlockParser
         int sepIdx = line.IndexOf(separator);
         if (sepIdx < 0) return false;
 
-        // Leading whitespace before the prefix is allowed (the trim mirrors
-        // the existing first-pipe prefix logic in ParseTableCellsWithSpans).
-        var prefix = line.AsSpan(0, sepIdx).Trim();
-        if (prefix.Length == 0) return true;
-
-        // Single style letter (e.g. "a|").
-        if (prefix.Length == 1 && CellStyleLetters.ContainsKey(prefix[0]))
-            return true;
-
-        var prefixStr = prefix.ToString();
-
-        // Span prefix only (e.g. "2+|", ".3+|", "2.3+|").
-        if (IsValidSpanPrefix(prefixStr))
-            return true;
-
-        // Span prefix followed by a style letter (e.g. "2+a|", ".3+a|").
-        if (prefix.Length >= 2 && CellStyleLetters.ContainsKey(prefix[^1])
-            && IsValidSpanPrefix(prefixStr[..^1]))
-            return true;
-
-        return false;
+        // Leading whitespace before the spec is allowed; whitespace after it is not.
+        return string.IsNullOrWhiteSpace(line.Substring(0, sepIdx)) || TryFindCellSpec(line, 0, sepIdx, atLineStart: true, out _, out _);
     }
 
-    /// <summary>
-    /// Parses a span prefix string into ColSpan, RowSpan, and Alignment values.
-    /// Formats: "2+" (col=2), ".3+" (row=3), "2.3+" (col=2,row=3).
-    /// </summary>
-    private static void ParseSpanPrefix(string prefix, out int colSpan, out int rowSpan, out TableAlignment? alignment)
-    {
-        colSpan = 1;
-        rowSpan = 1;
-        alignment = null;
-
-        if (prefix.Length < 2 || prefix[^1] != '+') return;
-        var body = prefix.AsSpan(0, prefix.Length - 1);
-        int pos = 0;
-
-        // Parse optional colspan digits
-        int colStart = pos;
-        while (pos < body.Length && char.IsDigit(body[pos]))
-            pos++;
-        if (pos > colStart && int.TryParse(body[colStart..pos], out int cs) && cs > 0)
-            colSpan = cs;
-
-        // Parse optional .rowspan
-        if (pos < body.Length && body[pos] == '.')
-        {
-            pos++;
-            int rowStart = pos;
-            while (pos < body.Length && char.IsDigit(body[pos]))
-                pos++;
-            if (pos > rowStart && int.TryParse(body[rowStart..pos], out int rs) && rs > 0)
-                rowSpan = rs;
-        }
-    }
-
-    // ── Admonition helpers ────────────────────────────────────────────────
+    // ── Admonition helpers    // ── Admonition helpers ────────────────────────────────────────────────
 
     private static readonly string[] AdmonitionTypes =
         ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"];

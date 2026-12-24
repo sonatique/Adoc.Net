@@ -94,6 +94,8 @@ Tables support:
 - **Page breaks**: Large tables split across pages
 - **Header repetition**: When `RepeatTableHeader` is true (default), the header row is repeated on each continuation page
 - **Alignment**: Left, right, and center alignment via column specs
+- **Spans**: A cell over several columns or rows is drawn as one, also across a page break
+- **Title**: Above the table and numbered ("Table 1. Title"); `table-caption` sets the word
 
 ## Headers and Footers
 

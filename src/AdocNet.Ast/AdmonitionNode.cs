@@ -23,6 +23,12 @@ public sealed class AdmonitionNode : BlockNode
     /// </summary>
     public IReadOnlyList<InlineNode> Inlines { get; init; } = [];
 
+    /// <summary>
+    /// Source position of the first character of <see cref="Text"/>, past the "NOTE: " marker.
+    /// <see cref="SourcePosition.None"/> when there is no marker on its line.
+    /// </summary>
+    public SourcePosition ContentStart { get; set; } = SourcePosition.None;
+
     public override AstNodeKind Kind => AstNodeKind.Admonition;
 
     /// <summary>

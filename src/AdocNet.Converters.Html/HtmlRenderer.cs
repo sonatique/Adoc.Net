@@ -580,7 +580,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         sb.Append('"');
     }
 
-    // RenderHighlightedContent, RenderVerbatimContent, ExpandAttributes -> HtmlBlockRenderer.cs
+    // AppendCode, RenderVerbatimContent, ExpandAttributes -> HtmlBlockRenderer.cs
 
     /// <summary>
     /// Appends HTML-escaped text directly to the target StringBuilder,

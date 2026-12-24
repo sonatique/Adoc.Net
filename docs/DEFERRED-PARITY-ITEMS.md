@@ -99,14 +99,6 @@ should also accept and document unit suffixes for consistency. Currently
 `MarginTop = 36f` (a magic number); cleaner as `MarginTop = "0.5in"` parsed
 through `ParseLengthSafe` at load time.
 
-### 4a. Verse blocks: inline markup and attribution
-
-A verse block is drawn as typed, one line per line with its indentation.
-`*bold*`, links and `{attribute}` references in it show as source, and the
-attribution (`[verse, Author, Source]`) is not drawn. The PDF project has no
-inline parser; the fix is for the parser to attach inlines to the verse block,
-which the DocBook, man and layout renderers (plain text today) can then use too.
-
 ---
 
 ## HTML (default theme) — SIGNIFICANT, user-visible

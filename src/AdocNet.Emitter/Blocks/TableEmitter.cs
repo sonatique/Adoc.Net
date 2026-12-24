@@ -45,7 +45,7 @@ internal static class TableEmitter
     internal static void EmitCell(TableCellNode cell, EmitContext ctx)
     {
         bool hasPrefix = cell.ColSpan > 1 || cell.RowSpan > 1
-            || cell.Alignment is not null
+            || cell.Alignment is not null || cell.VerticalAlignment is not null
             || cell.ContentStyle != TableCellStyle.Default;
 
         // A span/style prefix is only recognised when whitespace precedes it:
@@ -59,6 +59,12 @@ internal static class TableEmitter
             char prev = ctx.Output[ctx.Output.Length - 1];
             if (prev != ' ' && prev != '\t')
                 ctx.Output.Append(' ');
+        }
+        else if (EndsLikeCellSpec(ctx.Output))
+        {
+            // Text that ends in what reads as a spec (`x a`, `x 2+`, `x ^`) must not touch
+            // the next separator, or the parser takes it away from the cell.
+            ctx.Output.Append(' ');
         }
 
         // Span / alignment / style prefix. Order matters for the parser:
@@ -85,6 +91,16 @@ internal static class TableEmitter
             });
         }
 
+        if (cell.VerticalAlignment is TableVerticalAlignment vertical)
+        {
+            ctx.Output.Append('.').Append(vertical switch
+            {
+                TableVerticalAlignment.Middle => '^',
+                TableVerticalAlignment.Bottom => '>',
+                _ => '<',
+            });
+        }
+
         if (cell.ContentStyle != TableCellStyle.Default)
         {
             ctx.Output.Append(cell.ContentStyle switch
@@ -107,6 +123,19 @@ internal static class TableEmitter
             ctx.Output.Append(cell.Text);
         else if (cell.Inlines.Count > 0)
             InlineEmitter.EmitAll(cell.Inlines, ctx);
+    }
+
+    // Wider than the parser's rule on purpose: a space too many changes nothing.
+    private static readonly System.Text.RegularExpressions.Regex CellSpecLike =
+        new(@"^(?:[\d.]+[*+])?[<^>.]*[a-z]?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    // True when the last word of the output, the text after its last whitespace, reads as a spec.
+    private static bool EndsLikeCellSpec(System.Text.StringBuilder output)
+    {
+        int start = output.Length;
+        while (start > 0 && !char.IsWhiteSpace(output[start - 1]))
+            start--;
+        return start < output.Length && CellSpecLike.IsMatch(output.ToString(start, output.Length - start));
     }
 
     private static void EmitTableAttributesLine(TableNode table, EmitContext ctx)

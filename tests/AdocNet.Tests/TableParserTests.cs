@@ -1042,5 +1042,136 @@ public class TableParserTests
         var result = AdocParser.Parse(src);
         Assert.That(result.Diagnostics.Any(d => d.Message.Contains("incomplete row")), Is.False);
     }
+
+    // ── A row span past the end of the table ─────────────────────────────
+
+    [TestCase("|===\n| A | B | C\n\n.4+| a | b | c\n| d | e\n|===", 4, 2, 2, 4, 1, 3)]
+    [TestCase("|===\n| A | B | C\n\n| a 2.3+| b\n| c\n|===", 3, 2, 1, 4, 6, 8)]
+    [TestCase("[cols=\"1,1,1\"]\n|===\n| a .12+^h| b | c\n|===", 12, 1, 11, 3, 5, 8)]
+    public void Row_span_past_the_end_warns_on_its_span_text(string source, int spans, int left, int over, int line, int from, int to)
+    {
+        var result = AdocParser.Parse(source);
+
+        var diag = result.Diagnostics.Single(d => d.Message.Contains("past the end"));
+        Assert.That(diag.Severity, Is.EqualTo(DiagnosticSeverity.Warning));
+        Assert.That(diag.Message, Is.EqualTo(
+            $"A cell spans {spans} rows, but the table has only {left} row(s) from it: the span runs {over} row(s) past the end"));
+        Assert.That((diag.Range.Start.Line, diag.Range.Start.Column, diag.Range.End.Line, diag.Range.End.Column),
+            Is.EqualTo((line, from, line, to)));
+    }
+
+    [TestCase("|===\n.2+| a | b\n| c\n|===")]
+    [TestCase("|===\n| A | B\n\n.3+| a | b\n| c\n| d\n|===")]
+    [TestCase("|===\n| A | B\n\n.3+| a | b\n| c\n| d | e\n|===")] // the last row is cut short, not the span
+    [TestCase("|===\n| A | B\n\n| a | b\n.3+| c\n|===")] // the span is in a row cut short, which is dropped
+    public void Row_span_that_fits_does_not_warn(string source)
+    {
+        var result = AdocParser.Parse(source);
+        Assert.That(result.Diagnostics.Any(d => d.Message.Contains("past the end")), Is.False);
+    }
+
+    [Test]
+    public void Two_spans_past_the_end_each_warn_once()
+    {
+        var result = AdocParser.Parse("|===\n| A | B | C\n\n.3+| a 2.4+| b\n|===");
+
+        var lines = result.Diagnostics.Where(d => d.Message.Contains("past the end"))
+            .Select(d => (d.Range.Start.Column, d.Message.Contains("spans 3") ? 3 : 4)).ToList();
+        Assert.That(lines, Is.EquivalentTo(new[] { (1, 3), (9, 4) }));
+    }
+
+    // ── Column count from a first row with spans ─────────────────────────
+
+    [TestCase("|===\n| a 2+| b\n\n| c | d | e\n| f | g | h\n|===", "a,b/c,d,e/f,g,h")]
+    [TestCase("[%header]\n|===\n2+| a | b\n| c | d | e\n|===", "a,b/c,d,e")]
+    [TestCase("|===\n2+| a\n\n| c\n| d\n|===", "a/c,d")]
+    [TestCase("|===\n| a 2.2+| b\n\n| c\n| d | e | f\n|===", "a,b/c/d,e,f")]
+    [TestCase("|===\n4+| a\n\n| b\n3+| c\n|===", "a/b,c")]
+    public void First_row_spans_count_as_the_columns_they_cover(string source, string expected)
+    {
+        var result = BlockParser.Parse(source);
+
+        var table = (TableNode)result.Document.Children[0];
+        var rows = table.Children.Cast<TableRowNode>().Select(r => string.Join(",",
+            r.Children.Cast<TableCellNode>().Select(c => c.Text)));
+        Assert.That(string.Join("/", rows), Is.EqualTo(expected));
+        Assert.That(result.Diagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void Huge_column_span_is_limited()
+    {
+        var result = BlockParser.Parse("|===\n2000000000+| a 2000000000+| b\n\n| c\n|===");
+
+        var row = (TableRowNode)((TableNode)result.Document.Children[0]).Children[0];
+        Assert.That(((TableCellNode)row.Children[0]).ColSpan, Is.EqualTo(1000));
+    }
+
+    [Test]
+    public void Autowidth_colgroup_has_a_col_for_each_spanned_column()
+    {
+        var result = BlockParser.Parse("[%autowidth]\n|===\n| a 2+| b\n| c | d | e\n|===");
+        var html = new HtmlRenderer().RenderToString(result.Document);
+
+        Assert.That(html, Does.Contain("<colgroup>\n<col>\n<col>\n<col>\n</colgroup>"));
+    }
+
+    // ── Cell specs: what stands right before a separator, after whitespace ─
+
+    // Each expectation is what Asciidoctor 2.0.26 makes of the row.
+    [TestCase("| e | f | g", "e/f/g")]
+    [TestCase("|e|f|g", "e/f/g")]
+    [TestCase("| s | m | l", "s/m/l")]
+    [TestCase("| x e| f | g", "x/f Emphasis/g")]
+    [TestCase("| x\te| f | g", "x/f Emphasis/g")]
+    [TestCase("| x ^| f | g", "x/f Center/g")]
+    [TestCase("|x ^|f |g", "x/f Center/g")]
+    [TestCase("^| x >| f <| g", "x Center/f Right/g Left")]
+    [TestCase("| x ^.^| f .>| g", "x/f Center Middle/g Bottom")]
+    [TestCase(".^| x | f | g", "x Middle/f/g")]
+    [TestCase("| x ^.| f | g", "x/f Center/g")]
+    [TestCase("| x 2+^| f", "x/f Center 2x1")]
+    [TestCase("| x 2+^.^e| f", "x/f Center Middle Emphasis 2x1")]
+    [TestCase("| x .2+^| f | g\n| h | i", "x/f Center 1x2/g/h/i")]
+    [TestCase("| x 1+| f | g", "x/f/g")]
+    [TestCase("| x +| f | g", "x +/f/g")]
+    [TestCase("| x 0+| f | g", "x/f/g")]
+    [TestCase("| x 2.+| f | g", "x/f 2x1")]
+    [TestCase("| x .+| f | g", "x .+/f/g")]
+    [TestCase("| x 99999999999999999999+| f", "x/f 1000x1")]
+    [TestCase("| x d| f | g", "x/f/g")]
+    [TestCase("| x z| f | g", "x/f/g")]
+    [TestCase(" e| f | g | h", "f Emphasis/g/h")]
+    [TestCase("| x ^ | f | g", "x ^/f/g")]
+    [TestCase("| x ^e | f| g", "x ^e//g")]
+    [TestCase("| x 2+ | f | g", "x 2+/f/g")]
+    [TestCase("| x 2.| f | g", "x 2./f/g")]
+    [TestCase("| x.^| f | g", "x.^/f/g")]
+    [TestCase("| x ^^| f | g", "x ^^/f/g")]
+    [TestCase("| x .| f | g", "x ./f/g")]
+    [TestCase("|2+| f | g", "2+/f/g")]
+    [TestCase("| |e| f | g", "/e/f")]
+    public void Cell_spec_is_read_as_Asciidoctor_reads_it(string rows, string expected)
+    {
+        var result = BlockParser.Parse("[cols=\"3*\"]\n|===\n" + rows + "\n|===");
+
+        var cells = ((TableNode)result.Document.Children[0]).Children.SelectMany(r => r.Children).Cast<TableCellNode>()
+            .Select(c => string.Join(" ", new[]
+            {
+                c.Text, c.Alignment?.ToString(), c.VerticalAlignment?.ToString(),
+                c.ContentStyle == TableCellStyle.Default ? null : c.ContentStyle.ToString(),
+                c.ColSpan > 1 || c.RowSpan > 1 ? $"{c.ColSpan}x{c.RowSpan}" : null,
+            }.Where(p => p is not null)));
+        Assert.That(string.Join("/", cells), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Cell_alignment_wins_over_the_column_in_html()
+    {
+        var result = BlockParser.Parse("[cols=\"2*\"]\n|===\n| a ^.>| b\n|===");
+        var html = new HtmlRenderer().RenderToString(result.Document);
+
+        Assert.That(html, Does.Contain("<td class=\"tableblock halign-center valign-bottom\"><p class=\"tableblock\">b</p></td>"));
+    }
 }
 

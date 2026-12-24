@@ -154,6 +154,13 @@ public class LayoutBuilderTests
         Assert.That(code.Language, Is.Null);
     }
 
+    [Test]
+    public void Source_block_without_language_takes_the_documents()
+    {
+        var blocks = Build(":source-language: java\n\n[source]\n----\na\n----\n\n----\nb\n----").Children.OfType<CodeBlockLayout>();
+        Assert.That(blocks.Select(b => b.Language), Is.EqualTo(new[] { "java", null }));
+    }
+
     // ── Admonitions ─────────────────────────────────────────────────
 
     [Test]
@@ -717,6 +724,8 @@ public class LayoutBuilderTests
         var image = layout.Children.OfType<ImageLayout>().Single();
         Assert.That((image.Target, image.Alt, image.Title, image.Width), Is.EqualTo(("img/a.png", "Alt text", "Caption", "300")));
         Assert.That(image.Source.Start.Line, Is.EqualTo(4));
+        Assert.That(image.Alignment, Is.Null);
+        Assert.That(Build("image::a.png[Alt,align=center]").Children.OfType<ImageLayout>().Single().Alignment, Is.EqualTo("center"));
 
         var run = layout.Children.OfType<ParagraphLayout>().Last().Inlines.OfType<ImageRun>().Single();
         Assert.That((run.Target, run.Alt), Is.EqualTo(("b.png", "icon")));
@@ -730,6 +739,22 @@ public class LayoutBuilderTests
         var strike = para.Inlines.OfType<StrikethroughRun>().Single();
         Assert.That(strike.Children.OfType<TextRun>().Single().Text, Is.EqualTo("gone"));
         Assert.That(para.Inlines.OfType<HighlightRun>().Single().Children.OfType<TextRun>().Single().Text, Is.EqualTo("marked"));
+    }
+
+    [Test]
+    public void Underline_role_is_underlined_and_combines_with_a_strike()
+    {
+        var para = Build("a [.underline]#so# and [.line-through.underline]#both#\n").Children.OfType<ParagraphLayout>().Single();
+        Assert.That(para.Inlines.OfType<UnderlineRun>().Single().Children.OfType<TextRun>().Single().Text, Is.EqualTo("so"));
+        var both = para.Inlines.OfType<StrikethroughRun>().Single().Children.OfType<UnderlineRun>().Single();
+        Assert.That(both.Children.OfType<TextRun>().Single().Text, Is.EqualTo("both"));
+    }
+
+    [Test]
+    public void Index_term_shows_all_its_text()
+    {
+        var para = Build("see ((knights, round table)) here\n").Children.OfType<ParagraphLayout>().Single();
+        Assert.That(string.Concat(para.Inlines.OfType<TextRun>().Select(run => run.Text)), Is.EqualTo("see knights, round table here"));
     }
 
     [Test]
@@ -982,6 +1007,16 @@ public class LayoutBuilderTests
         double proseShare = weights[7] / total;
         Assert.That(proseShare, Is.LessThan(0.35),
             $"Prose column took {proseShare:P0} of total weight; expected < 35%.");
+    }
+
+    [Test]
+    public void TableColumnWeights_longest_words_by_kind_of_text()
+    {
+        var table = Build("|===\n|Head words |B\n\n|encrypted or RECOVERY `some code` |x\n2+|unbreakableunbreakable\n|===\n").Children.OfType<TableLayout>().Single();
+
+        var words = TableColumnWeights.LongestWords(table, 2);
+
+        Assert.That(words, Is.EqualTo(new[] { ("RECOVERY", "words", "some"), ((string?)"x", (string?)"B", (string?)null) }));
     }
 
     [Test]
@@ -1393,5 +1428,45 @@ public class LayoutBuilderTests
         var document = AdocParser.Parse(".A\n====\na\n====\n\n.B\n====\nb\n====\n").Document;
         var second = _builder.Build(document, new[] { document.Children[1] }).Children.OfType<ExampleLayout>().Single();
         Assert.That(second.Title, Is.EqualTo("Example 2. B"));
+    }
+
+    [TestCase("NOTE: Some *bold*\nand _more_", 1, 12)]
+    [TestCase("* a\n+\nNOTE: Some *bold*", 3, 12)]
+    [TestCase("====\nNOTE: Some *bold*\n====", 2, 12)]
+    [TestCase("[NOTE]\nSome *bold*", 2, 6)]
+    public void Inline_admonition_text_is_placed_past_its_marker(string text, int line, int column)
+    {
+        var bold = AllBlocks(Build(text).Children).OfType<AdmonitionLayout>().Single()
+            .Blocks.OfType<ParagraphLayout>().Single().Inlines.OfType<BoldRun>().Single();
+        Assert.That(bold.Source.Start, Is.EqualTo(new SourcePosition(line, column)));
+    }
+
+    private static IEnumerable<BlockLayout> AllBlocks(IEnumerable<BlockLayout> blocks) => blocks.SelectMany(block => AllBlocks(block switch
+    {
+        ListLayout list => list.Items.SelectMany(item => item.Blocks),
+        ExampleLayout example => example.Blocks,
+        _ => Array.Empty<BlockLayout>(),
+    }).Prepend(block));
+
+    [TestCase("[format=csv]\n|===\na, bb *c*,\"d,e\",,a\n|===", "a@1-1 bb c@4-9 d,e@12-14 @1-18 a@18-18")]
+    [TestCase("[format=dsv]\n|===\na:b c\n|===", "a@1-1 b c@3-5")]
+    [TestCase("[format=csv]\n|===\n\"a \"\"b\"\"\",b\n|===", "a \"b\"@1-11 b@1-11")]
+    public void Separated_cells_are_placed_where_their_text_is(string text, string cells)
+    {
+        var row = Build(text).Children.OfType<TableLayout>().Single().Rows.Single();
+        Assert.That(string.Join(" ", row.Cells.Select(cell =>
+                string.Concat(cell.Inlines.Select(run => run is BoldRun bold ? string.Concat(bold.Children.OfType<TextRun>().Select(r => r.Text)) : ((TextRun)run).Text))
+                + "@" + cell.Source.Start.Column + "-" + cell.Source.End.Column)),
+            Is.EqualTo(cells));
+    }
+
+    [Test]
+    public void Quote_written_as_a_paragraph_keeps_its_text()
+    {
+        var quote = Build("[quote, Jane]\nA *quoted*\nline.").Children.OfType<QuoteLayout>().Single();
+        var text = (ParagraphLayout)quote.Blocks.Single();
+        Assert.That(quote.Attribution, Is.EqualTo("Jane"));
+        Assert.That(text.Inlines.OfType<BoldRun>().Single().Source.Start, Is.EqualTo(new SourcePosition(2, 3)));
+        Assert.That(PlainText(text), Does.StartWith("A ").And.EndWith("line."));
     }
 }

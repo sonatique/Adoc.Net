@@ -150,8 +150,9 @@ internal static class InlineParser
         if (_inlineDepth >= MaxInlineNestingDepth)
         {
             var plainOnly = new List<InlineNode>();
+            int nothingDropped = 0;
             FlushPlain(plainOnly, new StringBuilder(text, startIndex, endIndex - startIndex, endIndex - startIndex),
-                doReplacements, doPostReplacements, text, endIndex);
+                doReplacements, doPostReplacements, text, endIndex, ref nothingDropped);
             return plainOnly;
         }
 
@@ -179,6 +180,7 @@ internal static class InlineParser
     {
         var nodes = new List<InlineNode>();
         var plain = new StringBuilder();
+        int dropped = 0; // characters of the source that `plain` leaves out: backslashes, the marks of curly quotes
         int i = startIndex;
 
         while (i < endIndex)
@@ -188,7 +190,7 @@ internal static class InlineParser
             // ── Hard line break: " +" at a line end, or any line break under %hardbreaks ──
             if ((c == ' ' || c == '\n') && HardBreakEnd(text, i, endIndex) is var breakEnd and > 0)
             {
-                FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                 nodes.Add(new HardBreakInlineNode
                 {
                     Value = text[breakEnd - 1] == '\n' ? "\n" : "",
@@ -215,6 +217,7 @@ internal static class InlineParser
                     if (wouldOpen)
                     {
                         plain.Append(next);
+                        dropped++;
                         i += 2;
                         continue;
                     }
@@ -222,6 +225,7 @@ internal static class InlineParser
                 if (doFormatting && (next == '<' || next == '+'))
                 {
                     plain.Append(next);
+                    dropped++;
                     i += 2;
                     continue;
                 }
@@ -230,6 +234,7 @@ internal static class InlineParser
                     && linkAttributes?.ContainsKey("stem") == true)
                 {
                     plain.Append("$$");
+                    dropped++;
                     i += 3;
                     continue;
                 }
@@ -247,6 +252,7 @@ internal static class InlineParser
                             i++;
                         var url = text[urlStart..i];
                         plain.Append(url);
+                        dropped++;
                         continue;
                     }
                 }
@@ -262,7 +268,7 @@ internal static class InlineParser
                 if (stemClose > stemStart || (stemClose == stemStart)) // allow empty $$$$
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var content = text[stemStart..stemClose];
                     i = stemClose + 2;
                     nodes.Add(new StemInlineNode { Content = content, StemType = "latexmath", Source = RangeWithin(text, nodeStart, i) });
@@ -281,7 +287,7 @@ internal static class InlineParser
                     if (inner.Length > 0)
                     {
                         int nodeStart = i;
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                         int commaIdx = inner.IndexOf(',');
                         var target = commaIdx > 0 ? inner[..commaIdx].Trim() : inner.Trim();
                         var label = commaIdx > 0 ? inner[(commaIdx + 1)..].Trim() : null;
@@ -326,7 +332,7 @@ internal static class InlineParser
                     if (content.Length > 0)
                     {
                         int nodeStart = i;
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                         var commaIdx = content.IndexOf(',');
                         string id;
                         string? reftext = null;
@@ -353,7 +359,7 @@ internal static class InlineParser
                 if (close >= i + 3 && close + 3 <= endIndex)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var pcontent = text[(i + 3)..close];
                     i = close + 3;
                     nodes.Add(new PassthroughInlineNode { Content = pcontent, Source = RangeWithin(text, nodeStart, i) });
@@ -373,7 +379,7 @@ internal static class InlineParser
                 if (close > i + 1)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var pcontent = text[(i + 1)..close];
                     i = close + 1;
                     nodes.Add(new PassthroughInlineNode { Content = pcontent, Source = RangeWithin(text, nodeStart, i) });
@@ -391,15 +397,15 @@ internal static class InlineParser
                     int openBracket = IndexOf(text, '[', i + 5, endIndex);
                     if (openBracket >= 0)
                     {
-                        int closeBracket = IndexOf(text, ']', openBracket + 1, endIndex);
+                        int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
                         if (closeBracket >= 0)
                         {
                             int nodeStart = i;
                             var subsText = text[(i + 5)..openBracket];
-                            var content = text[(openBracket + 1)..closeBracket];
+                            var content = BracketText(text, openBracket + 1, closeBracket);
                             var subs = ParseSubstitutionNames(subsText);
 
-                            FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                            FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
 
                             i = closeBracket + 1;
 
@@ -435,7 +441,7 @@ internal static class InlineParser
                 if (TryParseInlineMacro(text, i, endIndex, linkAttributes, out var macroNode, out var macroEnd))
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     i = macroEnd;
                     macroNode.Source = RangeWithin(text, nodeStart, i);
                     nodes.Add(macroNode);
@@ -449,7 +455,7 @@ internal static class InlineParser
                 if (TryParseFootnoteMacro(text, i, endIndex, doFormatting, doMacros, doReplacements, doPostReplacements, out var footnoteNode, out var fnEnd))
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     i = fnEnd;
                     footnoteNode.Source = RangeWithin(text, nodeStart, i);
                     nodes.Add(footnoteNode);
@@ -463,7 +469,7 @@ internal static class InlineParser
                 if (TryParseXrefMacro(text, i, endIndex, out var xrefNode, out var xrefEnd))
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     i = xrefEnd;
                     xrefNode.Source = RangeWithin(text, nodeStart, i);
                     nodes.Add(xrefNode);
@@ -483,7 +489,7 @@ internal static class InlineParser
                     if (TryParseGenericMacro(text, i, endIndex, linkAttributes, out var genericMacro, out var gmEnd))
                     {
                         int nodeStart = i;
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                         i = gmEnd;
                         genericMacro.Source = RangeWithin(text, nodeStart, i);
                         nodes.Add(genericMacro);
@@ -510,7 +516,7 @@ internal static class InlineParser
                     }
 
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     int start = i;
                     while (i < endIndex && !char.IsWhiteSpace(text[i]) && text[i] != '[') i++;
                     var url = text[start..i].TrimEnd('.', ',', ';', ':', '!', ')', '?');
@@ -520,10 +526,10 @@ internal static class InlineParser
                     // Check for [label] suffix
                     if (i < endIndex && text[i] == '[')
                     {
-                        int closeBracket = IndexOf(text, ']', i + 1, endIndex);
+                        int closeBracket = IndexOfCloseBracket(text, i + 1, endIndex);
                         if (closeBracket > i + 1)
                         {
-                            var label = text[(i + 1)..closeBracket];
+                            var label = BracketText(text, i + 1, closeBracket);
                             string? window = null;
                             // Strip trailing ^ (opens in new window indicator)
                             if (label.EndsWith('^'))
@@ -584,7 +590,7 @@ internal static class InlineParser
                         var localPart = text[localStart..i];
                         if (plain.Length >= localPart.Length)
                             plain.Length -= localPart.Length;
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, localStart);
+                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, localStart, ref dropped);
                         i = domainEnd;
                         nodes.Add(new InlineLinkMacroNode { Url = "mailto:" + email, Label = email, Source = RangeWithin(text, localStart, i) });
                         continue;
@@ -604,7 +610,7 @@ internal static class InlineParser
                         int nodeStart = i;
                         var inner = text[(i + 3)..closeIdx];
                         var terms = inner.Split(',').Select(t => t.Trim()).ToArray();
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                         i = closeIdx + 3;
                         nodes.Add(new IndexTermHiddenNode { Terms = terms, Source = RangeWithin(text, nodeStart, i) });
                         continue;
@@ -623,7 +629,7 @@ internal static class InlineParser
                             int nodeStart = i;
                             var inner = text[(i + 2)..closeIdx];
                             var terms = inner.Split(',').Select(t => t.Trim()).ToArray();
-                            FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                            FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                             i = closeIdx + 2;
                             nodes.Add(new IndexTermNode { Terms = terms, Source = RangeWithin(text, nodeStart, i) });
                             continue;
@@ -640,7 +646,7 @@ internal static class InlineParser
                 if (close > i + 2 && close + 2 <= endIndex)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 2, close,
                         activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 2;
@@ -657,7 +663,7 @@ internal static class InlineParser
                 if (close > i + 1)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 1, close,
                         activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 1;
@@ -678,7 +684,7 @@ internal static class InlineParser
                 if (close > i + 2 && close + 2 <= endIndex)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 2, close,
                         activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 2;
@@ -696,7 +702,7 @@ internal static class InlineParser
                 if (close > i + 1)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 1, close,
                         activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 1;
@@ -714,11 +720,12 @@ internal static class InlineParser
                 {
                     if (text[scan] == '`' && text[scan + 1] == '"')
                     {
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                         plain.Append('\u201c');
                         var inner = text[(i + 2)..scan];
                         plain.Append(inner);
                         plain.Append('\u201d');
+                        dropped += 2;
                         i = scan + 2;
                         goto nextChar;
                     }
@@ -734,11 +741,12 @@ internal static class InlineParser
                 {
                     if (text[scan] == '`' && text[scan + 1] == '\'')
                     {
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                         plain.Append('\u2018');
                         var inner = text[(i + 2)..scan];
                         plain.Append(inner);
                         plain.Append('\u2019');
+                        dropped += 2;
                         i = scan + 2;
                         goto nextChar;
                     }
@@ -754,7 +762,7 @@ internal static class InlineParser
                 if (close > i + 2 && close + 2 <= endIndex)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 2, close,
                         activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 2;
@@ -771,7 +779,7 @@ internal static class InlineParser
                 if (close > i + 1)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 1, close,
                         activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 1;
@@ -787,7 +795,7 @@ internal static class InlineParser
                 if (close > i + 1)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var content = text[(i + 1)..close];
                     i = close + 1;
                     nodes.Add(new SuperscriptInlineNode { Content = content, Source = RangeWithin(text, nodeStart, i) });
@@ -802,7 +810,7 @@ internal static class InlineParser
                 if (close > i + 1)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var content = text[(i + 1)..close];
                     i = close + 1;
                     nodes.Add(new SubscriptInlineNode { Content = content, Source = RangeWithin(text, nodeStart, i) });
@@ -855,7 +863,7 @@ internal static class InlineParser
                                 if (close > contentStart && close + 2 <= endIndex)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 2;
@@ -871,7 +879,7 @@ internal static class InlineParser
                                 if (close > contentStart)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 1;
@@ -895,7 +903,7 @@ internal static class InlineParser
                                 if (close > contentStart && close + 2 <= endIndex)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 2;
@@ -910,7 +918,7 @@ internal static class InlineParser
                                 if (close > contentStart)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 1;
@@ -935,7 +943,7 @@ internal static class InlineParser
                                 if (close > contentStart && close + 2 <= endIndex)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 2;
@@ -950,7 +958,7 @@ internal static class InlineParser
                                 if (close > contentStart)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 1;
@@ -974,7 +982,7 @@ internal static class InlineParser
                                 if (close > contentStart && close + 2 <= endIndex)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 2;
@@ -989,7 +997,7 @@ internal static class InlineParser
                                 if (close > contentStart)
                                 {
                                     int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                                     var children = ParseInlines(text, contentStart, close,
                                         activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
                                     i = close + 1;
@@ -1010,7 +1018,7 @@ internal static class InlineParser
                 if (close > i + 2 && close + 2 <= endIndex)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 2, close,
                         activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 2;
@@ -1031,7 +1039,7 @@ internal static class InlineParser
                 if (close > i + 1)
                 {
                     int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     var children = ParseInlines(text, i + 1, close,
                         activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
                     i = close + 1;
@@ -1045,7 +1053,7 @@ internal static class InlineParser
             nextChar:;
         }
 
-        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i);
+        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
         return nodes;
     }
 
@@ -1062,6 +1070,18 @@ internal static class InlineParser
         }
         return -1;
     }
+
+    /// <summary>The <c>]</c> that ends a macro's text; one written <c>\]</c> belongs to the text. -1 when there is none.</summary>
+    private static int IndexOfCloseBracket(string text, int startIndex, int endIndex)
+    {
+        int j = IndexOf(text, ']', startIndex, endIndex);
+        while (j > startIndex && text[j - 1] == '\\')
+            j = IndexOf(text, ']', j + 1, endIndex);
+        return j;
+    }
+
+    /// <summary>A macro's text, with <c>\]</c> read as <c>]</c>.</summary>
+    private static string BracketText(string text, int start, int end) => text[start..end].Replace("\\]", "]");
 
     /// <summary>
     /// Returns true if <paramref name="c"/> is a word character (letter, digit, or underscore).
@@ -1326,14 +1346,10 @@ internal static class InlineParser
         if (macroName == "mailto" && target.Any(char.IsWhiteSpace)) return false; // an address, as Asciidoctor reads it
 
         // Find the closing bracket within bounds. No nesting support.
-        int closeBracket = -1;
-        for (int j = openBracket + 1; j < endIndex; j++)
-        {
-            if (text[j] == ']') { closeBracket = j; break; }
-        }
+        int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
         if (closeBracket < 0) return false;
 
-        var bracketContent = text[(openBracket + 1)..closeBracket];
+        var bracketContent = BracketText(text, openBracket + 1, closeBracket);
 
         if (macroName == "link")
         {
@@ -1513,15 +1529,11 @@ internal static class InlineParser
         if (openBracket < 0 || openBracket == afterColon) return false;
 
         // Find closing bracket
-        int closeBracket = -1;
-        for (int j = openBracket + 1; j < endIndex; j++)
-        {
-            if (text[j] == ']') { closeBracket = j; break; }
-        }
+        int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
         if (closeBracket < 0) return false;
 
         var target = text[afterColon..openBracket];
-        var label = text[(openBracket + 1)..closeBracket];
+        var label = BracketText(text, openBracket + 1, closeBracket);
 
         // Split target on '#' for optional fragment
         int hashIdx = target.IndexOf('#');
@@ -1592,14 +1604,10 @@ internal static class InlineParser
         var target = text[afterColon..openBracket];
 
         // Find closing bracket
-        int closeBracket = -1;
-        for (int j = openBracket + 1; j < endIndex; j++)
-        {
-            if (text[j] == ']') { closeBracket = j; break; }
-        }
+        int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
         if (closeBracket < 0) return false;
 
-        var content = text[(openBracket + 1)..closeBracket];
+        var content = BracketText(text, openBracket + 1, closeBracket);
 
         if (StemMacroNames.Contains(name))
         {
@@ -1686,15 +1694,13 @@ internal static class InlineParser
 
     private static void FlushPlain(
         List<InlineNode> nodes, StringBuilder sb, bool doReplacements, bool doPostReplacements,
-        string sourceText, int currentIndex)
+        string sourceText, int currentIndex, ref int dropped)
     {
-        // `sb.Length` is the length of the run of plain text accumulated so
-        // far. The run started at `currentIndex - sb.Length` in `sourceText`.
-        // This is approximate when an escape or attribute substitution made
-        // the buffer length diverge from the input length, but for typical
-        // paragraph content it is correct.
-        int startIdx = currentIndex - sb.Length;
-        if (startIdx < 0) startIdx = 0;
+        // The run of plain text accumulated so far is `sb` and the characters dropped from it.
+        // This is approximate when an attribute substitution made the buffer length diverge from
+        // the input length.
+        int startIdx = Math.Max(0, currentIndex - sb.Length - dropped);
+        dropped = 0;
         var range = RangeWithin(sourceText, startIdx, currentIndex);
         FlushPlain(nodes, sb, doReplacements, doPostReplacements, range);
     }

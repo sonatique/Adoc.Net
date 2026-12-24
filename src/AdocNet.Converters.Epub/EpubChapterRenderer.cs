@@ -609,7 +609,7 @@ internal sealed class EpubChapterRenderer
         int colCount = table.Columns?.Count ?? 0;
         if (colCount == 0)
             foreach (var c in table.Children)
-                if (c is TableRowNode r0) { colCount = r0.Children.Count; break; }
+                if (c is TableRowNode r0) { colCount = r0.Children.Sum(x => x is TableCellNode cell ? cell.ColSpan : 1); break; }
         if (colCount > 0)
         {
             sb.Append("<colgroup>\n");
@@ -705,10 +705,16 @@ internal sealed class EpubChapterRenderer
                 RenderInlines(sb, n.Children);
                 sb.Append("</code>");
                 break;
+            case HighlightInlineNode { Roles.Count: > 0 } n:
+                sb.Append("<span class=\"").Append(EscapeXmlAttr(string.Join(" ", n.Roles))).Append("\">");
+                RenderInlines(sb, n.Children);
+                sb.Append("</span>");
+                break;
             case HighlightInlineNode n: sb.Append("<mark>"); RenderInlines(sb, n.Children); sb.Append("</mark>"); break;
             case SuperscriptInlineNode n: sb.Append("<sup>"); EscapeXmlTo(sb, n.Content); sb.Append("</sup>"); break;
             case SubscriptInlineNode n: sb.Append("<sub>"); EscapeXmlTo(sb, n.Content); sb.Append("</sub>"); break;
             case PassthroughInlineNode n: sb.Append(n.Content); break;
+            case IndexTermNode n: EscapeXmlTo(sb, string.Join(", ", n.Terms)); break;
 
             case LinkInlineNode n:
                 sb.Append("<a href=\"").Append(EscapeXmlAttr(n.Url)).Append("\" class=\"link\">");
@@ -840,6 +846,7 @@ internal sealed class EpubChapterRenderer
             case SuperscriptInlineNode s: sb.Append(s.Content); break;
             case SubscriptInlineNode s: sb.Append(s.Content); break;
             case PassthroughInlineNode p: sb.Append(p.Content); break;
+            case IndexTermNode t: sb.Append(string.Join(", ", t.Terms)); break;
             default: break;
         }
     }

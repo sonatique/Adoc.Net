@@ -241,6 +241,7 @@ public class LayoutBuilder
                     Title = image.Title,
                     Width = image.Width,
                     Height = image.Height,
+                    Alignment = image.Alignment,
                     Source = image.Source,
                 });
                 break;
@@ -359,14 +360,19 @@ public class LayoutBuilder
             case DelimitedBlockKind.Literal:
             case DelimitedBlockKind.Listing:
             case DelimitedBlockKind.Source:
-                output.Add(new CodeBlockLayout(delimited.Content ?? string.Empty, delimited.Language)
+                var language = delimited.Language;
+                if (language is null && delimited.BlockKind == DelimitedBlockKind.Source)
+                    _attributes.TryGetValue("source-language", out language);
+                output.Add(new CodeBlockLayout(delimited.Content ?? string.Empty, language)
                 {
                     Source = delimited.Source,
                     Callouts = BuildCallouts(delimited.Callouts),
                 });
                 break;
             case DelimitedBlockKind.Quote:
-                output.Add(new QuoteLayout(BuildBlocks(delimited.Children))
+                var quoted = delimited.Inlines.Count == 0 ? BuildBlocks(delimited.Children)
+                    : new BlockLayout[] { new ParagraphLayout(BuildInlines(delimited.Inlines, delimited.Source.Start)) { Source = delimited.Source } };
+                output.Add(new QuoteLayout(quoted)
                 {
                     Attribution = delimited.Attribution,
                     Citation = delimited.CitationSource,
@@ -461,7 +467,7 @@ public class LayoutBuilder
         var blocks = new List<BlockLayout>();
         if (admonition.Inlines.Count > 0)
         {
-            var inlines = BuildInlines(admonition.Inlines, admonition.Source.Start);
+            var inlines = BuildInlines(admonition.Inlines, admonition.ContentStart.IsNone ? admonition.Source.Start : admonition.ContentStart);
             blocks.Add(new ParagraphLayout(inlines) { Source = admonition.Source });
         }
         else
@@ -542,7 +548,7 @@ public class LayoutBuilder
                 items.Add(new DescriptionItemLayout(term, desc));
             }
         }
-        return new DescriptionListLayout(items) { Source = descList.Source };
+        return new DescriptionListLayout(items) { Source = descList.Source, Style = descList.Style };
     }
 
     private void BuildToc(TocNode toc, List<BlockLayout> output)
@@ -770,8 +776,12 @@ public class LayoutBuilder
             case MonospaceInlineNode mono:
                 return new MonoRun(BuildInlines(mono.Children, contentOrigin));
 
-            case HighlightInlineNode highlight when highlight.Roles is { } roles && roles.Contains("line-through"):
-                return new StrikethroughRun(BuildInlines(highlight.Children, contentOrigin));
+            case HighlightInlineNode highlight when highlight.Roles is { } roles && (roles.Contains("line-through") || roles.Contains("underline")):
+                var words = BuildInlines(highlight.Children, contentOrigin);
+                if (!roles.Contains("underline"))
+                    return new StrikethroughRun(words);
+                var underline = new UnderlineRun(words);
+                return roles.Contains("line-through") ? new StrikethroughRun([underline]) : underline;
 
             case HighlightInlineNode { Roles: null or { Count: 0 } } marked:
                 return new HighlightRun(BuildInlines(marked.Children, contentOrigin));
@@ -805,7 +815,7 @@ public class LayoutBuilder
                 return null;
 
             case IndexTermNode indexTerm:
-                return indexTerm.Terms.Count > 0 ? new TextRun(indexTerm.Terms[0]) : null;
+                return new TextRun(string.Join(", ", indexTerm.Terms));
 
             case IndexTermHiddenNode:
                 return null;

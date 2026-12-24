@@ -77,14 +77,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   Asciidoctor, and in safe mode the private file (`<docname>-docinfo.html`)
   must be inside the base directory. A document could set `:docname:` to a path
   and pull any `…-docinfo.html` file into the page.
-- **PDF**: open blocks (`--`) and verse blocks are in the output. Their content
-  was left out without a message. Verse lines are plain text, one per line,
-  with their indentation.
+- **PDF**: the spaces that open a line of a verse are kept, as its indentation.
 - **PDF**: a no-break space in a standard font is measured as wide as it is
   drawn. It counted double, so a line with `{nbsp}` wrapped early.
-- **PDF**: a block image or SVG that does not fit under the text starts a new
-  page and takes its caption along, and one taller than a page is scaled to the
-  page. Both were drawn past the bottom edge.
 - **PDF**: with `:toc:` each footnote is listed once, with the number its
   marker shows. The two layout passes shared one footnote list.
 - **PDF**: a code line of emoji longer than the page width wraps instead of
@@ -124,6 +119,161 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   attribute ending in `d`, `width`, …) is drawn; path data with a stray
   character and a PNG with a negative chunk length end instead of running
   forever.
+
+## [1.0.60] - 2026-12-21
+
+### Added
+
+- **Parser**: a warning for a row span that runs past the end of its table
+  (`.18+` where only 16 rows follow), on the span's own text, so an editor can
+  point at it and change it. The rows it counted on do not exist, so the cells
+  after it land in the wrong columns.
+
+## [1.0.59] - 2026-12-18
+
+### Added
+
+- **Layout** (`DescriptionListLayout.Style`): the list's style, such as
+  "horizontal".
+
+### Fixed
+
+- **Parser**: a description list after an attribute line, a title or a comment
+  is a list of its own, as in Asciidoctor. It was joined to the list before
+  it, and its id was lost, so a cross-reference to it was not found.
+- **Emitter**: two such lists stay two when written.
+- **Avalonia**: a table whose words do not fit side by side gets smaller text,
+  as in the PDF, down to 60 %; past that its widest columns break their words.
+  It ran off the page.
+- **Avalonia**: a table cell that starts with a symbol its font lacks (an
+  arrow, a check mark) has its first line level with its neighbours'.
+- **Avalonia**: a `[horizontal]` description list has each term beside its
+  description.
+- **Avalonia**, **PDF**: a link or a footnote mark in a table header has the
+  header's text colour; the link colour hardly showed on its background.
+- **PDF**: a table cell over several rows is drawn as one: no rule crosses it,
+  its text uses the height of all its rows, and it goes on at the top of the
+  next page. A table that goes on has a rule at the bottom of the page.
+- **PDF**: an `h|` cell below the header row looks like a header cell.
+- **PDF**: a table's title is above it, numbered ("Table 1. Title", with
+  `table-caption` for another word). It was missing.
+- **PDF**: a table cell with a footnote keeps its links and its formatting;
+  with the standard fonts a cell's links work too.
+- **PDF**: a footnote mark that does not fit on the line goes to the next one
+  with its word. It ran past the margin or out of its table cell.
+- **Importers** (`PdfImporter`): the same line at the end of a page and at the
+  start of the next is text, not a running header or footer, and is kept.
+
+## [1.0.58] - 2026-12-18
+
+### Fixed
+
+- **Parser**: in a table without `cols` whose header row has a cell spanning
+  columns (`| a 2+| b`), each spanned column counts. The cell counted as one,
+  so the rows below were cut at the wrong place and a last one could be
+  dropped. A column span is limited to 1000, as the number of columns is.
+- **HTML**, **EPUB**, **Reveal.js**: the `<colgroup>` of such a table has a
+  `<col>` for each column (in HTML for `%autowidth`; the others were right).
+- **Parser**: a table cell spec is read as Asciidoctor reads it: it touches
+  its separator and follows whitespace. An alignment is understood, alone or
+  with a span and a style (`^|`, `>|`, `.^|`, `2+^.>e|`), and a cell has a
+  `VerticalAlignment`; before, `^|` left the cell on the left and the `^`
+  could show as text. A single letter that is the whole text of a cell is
+  text: in `| e | f`, the `f` is no longer italic. A letter that names no
+  style is read and ignored (`| x z| y`).
+- **Emitter**: a cell's vertical alignment is written (`.^|`), and text that
+  ends in what reads as a spec (`x a`, `x 2+`) gets a space before the next
+  separator, so that it stays in its cell.
+- **Parser**: a checklist item that starts a list inside an item of another
+  kind of list (`. one` then `* [ ] two`) has its box; the `[ ]` showed as
+  text.
+- **HTML**: the box of an unchecked checklist item is `&#10063;`, as in
+  Asciidoctor, not `&#10007;`.
+
+## [1.0.57] - 2026-12-16
+
+### Added
+
+- **Importers** (`MarkdownParser`, `MarkdownImporter`, `HtmlImporter`): GitHub's
+  alerts are admonitions: a quote whose first line is only `[!NOTE]`, `[!TIP]`,
+  `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, and the `.markdown-alert` HTML
+  GitHub makes of it. The quotes GitHub leaves as quotes stay quotes.
+- **Avalonia** (`AvaloniaRenderTheme.SyntaxBrushes`): the colours of keywords,
+  strings, comments… in source blocks, with or without callouts. Empty by
+  default: code is not coloured. Blocks over 20,000 characters stay plain.
+- **Avalonia** (`AvaloniaRenderer`): a list item's bullet, number or checkbox is
+  a `TextBlock` of its own beside the one with the text. Wrapped lines start
+  under the text instead of under the marker, and the texts of a numbered list
+  start at the same place.
+- **AST**: `AdmonitionNode.ContentStart`, the position of the text past the
+  `NOTE: ` marker, and `DelimitedBlockNode.Inlines`, the parsed text of a verse
+  and of a quote written as a paragraph.
+- **Layout**, **Avalonia**: the `underline` role underlines (`UnderlineRun`),
+  alone or with `line-through`. It showed as bold.
+- **Importers** (`MarkdownParser`): `<u>`, `<ins>`, `<mark>`, `<s>`, `<del>`,
+  `<strike>`, `<sub>` and `<sup>` pairs in a Markdown text are the nodes
+  AsciiDoc has for them, as `MarkdownImporter` already wrote them, so the
+  layout, the PDF and the EPUB show the look. They were raw tags.
+- **Importers** (`MarkdownParser`, `MarkdownImporter`): an `<img>` tag by itself
+  in a Markdown text is an image, with its `width` and `height`. It was raw
+  HTML, which only the HTML output showed.
+- **AST**, **Layout**: `BlockImageNode.Alignment` and `ImageLayout.Alignment`,
+  where `align=` or `float=` puts an image across the page. The page and the PDF
+  put it there; it was always on the left.
+
+### Fixed
+
+- **PDF** (`PdfRenderer`): images have the `width` and `height` they are given,
+  in pixels or percent, instead of always their own size. An image that does not
+  fit on the rest of the page goes to the next one with its caption, and one
+  taller than a page is made smaller; both ran off the bottom.
+- **Avalonia** (`AvaloniaRenderer`): an image with a size larger than its own is
+  enlarged to it, as in the HTML.
+- **Parser** (`BlockParser`), **Emitter**, **Importers**: a quoted attribute of
+  an image keeps its commas (`image::a.png["A cat, asleep",300]`), and is
+  written so. `image::a.png[width=300]` is a width; it was the alternative text.
+- **PDF**, **HTML**: coloured source blocks (`PdfRenderOptions.SyntaxColors`,
+  `HtmlRenderOptions.EnableSyntaxHighlighting`) keep what plain ones have. In
+  the PDF, long lines wrap instead of running off the page, a comment over
+  several lines keeps its colour, and the text after the block has the body
+  colour instead of black. In the HTML, callout numbers, `highlight="…"` lines
+  and expanded attributes are no longer dropped.
+- **PDF**, **Layout**: a `[source]` block without a language takes the one of
+  `:source-language:`, as in the HTML.
+- **Core** (`SyntaxTokenizer`): SQL is recognised in lower case too; a string
+  left open ends with its line instead of at the next quote, and a long line of
+  escaped quotes, or of spaces in XML, no longer takes minutes; C# and Java strings in `"""` span
+  lines; quotes in the text of XML and HTML are text; a C# indexer (`a[i]`) is
+  not an attribute.
+- **Parser** (`BlockParser`): the source range of a list and of its items ends
+  with the last line that belongs to them: further lines of the text, blocks
+  attached with `+`, nested lists. It ended on the first line of the last item.
+  The same holds for description lists, and a list nested in a description now
+  has a range. Each cell of a CSV, DSV or TSV table has the range of its own
+  text instead of its whole row's; a cell with escaped quotes, and those after
+  it on the row, keep the row's.
+- **Layout** (`LayoutBuilder`): the text of a one-line admonition (`NOTE: text`)
+  is placed past its marker instead of at the start of the line. A quote
+  written as a paragraph (`[quote, Author]` without `____`) keeps its text.
+- **PDF** (`PdfRenderer`): verses, open blocks and the text of a quote written
+  as a paragraph are drawn instead of left out, and quotes and verses end with
+  their author and source.
+- **PDF** (`PdfRenderer`): marked words (`#word#`), words with a role
+  (`[.line-through]#word#`), index terms (`((term))`) and links to other
+  documents are drawn instead of left out, in headings and table cells too.
+  Marked words have a yellow background, the `line-through` and `underline`
+  roles their lines, superscript and subscript their size and place.
+- **EPUB**: index terms are no longer left out, and words with a role are
+  written with it instead of as marked.
+- **Parser** (`InlineParser`), **Emitter**: `\]` in the text of a formula, a
+  link, a cross-reference or another macro is a bracket of that text, as in
+  Asciidoctor, and is written back so. It ended the macro.
+- **Parser** (`InlineParser`): plain text with an escaped mark (`\*`) or curly
+  quotes (`` "`text`" ``) has the range it was written in. It started one
+  column late for each character that is not part of the text.
+- **Layout** (`LayoutBuilder`): an index term with a comma shows all its text.
+- **HTML**, **EPUB**: the style sheets show the `underline`, `overline` and
+  `line-through` roles.
 
 ## [1.0.56] - 2026-12-09
 

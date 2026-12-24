@@ -62,4 +62,29 @@ public class StructuralRootEmitTests
         => Assert.That(
             Emit(new TableCellNode { Text = "x", ColSpan = 2, ContentStyle = TableCellStyle.Strong }),
             Is.EqualTo("2+s|x"));
+
+    // A spec is what touches a separator after whitespace: the writer must not make one out of text.
+    [TestCase("x a", "|x a |b\n")]
+    [TestCase("vitamin b", "|vitamin b |b\n")]
+    [TestCase("x 2+", "|x 2+ |b\n")]
+    [TestCase("x ^", "|x ^ |b\n")]
+    [TestCase("x .>s", "|x .>s |b\n")]
+    [TestCase("x 3*", "|x 3* |b\n")]
+    [TestCase("x ab", "|x ab|b\n")]
+    [TestCase("a", "|a|b\n")]
+    [TestCase("x \\| a", "|x \\| a |b\n")]
+    public void Table_row_keeps_text_that_reads_as_a_cell_spec_off_the_next_separator(string first, string expected)
+    {
+        var row = new TableRowNode();
+        row.AddChild(new TableCellNode { Text = first });
+        row.AddChild(new TableCellNode { Text = "b" });
+
+        Assert.That(Emit(row), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Table_cell_emits_its_alignment_in_both_directions()
+        => Assert.That(
+            Emit(new TableCellNode { Text = "x", Alignment = TableAlignment.Center, VerticalAlignment = TableVerticalAlignment.Bottom }),
+            Is.EqualTo("^.>|x"));
 }

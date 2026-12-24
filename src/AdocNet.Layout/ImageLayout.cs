@@ -21,6 +21,9 @@ public sealed class ImageLayout : BlockLayout
     /// <summary>The requested height as written, or null.</summary>
     public string? Height { get; init; }
 
+    /// <summary>Where it stands across the page: <c>center</c>, <c>right</c>, or <see langword="null"/> for the left.</summary>
+    public string? Alignment { get; init; }
+
     public ImageLayout(string target, string alt)
     {
         Target = target;

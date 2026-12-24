@@ -73,6 +73,13 @@ public class EpubChapterRendererTests
     // ── Paragraphs ───────────────────────────────────────────────────────
 
     [Test]
+    public void Roles_and_index_terms_are_written_as_in_html()
+    {
+        var html = RenderChapter("= Doc\n\na [.line-through]#b *c*# #d# ((e, f)) g");
+        Assert.That(html, Does.Contain("a <span class=\"line-through\">b <strong>c</strong></span> <mark>d</mark> e, f g"));
+    }
+
+    [Test]
     public void Paragraph_renders_bare_p_no_wrapper_div()
     {
         var html = RenderChapter("Hello world.");
@@ -332,5 +339,12 @@ public class EpubChapterRendererTests
         var html = reader.ReadToEnd();
         Assert.That(html, Does.Contain("<span class=\"keyseq\">"));
         Assert.That(html, Does.Contain("<kbd>Ctrl</kbd>+<kbd>C</kbd>"));
+    }
+
+    [Test]
+    public void Table_colgroup_has_a_col_for_each_spanned_column()
+    {
+        var html = RenderChapter("= T\n\n|===\n| a 2+| b\n| c | d | e\n|===\n");
+        Assert.That(html, Does.Contain("<colgroup>\n<col/>\n<col/>\n<col/>\n</colgroup>"));
     }
 }

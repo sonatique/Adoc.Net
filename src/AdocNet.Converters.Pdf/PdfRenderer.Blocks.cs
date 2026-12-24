@@ -1,29 +1,37 @@
+using System.Globalization;
 using AdocNet.Ast;
 namespace AdocNet.Converters.Pdf;
 public sealed partial class PdfRenderer
 {
     /// <summary>
-    /// Renders source content with syntax highlighting, colorizing tokens per line.
+    /// Renders source content with syntax highlighting, wrapped as plain code is.
     /// </summary>
     private void RenderHighlightedVerbatim(PdfWriter w, string content, string language)
     {
+        // The whole text at once: a comment or a string can go on over several lines.
+        var tokens = Highlighting.SyntaxTokenizer.Tokenize(content, language);
+        int token = 0, tokenEnd = tokens[0].Text.Length, lineStart = 0;
         foreach (var line in content.Split('\n'))
         {
-            w.EnsurePage();
-            w.DrawCodeLineBackground();
-            if (line.Length == 0) { w.MoveCursor(_codeLeading); continue; }
-            var tokens = Highlighting.SyntaxTokenizer.Tokenize(line, language);
+            int start = lineStart;
+            w.WriteWrappedVerbatimText(line, _fontMono, _codeFontSize, _codeLeading, (piece, at) => Draw(piece, start + at));
+            lineStart += line.Length + 1;
+        }
+
+        void Draw(string piece, int start)
+        {
             float x = w.MarginLeftValue;
-            foreach (var token in tokens)
+            for (int done = 0; done < piece.Length;)
             {
-                var color = _syntaxColors!.GetColor(token.Kind);
-                if (color is { } c) w.SetFillColor(c.R, c.G, c.B);
-                else w.SetFillColor(0, 0, 0);
-                w.WriteText(token.Text, _fontMono, _codeFontSize, x, w.CursorY);
-                x += w.MeasureText(token.Text, _fontMono, _codeFontSize);
+                while (tokenEnd <= start + done) tokenEnd += tokens[++token].Text.Length;
+                var part = piece.Substring(done, Math.Min(piece.Length - done, tokenEnd - start - done));
+                if (_syntaxColors!.GetColor(tokens[token].Kind) is { } c) w.SetFillColor(c.R, c.G, c.B);
+                else RestoreBodyFill(w);
+                w.WriteText(part, _fontMono, _codeFontSize, x, w.CursorY);
+                x += w.MeasureText(part, _fontMono, _codeFontSize);
+                done += part.Length;
             }
-            w.SetFillColor(0, 0, 0);
-            w.MoveCursor(_codeLeading);
+            RestoreBodyFill(w);
         }
     }
 
@@ -103,7 +111,7 @@ public sealed partial class PdfRenderer
         // Per-column natural / minimum widths from cells that occupy a single
         // column; a spanning cell's requirement is spread across the columns it
         // covers rather than pinning one column (#50).
-        var (naturalWidths, minWidths) = ComputeSpanAwareColumnWidths(w, grid, table.HasHeader, colCount, cellPadding);
+        var (naturalWidths, minWidths) = ComputeSpanAwareColumnWidths(w, grid, colCount, cellPadding);
 
         // Check if column specs have varying weights (user explicitly set different sizes)
         bool hasVaryingWeights = false;
@@ -204,50 +212,16 @@ public sealed partial class PdfRenderer
         // enough that no word is wider than the column it sits in. 1.0 (no change)
         // whenever the column widths already accommodate their content — so normal
         // tables are unaffected and only genuinely over-wide tables scale down (#48).
-        float fontScale = ComputeTableFontScale(w, grid, table.HasHeader, colWidths, colCount, cellPadding);
+        float fontScale = ComputeTableFontScale(w, grid, colWidths, colCount, cellPadding);
         float effFontSize = _bodyFontSize * fontScale;
 
         // Grid/frame lines to draw — AsciiDoc default is grid=all + frame=all, i.e.
         // full cell borders (horizontal AND vertical), honouring grid=/frame= (#59).
         var gridOpts = ParseTableGrid(table);
 
-        int startRow = 0;
-        // Header row
-        if (table.HasHeader && grid.Count > 0)
-        {
-            w.Tag("THead", () => RenderTableHeader(w, grid[0], colWidths, cellPadding, effFontSize, table.Columns,
-                gridOpts, isLastRow: grid.Count == 1));
-            startRow = 1;
-        }
-        var tableBody = w.BeginTag("TBody");
-
-        // Body rows — repeat header on continuation pages
-        List<PlacedCell>? repeatHeader = _repeatTableHeader && table.HasHeader && startRow == 1 && grid.Count > 0
-            ? grid[0] : null;
-
-        for (int i = startRow; i < grid.Count; i++)
-        {
-            int pageBefore = w.CurrentPageNumber;
-            w.EnsurePage();
-
-            // If EnsurePage moved to a new page, repeat the header
-            // A header repeated on a continuation page is pagination, not content.
-            if (repeatHeader is not null && w.CurrentPageNumber != pageBefore)
-                w.Artifact(() => RenderTableHeader(w, repeatHeader, colWidths, cellPadding, effFontSize, table.Columns,
-                    gridOpts, isLastRow: false));
-
-            // A body row is the table's first row only when there is no header.
-            bool firstRow = startRow == 0 && i == 0;
-            // Themed output repeats the header after a page break inside the row renderer
-            // (prawn-table repeats header rows by default).
-            _repeatHeaderAfterBreak = _prawnMetrics && table.HasHeader && grid.Count > 0
-                ? () => w.Artifact(() => RenderTableHeader(w, grid[0], colWidths, cellPadding, effFontSize, table.Columns, gridOpts, isLastRow: false))
-                : null;
-            RenderTableRow(w, grid[i], colWidths, cellPadding, _fontRegular, effFontSize, table.Columns,
-                gridOpts, isFirstRow: firstRow, isLastRow: i == grid.Count - 1);
-            _repeatHeaderAfterBreak = null;
-        }
-        w.EndTag(tableBody);
+        var rows = LayOutRows(w, grid, colWidths, cellPadding, effFontSize, table.Columns, footnotes);
+        RenderTableTitle(w, table, rows[0].Height + (table.HasHeader && rows.Count > 1 ? rows[1].Height : 0));
+        RenderTableRows(w, rows, table.HasHeader, colWidths, cellPadding, effFontSize, gridOpts);
 
         if (_prawnMetrics)
             SetNextBlockTop(w, NextBlockTop(w) - _paragraphSpacingAfter);
@@ -256,33 +230,14 @@ public sealed partial class PdfRenderer
     }
 
     /// <summary>
-    /// A table cell placed on the column grid: its starting column, span, and the
-    /// display text used for measuring/rendering. <see cref="Text"/> is resolved
-    /// once when the grid is built (footnotes registered and replaced with their
-    /// <c>[n]</c> marker, #57), so the repeated measure/render passes reuse it
-    /// without re-registering.
+    /// A table cell placed on the column grid: its starting column, spans (the rows clipped to those
+    /// left; one for a cell of the header row, which is repeated alone on each page), and the display
+    /// text used for measuring. <see cref="IsHeader"/>: in the header row, or an <c>h|</c> cell.
     /// </summary>
-    private sealed record PlacedCell(TableCellNode Cell, int Col, int ColSpan, string Text, IReadOnlyList<CellRun> Runs)
+    private sealed record PlacedCell(TableCellNode Cell, int Col, int ColSpan, int RowSpan, bool IsHeader, string Text)
     {
-        /// <summary>
-        /// True when the cell contains a footnote marker, which is rendered as a
-        /// superscript clickable link (the segment path) rather than plain text (#69).
-        /// </summary>
-        public bool HasFootnote => Runs.Any(r => r.IsMarker);
-
         /// <summary>Tagged output: the row span clipped to the table's remaining rows (0 = not computed).</summary>
         public int TagRowSpan { get; set; }
-    }
-
-    /// <summary>
-    /// One styled run of a table cell's content. Plain text runs leave
-    /// <see cref="LinkUri"/> null; a footnote marker run carries the internal link
-    /// to its entry and (for the first reference) the back-link destination id, so
-    /// in-cell footnote markers render like body ones — superscript and clickable (#69).
-    /// </summary>
-    private readonly record struct CellRun(string Text, string? LinkUri = null, string? DestId = null)
-    {
-        public bool IsMarker => LinkUri is not null;
     }
 
     /// <summary>
@@ -316,6 +271,7 @@ public sealed partial class PdfRenderer
     {
         var grid = new List<List<PlacedCell>>();
         var rowsLeft = new int[colCount]; // remaining rows each column is held by a rowspan
+        int rowCount = table.Children.Count(c => c is TableRowNode);
 
         foreach (var child in table.Children)
         {
@@ -334,18 +290,15 @@ public sealed partial class PdfRenderer
                 if (col + span > colCount) span = colCount - col;
                 int rowSpan = cell.RowSpan > 0 ? cell.RowSpan : 1;
 
-                // Resolve the cell's content once — registering any footnotes and
-                // substituting their [n] marker (#57). Done here so the later
-                // measure/render passes reuse it without re-registering. Runs preserve
-                // footnote markers as styled spans so they can render superscript and
-                // clickable like body markers (#69); Text is the plain concatenation
-                // used by the (string-based) width/height measurement passes.
+                // Registers the cell's footnotes and shows their [n] marker (#57).
                 // An AsciiDoc ("a") cell holds blocks: its text is their lines, one per "\n".
-                var runs = cell.ContentStyle == TableCellStyle.AsciiDoc && cell.Children.Count > 0
-                    ? [new CellRun(string.Join("\n", CellBlockLines(cell.Children, footnotes)))]
-                    : BuildCellRuns(cell.Inlines, cell.Text ?? string.Empty, footnotes);
-                string text = string.Concat(runs.Select(r => r.Text));
-                placed.Add(new PlacedCell(cell, col, span, text, runs));
+                // Source line breaks inside any other cell are whitespace, as in paragraphs.
+                string text = cell.ContentStyle == TableCellStyle.AsciiDoc && cell.Children.Count > 0
+                    ? string.Join("\n", CellBlockLines(cell.Children, footnotes))
+                    : GetPlainText(cell.Inlines, cell.Text ?? string.Empty, footnotes).Replace('\n', ' ');
+                bool headerRow = table.HasHeader && grid.Count == 0;
+                placed.Add(new PlacedCell(cell, col, span, headerRow ? 1 : Math.Min(rowSpan, rowCount - grid.Count),
+                    headerRow || cell.ContentStyle == TableCellStyle.Header, text));
 
                 if (rowSpan > 1)
                     for (int s = 0; s < span; s++)
@@ -421,71 +374,15 @@ public sealed partial class PdfRenderer
     }
 
     /// <summary>
-    /// Splits a cell's inline content into styled runs, mirroring
-    /// <see cref="GetPlainText"/>'s flattening but emitting each footnote reference as
-    /// its own marker run (registering the footnote once, like <see cref="GetPlainText"/>).
-    /// Marker runs carry the internal link to the footnote entry and, for the first
-    /// reference, the back-link destination, so they can render superscript and
-    /// clickable like body markers (#69).
-    /// </summary>
-    private List<CellRun> BuildCellRuns(IReadOnlyList<InlineNode> inlines, string fallback, FootnoteState footnotes)
-    {
-        var runs = new List<CellRun>();
-        var sb = new System.Text.StringBuilder();
-        // Source line breaks inside a cell are whitespace, as in paragraphs — PDF text
-        // operators can't render \n (it vanished or showed as a missing-glyph box).
-        void Flush()
-        {
-            if (sb.Length > 0) { runs.Add(new CellRun(sb.Replace('\n', ' ').ToString())); sb.Clear(); }
-        }
-
-        if (inlines.Count == 0)
-        {
-            if (!string.IsNullOrEmpty(fallback)) runs.Add(new CellRun(fallback.Replace('\n', ' ')));
-            return runs;
-        }
-
-        foreach (var inline in inlines)
-        {
-            switch (inline)
-            {
-                case TextInlineNode t: sb.Append(t.Value); break;
-                case StrongInlineNode s: sb.Append(s.Content); break;
-                case EmphasisInlineNode e: sb.Append(e.Content); break;
-                case MonospaceInlineNode m: sb.Append(m.Content); break;
-                case LinkInlineNode l: sb.Append(l.Url); break;
-                case InlineLinkMacroNode lm: sb.Append(lm.Label); break;
-                case InlineImageNode img: sb.Append(img.Alt); break;
-                case SuperscriptInlineNode sup: sb.Append(sup.Content); break;
-                case SubscriptInlineNode sub: sb.Append(sub.Content); break;
-                case PassthroughInlineNode pt: sb.Append(pt.Content); break;
-                // ponytail: formulas in table cells stay source text; the cell runs carry no graphics.
-                case StemInlineNode st: sb.Append(st.Content); break;
-                case CrossReferenceInlineNode xref: sb.Append(XrefText(xref)); break;
-                case FootnoteInlineNode fn:
-                    Flush();
-                    var (num, isFirst) = footnotes.Register(fn);
-                    runs.Add(new CellRun($"[{num}]",
-                        LinkUri: PdfLinkTarget.ForDestination(FootnoteDestId(num)),
-                        DestId: isFirst ? FootnoteRefDestId(num) : null));
-                    break;
-                case InlineMacroNode macro: sb.Append(macro.Content); break;
-            }
-        }
-        Flush();
-        return runs;
-    }
-
-    /// <summary>
     /// Per-column natural (full unwrapped text) and minimum (longest unbreakable
     /// word) widths — including padding. Cells occupying a single column size that
     /// column directly; a spanning cell only raises the columns it covers when
     /// their combined width falls short of what it needs, with the shortfall spread
     /// evenly across them — so a wide spanned cell never starves a single column
-    /// (#50). Header-row cells are measured with the (wider) bold font.
+    /// (#50). Header cells are measured with the (wider) bold font.
     /// </summary>
     private (float[] Natural, float[] Min) ComputeSpanAwareColumnWidths(
-        PdfWriter w, List<List<PlacedCell>> grid, bool hasHeader, int colCount, float cellPadding)
+        PdfWriter w, List<List<PlacedCell>> grid, int colCount, float cellPadding)
     {
         var natural = new float[colCount];
         var min = new float[colCount];
@@ -493,9 +390,9 @@ public sealed partial class PdfRenderer
 
         for (int ri = 0; ri < grid.Count; ri++)
         {
-            string font = (hasHeader && ri == 0) ? _fontBold : _fontRegular;
             foreach (var p in grid[ri])
             {
+                string font = p.IsHeader ? _fontBold : _fontRegular;
                 string text = p.Text;
                 float full = text.Split('\n').Max(part => w.MeasureText(part, font, _bodyFontSize)) + 2 * cellPadding;
                 float word = 0;
@@ -606,14 +503,14 @@ public sealed partial class PdfRenderer
     /// Header cells are measured bold. This is the last-resort guarantee that
     /// columns never visually overlap, complementing the width allocation.
     /// </summary>
-    private float ComputeTableFontScale(PdfWriter w, List<List<PlacedCell>> grid, bool hasHeader, float[] colWidths, int colCount, float cellPadding)
+    private float ComputeTableFontScale(PdfWriter w, List<List<PlacedCell>> grid, float[] colWidths, int colCount, float cellPadding)
     {
         float scale = 1f;
         for (int ri = 0; ri < grid.Count; ri++)
         {
-            string font = (hasHeader && ri == 0) ? _fontBold : _fontRegular;
             foreach (var p in grid[ri])
             {
+                string font = p.IsHeader ? _fontBold : _fontRegular;
                 float avail = 0f;
                 for (int s = 0; s < p.ColSpan && p.Col + s < colCount; s++)
                     avail += colWidths[p.Col + s];
@@ -634,252 +531,6 @@ public sealed partial class PdfRenderer
             }
         }
         return scale;
-    }
-
-    private void RenderTableHeader(PdfWriter w, List<PlacedCell> headerRow, float[] colWidths,
-        float cellPadding, float fontSize, IReadOnlyList<TableColumnSpec>? columns,
-        TableGrid gridOpts, bool isLastRow)
-    {
-        // Measure header row height first (need it for background fill)
-        var headerFont = _fontBold;
-        var headerFontSize = fontSize;
-        float rowHeight = MeasureRowHeight(w, headerRow, colWidths, cellPadding, headerFont, headerFontSize);
-
-        // Draw header background if configured (themed output fills the row rect in RenderTableRow)
-        if (_tableHeaderBackground is { } bg && !_prawnMetrics)
-        {
-            w.SetFillColor(bg.R, bg.G, bg.B);
-            w.DrawRect(w.MarginLeftValue, w.CursorY - rowHeight + headerFontSize * 0.75f,
-                w.ContentWidth, rowHeight, fill: true);
-            w.SetFillColor(0, 0, 0);
-        }
-
-        // Set header text color (explicit, or white on dark background, or black)
-        var headerFontColor = _tableHeaderFontColor
-            ?? (_tableHeaderBackground is not null ? new PdfColor(1, 1, 1) : (PdfColor?)null);
-        if (headerFontColor is { } fc) w.SetFillColor(fc.R, fc.G, fc.B);
-
-        // The header is the table's first row; its grid/frame lines (including the
-        // rule beneath it, drawn as the next row's top rule) are emitted by
-        // RenderTableRow / DrawRowBorders, so no separate underline is needed (#59).
-        RenderTableRow(w, headerRow, colWidths, cellPadding, headerFont, headerFontSize, columns,
-            gridOpts, isFirstRow: true, isLastRow: isLastRow, isHeaderRow: true,
-            headerBackground: _tableHeaderBackground, headerTextColor: headerFontColor);
-
-        if (headerFontColor is not null) w.SetFillColor(0, 0, 0);
-    }
-
-    private float MeasureRowHeight(PdfWriter w, List<PlacedCell> placed, float[] colWidths,
-        float cellPadding, string font, float fontSize)
-    {
-        int maxLines = 1;
-        foreach (var p in placed)
-        {
-            float cellWidth = 0;
-            for (int s = 0; s < p.ColSpan && p.Col + s < colWidths.Length; s++)
-                cellWidth += colWidths[p.Col + s];
-            var lines = WrapCellText(w, p.Text, font, fontSize, cellWidth - 2 * cellPadding + CellWrapTolerance);
-            if (lines.Count > maxLines) maxLines = lines.Count;
-        }
-        return maxLines * _bodyLeading;
-    }
-
-    private void RenderTableRow(PdfWriter w, List<PlacedCell> placed, float[] colWidths,
-        float cellPadding, string font, float fontSize, IReadOnlyList<TableColumnSpec>? columns,
-        TableGrid gridOpts, bool isFirstRow, bool isLastRow, bool isHeaderRow = false,
-        PdfColor? headerBackground = null, PdfColor? headerTextColor = null)
-    {
-        if (_prawnMetrics)
-        {
-            RenderPrawnTableRow(w, placed, colWidths, cellPadding, font, fontSize, columns, gridOpts,
-                isFirstRow, isLastRow, isHeaderRow, headerBackground, headerTextColor);
-            return;
-        }
-
-        // First pass: wrap text, and resolve each cell's absolute x from its column.
-        var cellWrapped = new List<(PlacedCell Cell, List<string> Lines, float X, float CellWidth, TableAlignment? Align)>();
-
-        foreach (var p in placed)
-        {
-            string text = p.Text;
-
-            float cellX = w.MarginLeftValue;
-            for (int c = 0; c < p.Col && c < colWidths.Length; c++)
-                cellX += colWidths[c];
-
-            float cellWidth = 0;
-            for (int s = 0; s < p.ColSpan && p.Col + s < colWidths.Length; s++)
-                cellWidth += colWidths[p.Col + s];
-
-            var lines = WrapCellText(w, text, font, fontSize, cellWidth - 2 * cellPadding + CellWrapTolerance);
-
-            var align = p.Cell.Alignment;
-            if (align is null && columns is not null && p.Col < columns.Count)
-                align = columns[p.Col].Alignment;
-
-            cellWrapped.Add((p, lines, cellX, cellWidth, align));
-        }
-
-        // Row height = max number of lines * leading
-        int maxLines = cellWrapped.Count > 0 ? cellWrapped.Max(c => c.Lines.Count) : 1;
-        float rowHeight = maxLines * _bodyLeading;
-        float lineStep = _bodyLeading;
-        float baseY, topRuleY, bottomRuleY;
-
-        if (_prawnMetrics)
-        {
-            // asciidoctor-pdf cell: padding, then lines with the table's line metrics.
-            var m = MetricsFor(w, font, fontSize, _tableLineHeight);
-            lineStep = m.Advance;
-            rowHeight = _tableCellPadding[0] + m.FirstOffset + (maxLines - 1) * m.Advance + m.Bottom + _tableCellPadding[2];
-            float rowTop = NextBlockTop(w);
-            if (rowTop - rowHeight < w.MarginBottomValue && w.PageHasContent)
-            {
-                w.FinishPage();
-                w.StartPage();
-                rowTop = NextBlockTop(w);
-            }
-            topRuleY = rowTop;
-            bottomRuleY = rowTop - rowHeight;
-            baseY = rowTop - _tableCellPadding[0] - m.FirstOffset;
-            if (headerBackground is { } hbg)
-            {
-                w.SetFillColor(hbg.R, hbg.G, hbg.B);
-                w.DrawRect(w.MarginLeftValue, bottomRuleY, w.ContentWidth, rowHeight, fill: true);
-                if (headerTextColor is { } htc) w.SetFillColor(htc.R, htc.G, htc.B); else RestoreBodyFill(w);
-            }
-        }
-        else
-        {
-            // Check if we need a page break for this row
-            if (w.CursorY - rowHeight < w.MarginBottomValue)
-            {
-                w.EnsurePage(); // Force new page
-            }
-
-            // Second pass: render each cell's lines at its own column x.
-            baseY = w.CursorY;
-            // Row border extents: the top rule sits where the previous row's bottom rule
-            // sat (so rows share a boundary), the bottom rule one row-height below.
-            topRuleY = baseY + _bodyLeading - 2;
-            bottomRuleY = topRuleY - rowHeight;
-        }
-
-        var row = w.BeginTag("TR");
-        foreach (var (cell, lines, x, cellWidth, align) in cellWrapped)
-        {
-            var cellTag = w.BeginTag(isHeaderRow ? "TH" : "TD", attributes: CellAttributes(cell, isHeaderRow));
-            try { RenderLegacyCell(cell, lines, x, cellWidth, align); }
-            finally { w.EndTag(cellTag); }
-        }
-        TagMissingCells(w, placed, isHeaderRow);
-        w.EndTag(row);
-
-        void RenderLegacyCell(PlacedCell cell, List<string> lines, float x, float cellWidth, TableAlignment? align)
-        {
-            // Cells containing a footnote render via the segment path so the marker
-            // is a superscript clickable link, like body text (#69).
-            if (cell.HasFootnote)
-            {
-                RenderCellSegments(w, cell, x, cellWidth, baseY, cellPadding, font, fontSize, align, lineStep);
-                return;
-            }
-
-            float lineY = baseY;
-            float availWidth = cellWidth - 2 * cellPadding + CellWrapTolerance;
-            for (int li = 0; li < lines.Count; li++)
-            {
-                var line = lines[li];
-                float textWidth = w.MeasureText(line, font, fontSize);
-                bool isLastLine = li == lines.Count - 1;
-
-                float textX = align switch
-                {
-                    TableAlignment.Right => x + cellWidth - cellPadding - textWidth,
-                    TableAlignment.Center => x + (cellWidth - textWidth) / 2,
-                    _ => x + cellPadding,
-                };
-
-                // Justify non-last lines in left-aligned cells
-                if (w.JustifyText && align is null or TableAlignment.Left && !isLastLine && lines.Count > 1)
-                {
-                    int spaceCount = 0;
-                    foreach (var ch in line)
-                        if (ch == ' ') spaceCount++;
-                    if (spaceCount > 0)
-                    {
-                        float extraSpacing = (availWidth - textWidth) / spaceCount;
-                        float maxTableSpacing = w.MeasureText(" ", font, fontSize) * 2;
-                        if (extraSpacing > 0 && extraSpacing <= maxTableSpacing)
-                        {
-                            w.WriteJustifiedText(line, font, fontSize, x + cellPadding, lineY, extraSpacing);
-                            lineY -= lineStep;
-                            continue;
-                        }
-                    }
-                }
-
-                w.WriteText(line, font, fontSize, textX, lineY);
-                lineY -= lineStep;
-            }
-        }
-
-        // Move cursor past the entire row
-        if (_prawnMetrics)
-            SetNextBlockTop(w, bottomRuleY);
-        else
-            w.MoveCursor(rowHeight);
-
-        // Draw this row's grid/frame lines now (while on the correct page — a table
-        // may span page breaks), span-aware: verticals fall on actual cell edges.
-        DrawRowBorders(w, placed, colWidths, topRuleY, bottomRuleY, gridOpts, isFirstRow, isLastRow, isHeaderRow);
-    }
-
-    /// <summary>
-    /// Renders a footnote-bearing cell as styled segments so the marker is a
-    /// superscript clickable link to the footnote entry (with the entry back-linking
-    /// to the first reference), matching body-text footnotes (#69). Plain runs use the
-    /// cell's font; the marker uses the regular font at the reduced superscript size.
-    /// Layout (row height, column widths) is still driven by the cell's plain text, so
-    /// the smaller marker only ever leaves the cell with a little slack.
-    /// </summary>
-    private void RenderCellSegments(PdfWriter w, PlacedCell cell, float x, float cellWidth,
-        float baseY, float cellPadding, string font, float fontSize, TableAlignment? align, float lineStep)
-    {
-        float availWidth = cellWidth - 2 * cellPadding + CellWrapTolerance;
-
-        var segments = new List<TextSegment>(cell.Runs.Count);
-        foreach (var run in cell.Runs)
-        {
-            if (run.IsMarker)
-                segments.Add(new TextSegment(run.Text, _fontRegular, fontSize * PdfWriter.SuperscriptScale,
-                    LinkUri: run.LinkUri, Superscript: true, DestId: run.DestId));
-            else
-                segments.Add(new TextSegment(run.Text, font, fontSize));
-        }
-
-        // Route symbols the cell font can't show (✓, ⇒, …) to the Unicode fallback
-        // font, exactly as the body-text path does — a footnote in the cell must not
-        // disable symbol fallback for its sibling runs (issues #52, #72).
-        segments = w.ExpandSegmentsForFallback(segments);
-
-        float lineY = baseY;
-        foreach (var line in w.WrapSegments(segments, availWidth))
-        {
-            float lineWidth = 0;
-            foreach (var seg in line)
-                lineWidth += w.MeasureSegment(seg);
-
-            float textX = align switch
-            {
-                TableAlignment.Right => x + cellWidth - cellPadding - lineWidth,
-                TableAlignment.Center => x + (cellWidth - lineWidth) / 2,
-                _ => x + cellPadding,
-            };
-
-            w.WriteTextSegments(line, textX, lineY);
-            lineY -= lineStep;
-        }
     }
 
     /// <summary>
@@ -906,80 +557,39 @@ public sealed partial class PdfRenderer
         return new TableGrid(cols, rows, fTopBottom, fTopBottom, fSides, fSides);
     }
 
-    /// <summary>
-    /// Draws one row's contribution to the table grid: the internal column verticals
-    /// (at the row's actual cell edges, so colspans aren't split), the left/right
-    /// frame verticals, the row's top rule (frame for the first row, an internal
-    /// row rule otherwise), and the bottom frame rule for the last row.
-    /// </summary>
-    private void DrawRowBorders(PdfWriter w, List<PlacedCell> placed, float[] colWidths,
-        float topY, float bottomY, TableGrid g, bool isFirstRow, bool isLastRow, bool isHeaderRow = false)
-    {
-        if (!g.Any) return;
-
-        float left = w.MarginLeftValue;
-        float right = w.MarginLeftValue + w.ContentWidth;
-        float lw = _prawnMetrics ? _tableGridWidth : 0.5f;
-        if (_tableBorderColor is { } c) w.SetStrokeColor(c.R, c.G, c.B);
-        else w.SetStrokeColor(0.8f, 0.8f, 0.8f);
-
-        // Horizontal rules (themed output also draws the head border under a header row).
-        if (isFirstRow ? g.FrameTop : g.RowsInternal)
-            w.DrawLine(left, topY, right, topY, lw);
-        if (isLastRow && g.FrameBottom)
-            w.DrawLine(left, bottomY, right, bottomY, lw);
-        if (_prawnMetrics && isHeaderRow && !isLastRow)
-            w.DrawLine(left, bottomY, right, bottomY, _tableHeadBorderBottomWidth);
-
-        // Vertical rules.
-        if (g.FrameLeft) w.DrawLine(left, topY, left, bottomY, lw);
-        if (g.FrameRight) w.DrawLine(right, topY, right, bottomY, lw);
-        if (g.ColsInternal)
-        {
-            foreach (var p in placed)
-            {
-                if (p.Col <= 0) continue; // column 0's left edge is the frame
-                float x = left;
-                for (int col = 0; col < p.Col && col < colWidths.Length; col++)
-                    x += colWidths[col];
-                w.DrawLine(x, topY, x, bottomY, lw);
-            }
-        }
-
-        w.SetStrokeColor(0, 0, 0);
-    }
-
     private void RenderBlockImage(PdfWriter w, BlockImageNode image, int indentLevel)
     {
         w.EnsurePage();
 
-        // Loaded and measured before the caption is written: a figure that starts a new page
-        // takes its caption along. Vector first, then raster, else the gray placeholder.
-        SvgParser.SvgDocument? svg = TryLoadSvg(image.Target, out var svgDoc) ? svgDoc : null;
-        ImageParser.ImageInfo? raster = svg is null && TryLoadImage(image.Target, out var imageInfo) ? imageInfo : null;
-        float width = w.ContentWidth, height = 68f; // the placeholder and the gap under it
-        if (svg is { } vector)
+        // SVG first (vector), then raster images, else a gray placeholder.
+        bool vector = TryLoadSvg(image.Target, out var svg);
+        ImageParser.ImageInfo raster = default;
+        bool found = vector || TryLoadImage(image.Target, out raster);
+        float width = w.ContentWidth, height = 60;
+        if (found)
         {
-            width = Math.Min(vector.Width, w.ContentWidth);
-            height = width * (vector.ViewBoxHeight / vector.ViewBoxWidth);
+            float own = vector ? svg.Width : raster.Width;
+            float ratio = vector ? svg.ViewBoxHeight / svg.ViewBoxWidth : (float)raster.Height / raster.Width;
+            width = ImageWidth(image, own, own * ratio, w.ContentWidth);
+            height = width * ratio;
         }
-        else if (raster is { } bitmap)
+        // On the next page when it doesn't fit on this one, with its caption.
+        if (w.CursorY - height - (image.Title is null ? 0 : _codeLeading) < w.MarginBottomValue && w.PageHasContent)
         {
-            // Scale to fit content width, maintaining aspect ratio
-            float scale = Math.Min(1f, w.ContentWidth / bitmap.Width);
-            width = bitmap.Width * scale;
-            height = bitmap.Height * scale;
+            w.FinishPage();
+            w.StartPage();
         }
-
-        float captionHeight = image.Title is null ? 0f
-            : w.WrapText(image.Title, _fontItalic, _smallFontSize, w.ContentWidth).Count * _codeLeading;
-        (width, height) = FitFigure(w, width, height, captionHeight);
 
         if (image.Title is not null)
         {
             w.Tag("Caption", () => w.WriteWrappedText(image.Title, _fontItalic, _smallFontSize, _codeLeading));
-            // Does nothing unless the caption took more room than was kept for it.
-            (width, height) = FitFigure(w, width, height);
+        }
+        // Taller than a whole page: as large as fits.
+        float room = w.CursorY - w.MarginBottomValue;
+        if (found && room > 0 && height > room)
+        {
+            width *= room / height;
+            height = room;
         }
 
         // Figure with alternative text: the alt text, else the file name (and a warning).
@@ -988,62 +598,16 @@ public sealed partial class PdfRenderer
             _warnings.Add($"Image '{image.Target}' has no alt text; its file name is used as the alternative text.");
         var figure = w.BeginTag("Figure", alt: alt);
         w.DrawingFigure = true;
-        try { DrawBlockImage(w, image, svg, raster, width, height); }
+        try
+        {
+            float left = w.MarginLeftValue + (w.ContentWidth - width) * image.Alignment switch { "center" => 0.5f, "right" => 1f, _ => 0f };
+            if (found) w.MoveCursor(height);
+            if (vector) w.DrawSvg(svg, left, w.CursorY, width, height);
+            else if (found) w.DrawImage(w.EmbedImage(raster), left, w.CursorY, width, height);
+            else RenderMissingImage(w, image);
+        }
         finally { w.DrawingFigure = false; w.EndTag(figure); }
         w.MoveCursor(_paragraphSpacingAfter);
-    }
-
-    private void DrawBlockImage(PdfWriter w, BlockImageNode image, SvgParser.SvgDocument? svg, ImageParser.ImageInfo? raster,
-        float width, float height)
-    {
-        if (svg is { } vector)
-        {
-            w.MoveCursor(height);
-            w.DrawSvg(vector, w.MarginLeftValue, w.CursorY, width, height);
-        }
-        else if (raster is { } bitmap)
-        {
-            // After the page break, if any: the image belongs to the resources of the page it is drawn on.
-            string imageRef = w.EmbedImage(bitmap);
-
-            w.MoveCursor(height);
-            w.DrawImage(imageRef, w.MarginLeftValue, w.CursorY, width, height);
-        }
-        else
-        {
-            // Fallback: gray placeholder
-            w.SetFillColor(0.9f, 0.9f, 0.9f);
-            w.DrawRect(w.MarginLeftValue, w.CursorY - 60, w.ContentWidth, 60, fill: true);
-            w.SetFillColor(0, 0, 0);
-
-            string label = string.IsNullOrEmpty(image.Alt) ? $"[Image: {image.Target}]" : $"[Image: {image.Alt}]";
-            w.WriteText(label, _fontItalic, _bodyFontSize, w.MarginLeftValue + 8, w.CursorY - 35);
-            w.MoveCursor(68f);
-        }
-    }
-
-    /// <summary>
-    /// Makes room for a figure: one taller than a whole page is scaled down to a page, and one
-    /// that does not fit in what is left of the page starts a new one. Returns the size to draw it at.
-    /// The height of a caption still to be written above the figure counts as part of it.
-    /// </summary>
-    private static (float Width, float Height) FitFigure(PdfWriter w, float width, float height, float captionHeight = 0f)
-    {
-        float pageRoom = w.PageHeight - w.MarginTopValue - (w.FirstLineOffset ?? w.BodyLeading) - w.MarginBottomValue - captionHeight;
-        if (height > pageRoom && pageRoom > 0)
-        {
-            width *= pageRoom / height;
-            height = pageRoom;
-        }
-
-        // The half point keeps a figure that fills the page from opening an empty one on rounding.
-        if (w.CursorY - captionHeight - height < w.MarginBottomValue - 0.5f)
-        {
-            w.FinishPage();
-            w.StartPage();
-        }
-
-        return (width, height);
     }
 
     /// <summary>
@@ -1063,6 +627,40 @@ public sealed partial class PdfRenderer
         {
             return null; // not a usable path
         }
+    }
+
+    private void RenderMissingImage(PdfWriter w, BlockImageNode image)
+    {
+        w.SetFillColor(0.9f, 0.9f, 0.9f);
+        w.DrawRect(w.MarginLeftValue, w.CursorY - 60, w.ContentWidth, 60, fill: true);
+        w.SetFillColor(0, 0, 0);
+
+        string label = string.IsNullOrEmpty(image.Alt) ? $"[Image: {image.Target}]" : $"[Image: {image.Alt}]";
+        w.WriteText(label, _fontItalic, _bodyFontSize, w.MarginLeftValue + 8, w.CursorY - 35);
+        w.MoveCursor(68f);
+    }
+
+    /// <summary>
+    /// How wide an image of this size is drawn: as its width and height attributes say, else as wide as it is, and no
+    /// wider than the text. It keeps its proportions: with both attributes it fits inside them.
+    /// </summary>
+    private static float ImageWidth(BlockImageNode image, float width, float height, float maxWidth)
+    {
+        float? given = ImageLength(image.Width, maxWidth);
+        // ponytail: a height in percent has nothing to be a part of.
+        if (ImageLength(image.Height, null) is { } tall) given = Math.Min(given ?? float.MaxValue, tall * width / height);
+        return Math.Min(given ?? width, maxWidth);
+    }
+
+    /// <summary>A number of pixels (<c>300</c>, <c>300px</c>), drawn at the scale of an image without attributes, or a part of <paramref name="whole"/> (<c>50%</c>).</summary>
+    private static float? ImageLength(string? value, float? whole)
+    {
+        var text = value?.Trim() ?? "";
+        bool part = text.EndsWith("%", StringComparison.Ordinal);
+        if (part) text = text.Substring(0, text.Length - 1);
+        else if (text.EndsWith("px", StringComparison.OrdinalIgnoreCase)) text = text.Substring(0, text.Length - 2);
+        if (!float.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float number) || number <= 0) return null;
+        return part ? whole * number / 100 : number;
     }
 
     /// <summary>
@@ -1394,6 +992,12 @@ public sealed partial class PdfRenderer
         return segments;
     }
 
+    /// <summary>The yellow behind marked text, as in asciidoctor-pdf's default theme.</summary>
+    private static readonly PdfColor MarkBackground = new(1f, 1f, 0f);
+
+    /// <summary>The text of a link to another document: its label, or the document's path.</summary>
+    private static string InterDocumentText(InterDocumentXrefNode link) => link.Label ?? link.Path;
+
     private void AppendInlineSegments(List<TextSegment> segments, InlineNode node,
         string defaultFont, float defaultFontSize, FootnoteState footnotes,
         PdfColor? background = null, bool isBold = false, bool isItalic = false,
@@ -1462,12 +1066,37 @@ public sealed partial class PdfRenderer
                 segments.Add(new TextSegment(alt, _fontItalic, defaultFontSize));
                 break;
 
+            case HighlightInlineNode highlight:
+                int first = segments.Count;
+                foreach (var child in highlight.Children)
+                    AppendInlineSegments(segments, child, defaultFont, defaultFontSize, footnotes, background, isBold, isItalic, color);
+                for (int i = first; i < segments.Count; i++)
+                    segments[i] = highlight.Roles is { Count: > 0 } roles
+                        ? segments[i] with
+                        {
+                            Underline = segments[i].Underline || roles.Contains("underline"),
+                            Strike = segments[i].Strike || roles.Contains("line-through"),
+                        }
+                        : segments[i] with { Background = segments[i].Background ?? MarkBackground };
+                break;
+
             case SuperscriptInlineNode superscript:
-                segments.Add(new TextSegment(superscript.Content, defaultFont, defaultFontSize));
+                segments.Add(new TextSegment(superscript.Content, defaultFont, defaultFontSize * PdfWriter.SuperscriptScale,
+                    Background: background, Color: color, Superscript: true));
                 break;
 
             case SubscriptInlineNode subscript:
-                segments.Add(new TextSegment(subscript.Content, defaultFont, defaultFontSize));
+                segments.Add(new TextSegment(subscript.Content, defaultFont, defaultFontSize * PdfWriter.SuperscriptScale,
+                    Background: background, Color: color, Subscript: true));
+                break;
+
+            case IndexTermNode term:
+                segments.Add(new TextSegment(string.Join(", ", term.Terms), defaultFont, defaultFontSize, Background: background, Color: color));
+                break;
+
+            // ponytail: plain text; a link would need the name the other document gets as a PDF.
+            case InterDocumentXrefNode other:
+                segments.Add(new TextSegment(InterDocumentText(other), defaultFont, defaultFontSize, Background: background, Color: color));
                 break;
 
             case PassthroughInlineNode passthrough:

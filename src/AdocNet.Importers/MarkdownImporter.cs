@@ -12,7 +12,7 @@ namespace AdocNet.Importers;
 
 /// <summary>
 /// Imports Markdown (CommonMark plus GitHub Flavored Markdown: pipe tables with alignment, task
-/// lists, strikethrough, autolinks, footnotes) and YAML front matter. Markdig parses and renders
+/// lists, strikethrough, autolinks, footnotes, alerts) and YAML front matter. Markdig parses and renders
 /// the Markdown; the HTML importer turns that into AsciiDoc, so both formats map the same way.
 /// Raw HTML blocks become <c>++++</c> passthrough blocks; front matter keys become header
 /// attributes (<c>title</c> the document title, <c>date</c> <c>:revdate:</c>, <c>version</c> <c>:revnumber:</c>).
@@ -50,6 +50,14 @@ public sealed class MarkdownImporter : DocumentImporter
         if (parsed.Descendants<YamlFrontMatterBlock>().FirstOrDefault() is { } frontMatter)
             FrontMatter(frontMatter.Lines.ToString(), builder);
 
+        // As GitHub's own HTML names them; the HTML importer makes them admonitions.
+        foreach (var quote in parsed.OfType<QuoteBlock>())
+        {
+            if (GitHubAlert.TakeLabel(quote) is not { } kind) continue;
+            quote.GetAttributes().AddClass("markdown-alert");
+            quote.GetAttributes().AddClass("markdown-alert-" + kind.ToLowerInvariant());
+        }
+
         var html = new StringWriter();
         var renderer = new HtmlRenderer(html);
         Pipeline.Setup(renderer);
@@ -79,6 +87,13 @@ public sealed class MarkdownImporter : DocumentImporter
                 && Regex.IsMatch(block.Lines.ToString(), @"^\s*<(script|style)\b", RegexOptions.IgnoreCase))
             {
                 report.Add(ImportIssueSeverity.Info, "markdown.script.dropped", "A <script> or <style> block was dropped.");
+                return;
+            }
+            if (HtmlConverter.ImageTag(block.Lines.ToString()) is not null)
+            {
+                renderer.Write("<p>");
+                renderer.WriteLeafRawLines(block, true, false);
+                renderer.Write("</p>");
                 return;
             }
             renderer.Write($"<pre {HtmlConverter.PassthroughAttribute}=\"\">");

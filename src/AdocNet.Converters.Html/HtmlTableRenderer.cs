@@ -69,7 +69,7 @@ public sealed partial class HtmlRenderer
         {
             int colCount = 0;
             if (table.Children.Count > 0 && table.Children[0] is TableRowNode firstAutoRow)
-                colCount = firstAutoRow.Children.Count;
+                colCount = firstAutoRow.Children.Sum(c => c is TableCellNode cell ? cell.ColSpan : 1);
             if (colCount > 0)
             {
                 sb.Append("<colgroup>\n");

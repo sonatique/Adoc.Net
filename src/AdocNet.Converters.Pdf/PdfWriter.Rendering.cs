@@ -5,7 +5,8 @@ namespace AdocNet.Converters.Pdf;
 
 internal sealed partial class PdfWriter
 {
-    internal float WriteWrappedVerbatimText(string text, string font, float fontSize, float leading)
+    // draw, when given, writes each wrapped piece (its text, its position in the line) at the cursor.
+    internal float WriteWrappedVerbatimText(string text, string font, float fontSize, float leading, Action<string, int>? draw = null)
     {
         float consumed = 0;
         float charWidth = MeasureText("M", font, fontSize); // monospace: all chars same width
@@ -47,7 +48,8 @@ internal sealed partial class PdfWriter
             EnsurePage();
             ReserveFirstLineLeading(leading);
             DrawCodeLineBackground();
-            WriteText(line, font, fontSize, MarginLeftValue, _cursorY);
+            if (draw is null) WriteText(line, font, fontSize, MarginLeftValue, _cursorY);
+            else draw(line, pos);
             _cursorY -= leading;
             consumed += leading;
             pos += lineLen + skip;

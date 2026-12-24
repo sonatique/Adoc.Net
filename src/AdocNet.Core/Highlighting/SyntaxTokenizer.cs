@@ -126,17 +126,21 @@ public static class SyntaxTokenizer
     // position per rule. \G forces the match to begin exactly at pos, so a
     // non-match is rejected immediately.
     private static Regex R(string pattern) =>
-        new(@"\G(?:" + pattern + ")", RegexOptions.Compiled);
+        new(@"\G(?:" + pattern + ")", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // A string left open ends with its line, as in code editors. Trying each of its quotes as the
+    // start of another string would read the line again every time: minutes for a long one.
 
     private static List<(Regex, TokenKind)> BuildCSharp() =>
     [
         (R(@"//[^\n]*"), TokenKind.Comment),
         (R(@"/\*[\s\S]*?\*/"), TokenKind.Comment),
         (R(@"#\s*(?:if|else|elif|endif|define|undef|region|endregion|pragma|nullable|error|warning|line)\b[^\n]*"), TokenKind.Preprocessor),
-        (R(@"\[[\w.]+(?:\([^)]*\))?\]"), TokenKind.Attribute),
+        (R(@"(?<![\w)\]])\[[\w.]+(?:\([^)]*\))?\]"), TokenKind.Attribute),
+        (R("\"{3}[\\s\\S]*?\"{3}"), TokenKind.String),
         (R(@"@""(?:[^""]|"""")*"""), TokenKind.String),
-        (R(@"\$""(?:[^""\\]|\\.)*"""), TokenKind.String),
-        (R(@"""(?:[^""\\]|\\.)*"""), TokenKind.String),
+        (R(@"\$""(?:[^""\\\n]|\\.)*""?"), TokenKind.String),
+        (R(@"""(?:[^""\\\n]|\\.)*""?"), TokenKind.String),
         (R(@"'(?:[^'\\]|\\.)'"), TokenKind.String),
         (R(@"\b(?:abstract|as|base|bool|break|byte|case|catch|char|checked|class|const|continue|decimal|default|delegate|do|double|else|enum|event|explicit|extern|false|finally|fixed|float|for|foreach|goto|if|implicit|in|int|interface|internal|is|lock|long|namespace|new|null|object|operator|out|override|params|private|protected|public|readonly|ref|return|sbyte|sealed|short|sizeof|stackalloc|static|string|struct|switch|this|throw|true|try|typeof|uint|ulong|unchecked|unsafe|ushort|using|var|virtual|void|volatile|while|yield|async|await|when|record|init|required|global|nint|nuint)\b"), TokenKind.Keyword),
         (R(@"\b(?:bool|byte|char|decimal|double|float|int|long|sbyte|short|uint|ulong|ushort|string|object|void|var|dynamic|nint|nuint)\b"), TokenKind.Type),
@@ -149,7 +153,8 @@ public static class SyntaxTokenizer
         (R(@"//[^\n]*"), TokenKind.Comment),
         (R(@"/\*[\s\S]*?\*/"), TokenKind.Comment),
         (R(@"@\w+"), TokenKind.Attribute),
-        (R(@"""(?:[^""\\]|\\.)*"""), TokenKind.String),
+        (R("\"{3}[\\s\\S]*?\"{3}"), TokenKind.String),
+        (R(@"""(?:[^""\\\n]|\\.)*""?"), TokenKind.String),
         (R(@"'(?:[^'\\]|\\.)'"), TokenKind.String),
         (R(@"\b(?:abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|return|short|static|strictfp|super|switch|synchronized|this|throw|throws|transient|try|void|volatile|while|true|false|var|record|sealed|permits|yield)\b"), TokenKind.Keyword),
         (R(@"\b(?:boolean|byte|char|double|float|int|long|short|void|String|Integer|Long|Double|Float|Boolean|Character|Object|List|Map|Set|Array)\b"), TokenKind.Type),
@@ -161,9 +166,9 @@ public static class SyntaxTokenizer
     [
         (R(@"//[^\n]*"), TokenKind.Comment),
         (R(@"/\*[\s\S]*?\*/"), TokenKind.Comment),
-        (R(@"`(?:[^`\\]|\\.)*`"), TokenKind.String),
-        (R(@"""(?:[^""\\]|\\.)*"""), TokenKind.String),
-        (R(@"'(?:[^'\\]|\\.)*'"), TokenKind.String),
+        (R(@"`(?:[^`\\]|\\.)*`?"), TokenKind.String),
+        (R(@"""(?:[^""\\\n]|\\.)*""?"), TokenKind.String),
+        (R(@"'(?:[^'\\\n]|\\.)*'?"), TokenKind.String),
         (R(@"\b(?:async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|finally|for|from|function|if|import|in|instanceof|let|new|null|of|return|static|super|switch|this|throw|try|typeof|undefined|var|void|while|with|yield|true|false)\b"), TokenKind.Keyword),
         (R(@"\b(?:Array|Boolean|Date|Error|Function|JSON|Map|Math|Number|Object|Promise|Proxy|RegExp|Set|String|Symbol|WeakMap|WeakSet|console|document|window)\b"), TokenKind.Type),
         (R(@"\b(?:0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+|\d+\.?\d*(?:[eE][+-]?\d+)?n?)"), TokenKind.Number),
@@ -175,8 +180,8 @@ public static class SyntaxTokenizer
         (R(@"#[^\n]*"), TokenKind.Comment),
         (R(@"@\w+"), TokenKind.Attribute),
         (R("(?:\"{3}[\\s\\S]*?\"{3}|'''[\\s\\S]*?''')"), TokenKind.String),
-        (R(@"""(?:[^""\\]|\\.)*"""), TokenKind.String),
-        (R(@"'(?:[^'\\]|\\.)*'"), TokenKind.String),
+        (R(@"""(?:[^""\\\n]|\\.)*""?"), TokenKind.String),
+        (R(@"'(?:[^'\\\n]|\\.)*'?"), TokenKind.String),
         (R(@"\b(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b"), TokenKind.Keyword),
         (R(@"\b(?:int|float|str|bool|list|dict|tuple|set|bytes|type|object|range|complex|frozenset|bytearray|memoryview)\b"), TokenKind.Type),
         (R(@"\b(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|\d[\d_]*\.?\d*(?:[eE][+-]?\d+)?[jJ]?)"), TokenKind.Number),
@@ -185,7 +190,7 @@ public static class SyntaxTokenizer
 
     private static List<(Regex, TokenKind)> BuildJson() =>
     [
-        (R(@"""(?:[^""\\]|\\.)*"""), TokenKind.String),
+        (R(@"""(?:[^""\\\n]|\\.)*""?"), TokenKind.String),
         (R(@"\b(?:true|false|null)\b"), TokenKind.Keyword),
         (R(@"-?\d+\.?\d*(?:[eE][+-]?\d+)?"), TokenKind.Number),
         (R(@"[{}()\[\];,:]"), TokenKind.Punctuation),
@@ -197,9 +202,9 @@ public static class SyntaxTokenizer
         (R(@"<!\[CDATA\[[\s\S]*?\]\]>"), TokenKind.String),
         (R(@"</?[\w:.-]+"), TokenKind.Keyword),
         (R(@"/>|>"), TokenKind.Keyword),
-        (R(@"""[^""]*"""), TokenKind.String),
-        (R(@"'[^']*'"), TokenKind.String),
-        (R(@"\b[\w:.-]+(?==)"), TokenKind.Attribute),
+        (R(@"""(?<==\s*"")[^""]*"""), TokenKind.String),
+        (R(@"'(?<==\s*')[^']*'"), TokenKind.String),
+        (R(@"(?<![\w:.-])(?>[\w:.-]+)(?==)"), TokenKind.Attribute),
         (R(@"[=]"), TokenKind.Punctuation),
     ];
 
@@ -208,8 +213,8 @@ public static class SyntaxTokenizer
         (R(@"--[^\n]*"), TokenKind.Comment),
         (R(@"/\*[\s\S]*?\*/"), TokenKind.Comment),
         (R(@"'(?:[^']|'')*'"), TokenKind.String),
-        (R(@"\b(?:SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TABLE|INDEX|VIEW|INTO|VALUES|SET|JOIN|INNER|LEFT|RIGHT|OUTER|CROSS|ON|AND|OR|NOT|IN|IS|NULL|AS|ORDER|BY|GROUP|HAVING|DISTINCT|UNION|ALL|EXISTS|BETWEEN|LIKE|LIMIT|OFFSET|TOP|CASE|WHEN|THEN|ELSE|END|BEGIN|COMMIT|ROLLBACK|GRANT|REVOKE|PRIMARY|KEY|FOREIGN|REFERENCES|CONSTRAINT|DEFAULT|CHECK|UNIQUE|CASCADE|TRUNCATE|EXEC|EXECUTE|DECLARE|IF|WHILE|RETURN|PROCEDURE|FUNCTION|TRIGGER|DATABASE|SCHEMA|USE|GO|WITH|COUNT|SUM|AVG|MIN|MAX|ASC|DESC)\b"), TokenKind.Keyword),
-        (R(@"\b(?:INT|INTEGER|BIGINT|SMALLINT|TINYINT|FLOAT|REAL|DECIMAL|NUMERIC|CHAR|VARCHAR|NCHAR|NVARCHAR|TEXT|NTEXT|DATE|DATETIME|DATETIME2|TIMESTAMP|TIME|BIT|BINARY|VARBINARY|IMAGE|BLOB|CLOB|BOOLEAN|SERIAL|UUID|MONEY|XML|JSON)\b"), TokenKind.Type),
+        (R(@"(?i)\b(?:SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TABLE|INDEX|VIEW|INTO|VALUES|SET|JOIN|INNER|LEFT|RIGHT|OUTER|CROSS|ON|AND|OR|NOT|IN|IS|NULL|AS|ORDER|BY|GROUP|HAVING|DISTINCT|UNION|ALL|EXISTS|BETWEEN|LIKE|LIMIT|OFFSET|TOP|CASE|WHEN|THEN|ELSE|END|BEGIN|COMMIT|ROLLBACK|GRANT|REVOKE|PRIMARY|KEY|FOREIGN|REFERENCES|CONSTRAINT|DEFAULT|CHECK|UNIQUE|CASCADE|TRUNCATE|EXEC|EXECUTE|DECLARE|IF|WHILE|RETURN|PROCEDURE|FUNCTION|TRIGGER|DATABASE|SCHEMA|USE|GO|WITH|COUNT|SUM|AVG|MIN|MAX|ASC|DESC)\b"), TokenKind.Keyword),
+        (R(@"(?i)\b(?:INT|INTEGER|BIGINT|SMALLINT|TINYINT|FLOAT|REAL|DECIMAL|NUMERIC|CHAR|VARCHAR|NCHAR|NVARCHAR|TEXT|NTEXT|DATE|DATETIME|DATETIME2|TIMESTAMP|TIME|BIT|BINARY|VARBINARY|IMAGE|BLOB|CLOB|BOOLEAN|SERIAL|UUID|MONEY|XML|JSON)\b"), TokenKind.Type),
         (R(@"\b\d+\.?\d*\b"), TokenKind.Number),
         (R(@"[{}()\[\];,.:?!<>=+\-*/%&|^~@]"), TokenKind.Punctuation),
     ];
