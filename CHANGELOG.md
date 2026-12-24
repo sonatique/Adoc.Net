@@ -24,9 +24,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   code 1. It printed the error and returned 0.
 - **Extensions** (`ExtensionDirectoryLoader`): an installed extension whose
   `apiVersion` does not match the host is skipped with a warning. It was loaded
-  and only `ext status` reported the mismatch.
+  and only `ext status` reported the mismatch. A version with no minor part
+  (`"1"`) counts as `1.0`.
 - **CLI** (`ext status`): uses the loader's API-version test, so an `apiVersion`
-  that is not `major.minor` is reported as incompatible, as loading treats it.
+  that is not a version number is reported as incompatible, as loading treats it.
 - **CLI** (`adocnet.json`): the keys `allowUriRead` and `includeMaxDepth` are
   gone. Nothing read them; a file that still has them loads as before.
 
@@ -40,7 +41,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   directory.
 - **CLI** (`--watch`): a changed include rebuilds the watched document instead
   of overwriting its output with the include alone; a file named without a
-  folder no longer fails to rebuild.
+  folder no longer fails to rebuild. Changes that arrive together build one
+  after the other.
+- **CLI** (`-r asciidoctor-kroki` on a folder): diagram images are cached beside
+  each document, not beside the folder, so `--safe-mode safe` and `-a data-uri`
+  still find them.
 - **Extensions** (`ExtensionRegistry`): installing or removing an extension no
   longer turns the disabled ones back on.
 - **Parser** (`IncludeExpander`): in safe mode a nested include is checked
@@ -56,8 +61,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   stack overflow.
 - **Parser** (`BlockParser`): an attribute whose value passes 65,536 characters
   once its references are expanded keeps the references as written and reports
-  a warning. A chain of definitions that each double the previous one used
-  gigabytes of memory.
+  a warning; the expansion stops at that length. A chain of definitions that
+  each double the previous one used gigabytes of memory.
 - **HTML** (`HtmlRenderer`): a footnote inside a footnote renders; it threw
   "Collection was modified".
 - **HTML, Reveal.js**: the source of a formula (`stem:[a<b]`, `[stem]` blocks)
@@ -73,10 +78,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   must be inside the base directory. A document could set `:docname:` to a path
   and pull any `…-docinfo.html` file into the page.
 - **PDF**: open blocks (`--`) and verse blocks are in the output. Their content
-  was left out without a message. Verse lines are plain text, one per line.
+  was left out without a message. Verse lines are plain text, one per line,
+  with their indentation.
+- **PDF**: a no-break space in a standard font is measured as wide as it is
+  drawn. It counted double, so a line with `{nbsp}` wrapped early.
 - **PDF**: a block image or SVG that does not fit under the text starts a new
-  page, and one taller than a page is scaled to the page. Both were drawn past
-  the bottom edge.
+  page and takes its caption along, and one taller than a page is scaled to the
+  page. Both were drawn past the bottom edge.
 - **PDF**: with `:toc:` each footnote is listed once, with the number its
   marker shows. The two layout passes shared one footnote list.
 - **PDF**: a code line of emoji longer than the page width wraps instead of
@@ -89,19 +97,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **EPUB** (book doctype): text before the first chapter is written as a first
   chapter. It was left out.
 - **EPUB**: footnote text is written at the end of its chapter, with links in
-  both directions; a named footnote referenced again reuses its number. The
-  mark was a fixed `[*]` and the text was dropped.
+  both directions; a named footnote referenced again reuses its number, in a
+  later chapter of a book too (there without a link). The mark was a fixed `[*]`
+  and the text was dropped.
 - **EPUB**: table `frame` and `grid` values are escaped in the class attribute.
 - **Live preview** (`IncrementalHtmlRenderer`, `AdocEngine.ConvertIncrementalHtml`):
-  a page with a preamble, `:sectnums:`, `:toc:` or footnotes is rendered in
-  full after an edit. Pasting in the one changed section replaced the wrong
-  section after a preamble and restarted section and footnote numbers at 1.
+  a page with a preamble, `:sectnums:`, `:toc:`, footnotes, a titled block, a
+  cross reference, an appendix or the parts of a book is rendered in full after
+  an edit. Pasting in the one changed section replaced the wrong section after
+  a preamble, restarted section, footnote, caption, appendix and part numbers at
+  1, and lost the title a cross reference shows.
 - **Importers** (Word, HTML, Markdown, PDF text): a paragraph that opens with a
   dot and a letter (`.NET is required`) is kept; it became a block title and
   vanished. A paragraph that reads `ifdef::…[]`, `endif::[]` or `include::…[]`
   stays text instead of hiding what follows or reading a file. `pass:[…]` is
   neutralised wherever it stands, also inside a word (`xpass:[<script>]`),
-  where it used to put live markup in the result.
+  inside a bold or italic pair, after a URL and inside another macro, where it
+  used to put live markup in the result. Text where one construct sits inside
+  another (a macro, an arrow or `_word_` inside `*…*` or a URL; `**word**`,
+  `__init__`) is wrapped in a passthrough instead of getting one backslash,
+  which left the inner one live.
 - **Word importer**: tables nested more than 16 deep are kept as the text of
   their cells, with a `table.depth` entry in the report. A file with thousands
   of nested tables ended the process with a stack overflow.
