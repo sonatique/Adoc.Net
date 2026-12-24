@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.61] - 2026-12-24
+
 ### Added
 
 - **PDF** (`PdfRenderOptions.SafeMode`, `PdfThemeLoader.Load(…, safeMode)`):
