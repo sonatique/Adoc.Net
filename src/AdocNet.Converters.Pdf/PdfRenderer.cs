@@ -1496,7 +1496,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     /// Returns the font reference name on success, or null if the resource is
     /// missing or fails to parse (caller's drawn-glyph fallback then kicks in).
     /// </summary>
-    private static string? TryLoadEmbeddedFont(PdfWriter writer, string resourceName, string pdfRefName)
+    internal static string? TryLoadEmbeddedFont(PdfWriter writer, string resourceName, string pdfRefName)
     {
         try
         {

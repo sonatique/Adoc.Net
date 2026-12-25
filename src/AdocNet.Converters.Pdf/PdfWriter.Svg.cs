@@ -31,7 +31,7 @@ internal sealed partial class PdfWriter
         // ponytail: the page layout holds filled shapes only; strokes need new members on PdfPageShape.
         if (Recorder is { Capturing: true } recorder)
             recorder.Add(_currentPageNumber, new PdfPageImage(null,
-                svg.Shapes.Where(s => s.Style.Fill is not null).Select(s => new PdfPageShape(s.Style.Fill!.Color,
+                svg.Shapes.Where(s => s.Text is null && s.Style.Fill is not null).Select(s => new PdfPageShape(s.Style.Fill!.Color,
                     s.Transform == SvgMatrix.Identity ? s.PathData : SvgPath.ToData(SvgPath.Parse(s.PathData), s.Transform))).ToList(),
                 svg.ViewBoxWidth, svg.ViewBoxHeight, x, _pageHeight - y - height, width, height));
 
@@ -40,7 +40,10 @@ internal sealed partial class PdfWriter
         if (svg.Clip)
             _currentStream.Append($"{Fmt(x)} {Fmt(y)} {Fmt(width)} {Fmt(height)} re W n\n");
         foreach (var shape in svg.Shapes)
-            DrawSvgPath(shape, toPage * shape.Transform);
+        {
+            if (shape.Text is { } text) DrawSvgText(text, toPage * shape.Transform);
+            else DrawSvgPath(shape, toPage * shape.Transform);
+        }
         _currentStream.Append("Q\n"); // Restore graphics state
         EndDecoration();
     }
@@ -64,6 +67,108 @@ internal sealed partial class PdfWriter
         sb.Append(fill ? stroke ? "B" : "f" : "S").Append(fill && style.EvenOdd ? "*\n" : "\n");
         if (ownState) sb.Append("Q\n");
     }
+
+    // ── Text ────────────────────────────────────────────────────────────
+
+    /// <summary>A piece of text with its font, the width it takes and the scale (≤ 1) that fits it in there.</summary>
+    private readonly record struct SvgRun(SvgParser.SvgText Text, string Font, double Width, double Squeeze);
+
+    private void DrawSvgText(IReadOnlyList<SvgParser.SvgText> text, SvgMatrix m)
+    {
+        double x = 0, y = 0;
+        for (int start = 0, end; start < text.Count; start = end)
+        {
+            // A piece with a position of its own starts a line, which the anchor places as a whole.
+            end = start + 1;
+            while (end < text.Count && text[end].X is null && text[end].Y is null) end++;
+            var line = new List<SvgRun>();
+            for (int i = start; i < end; i++) line.Add(MeasureSvgText(text[i]));
+
+            x = (text[start].X ?? x) - text[start].Style.Anchor * line.Select((run, i) => run.Width + (i > 0 ? run.Text.Dx : 0)).Sum();
+            y = text[start].Y ?? y;
+            foreach (var run in line)
+            {
+                x += run.Text.Dx;
+                y += run.Text.Dy;
+                DrawSvgRun(run, m * SvgMatrix.Translate(x, y + run.Text.Style.BaselineDrop * run.Text.Style.FontSize));
+                x += run.Width;
+            }
+        }
+    }
+
+    private SvgRun MeasureSvgText(SvgParser.SvgText text)
+    {
+        var style = text.Style;
+        // Italic and bold together exist in Courier only.
+        string standard = style.Font == SvgFont.Monospace ? style.Bold ? style.Italic ? "F7" : "F5" : style.Italic ? "F6" : "F4"
+            : style.Bold ? "F2" : style.Italic ? "F3" : "F1";
+        // Sans-serif text is Helvetica, of the widths of the Arial that drawings are made for, and
+        // whatever font the document has. Accessible output must embed its fonts: it takes those of
+        // the document, as monospace text always does.
+        string font = style.Font == SvgFont.Serif ? SerifFont(standard)
+            : style.Font == SvgFont.Monospace || Tagged ? ResolveFontKey(standard) : standard;
+
+        double width = MeasureText(text.Text, font, (float)Bounded(style.FontSize)), squeeze = 1;
+        // Labels must stay in the boxes that were made for them, in a font that may be narrower.
+        if (IsEmbeddedFont(font) && text.Text.All(c => c < '\u0250')
+            && MeasureStandardText(text.Text, standard, (float)Bounded(style.FontSize)) is var room && width > room * 1.01)
+            (width, squeeze) = (room, room / width);
+        return new SvgRun(text, font, width + style.LetterSpacing * text.Text.Length, squeeze);
+    }
+
+    /// <summary>The document's font of this face when that is a serif one, else Noto Serif.</summary>
+    private string SerifFont(string standard)
+    {
+        string own = ResolveFontKey(standard), key = "SvgSerif" + standard;
+        if (IsEmbeddedFont(own) && Face(own).Family?.IndexOf("Serif", StringComparison.Ordinal) >= 0) return own;
+        if (_fontKeyMapping.TryGetValue(key, out var loaded)) return loaded;
+        string file = standard switch { "F2" => "bold", "F3" => "italic", _ => "regular" };
+        return PdfRenderer.TryLoadEmbeddedFont(this, $"AdocNet.Converters.Pdf.Resources.notoserif-{file}-latin.ttf", key) ?? own;
+    }
+
+    private void RegisterSvgFonts(SvgParser.SvgDocument svg)
+    {
+        foreach (var shape in svg.Shapes)
+            foreach (var text in shape.Text ?? []) MeasureSvgText(text);
+    }
+
+    private void DrawSvgRun(SvgRun run, SvgMatrix m)
+    {
+        var style = run.Text.Style;
+        double scale = m.Scaling, size = style.FontSize * scale;
+        bool fill = style.Fill is not null, stroke = style is { Stroke: not null, StrokeWidth: > 0 };
+        if (!style.Visible || (!fill && !stroke) || !(size > 0.001) || run.Text.Text.Length == 0) return;
+
+        if (m is { A: > 0, B: 0, C: 0 })
+            RecordText(run.Text.Text, run.Font, (float)Bounded(size), (float)Bounded(m.E), (float)Bounded(m.F), 0, (style.Fill ?? style.Stroke)!.Color);
+
+        var sb = _currentStream!;
+        sb.Append("q\n");
+        AppendAlpha(style);
+        if (fill) AppendPaint(style.Fill!, stroke: false);
+        if (stroke)
+        {
+            AppendStrokeState(style, scale);
+            AppendPaint(style.Stroke!, stroke: true);
+            sb.Append(fill ? "2 Tr\n" : "1 Tr\n");
+        }
+        if (style.LetterSpacing != 0) sb.Append(Fine(style.LetterSpacing * scale / run.Squeeze)).Append(" Tc\n");
+        if (run.Squeeze < 1) sb.Append(Fine(run.Squeeze * 100)).Append(" Tz\n");
+        sb.Append("BT\n");
+        // Letters stand upright: their y axis points up, the drawing's down.
+        string matrix = $"{Fine(m.A / scale)} {Fine(m.B / scale)} {Fine(-m.C / scale)} {Fine(-m.D / scale)} {Coordinate(m.E)} {Coordinate(m.F)} Tm\n";
+        string? font = null;
+        foreach (var (letters, letterFont) in SplitFontRuns(run.Text.Text, run.Font) ?? [(run.Text.Text, run.Font)])
+        {
+            sb.Append($"/{letterFont} {Fine(size)} Tf\n");
+            if (font is null) sb.Append(matrix);
+            font = letterFont;
+            AppendShowText(letters, letterFont);
+        }
+        sb.Append("ET\nQ\n");
+    }
+
+    // ── Paint ───────────────────────────────────────────────────────────
 
     private void AppendAlpha(SvgStyle style)
     {
@@ -101,7 +206,8 @@ internal sealed partial class PdfWriter
     internal static string Coordinate(double value) => Fmt((float)Bounded(value));
 
     /// <summary>A number that needs more digits than a position: a width, a factor of a transform.</summary>
-    private static string Fine(double value) => Bounded(value).ToString("0.######", CultureInfo.InvariantCulture);
+    private static string Fine(double value) =>
+        Bounded(value).ToString("0.######", CultureInfo.InvariantCulture) is var text && text == "-0" ? "0" : text;
 
     private static double Bounded(double value) => double.IsNaN(value) ? 0 : Math.Max(-1e6, Math.Min(1e6, value));
 }

@@ -611,6 +611,8 @@ internal sealed partial class PdfWriter
         _sectionTitleSetThisPage = false;
         if (_latestSectionTitle is not null)
             CurrentSectionTitle = _latestSectionTitle;
+        // Running content is drawn when the pages are written: its fonts must be known before the first one is.
+        if (_currentPageNumber == 1 && FooterImage is { } footer) RegisterSvgFonts(footer);
     }
 
     /// <summary>

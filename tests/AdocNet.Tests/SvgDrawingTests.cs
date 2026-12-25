@@ -260,6 +260,170 @@ public class SvgDrawingTests
         Assert.That(Regex.Matches(pdf, @"([\d.]+) 0 0 rg").Select(m => Math.Round(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 255)), Is.EqualTo(new[] { 3, 1, 4 }));
     }
 
+    // ── Text ────────────────────────────────────────────────────────────
+
+    /// <summary>The text pieces of a page: font, size, position (y down) and what a reader extracts.</summary>
+    private static List<(string Font, double Size, double X, double Y, string Text)> Texts(string file, string? content = null)
+    {
+        var result = new List<(string, double, double, double, string)>();
+        foreach (Match text in Regex.Matches(content ?? Content(file), @"BT\n(.*?)ET\n", RegexOptions.Singleline))
+        {
+            var at = Regex.Match(text.Value, @"([-\d.]+) ([-\d.]+) Tm");
+            foreach (Match run in Regex.Matches(text.Value, @"/(F\d+) ([\d.]+) Tf\n([^/]*)"))
+                result.Add((run.Groups[1].Value, Value(run.Groups[2]), Value(at.Groups[1]), Math.Round(100 - Value(at.Groups[2]), 2), Decode(file, run.Groups[1].Value, run.Groups[3].Value)));
+        }
+        return result;
+        static double Value(Group g) => double.Parse(g.Value, CultureInfo.InvariantCulture);
+    }
+
+    private static string Decode(string file, string font, string shown)
+    {
+        if (Regex.Match(shown, @"\((.*)\) Tj") is { Success: true } literal) return literal.Groups[1].Value;
+        string id = Regex.Match(file, $@"/{font} (\d+) 0 R").Groups[1].Value;
+        string map = Regex.Match(file, $@"\n{id} 0 obj\n<<.*?/ToUnicode (\d+) 0 R").Groups[1].Value;
+        var letters = Regex.Matches(Regex.Match(file, $@"\n{map} 0 obj.*?endobj", RegexOptions.Singleline).Value, @"<(\w{4})> <(\w+)>\r?\n")
+            .GroupBy(m => m.Groups[1].Value).ToDictionary(g => g.Key, g => g.First().Groups[2].Value);
+        var hex = string.Concat(Regex.Matches(shown, "<(\\w*)>").Select(m => m.Groups[1].Value));
+        return Encoding.BigEndianUnicode.GetString(Convert.FromHexString(string.Concat(Enumerable.Range(0, hex.Length / 4).Select(i => letters.GetValueOrDefault(hex.Substring(4 * i, 4), "FFFD")))));
+    }
+
+    private static List<(string Font, double Size, double X, double Y, string Text)> DrawText(string body, Action<PdfWriter>? setup = null) =>
+        Texts(File($"<svg viewBox=\"0 0 100 100\">{body}</svg>", setup));
+
+    private static double Width(string text, string font, float size) => PdfWriter.MeasureStandardText(text, font, size);
+
+    [Test]
+    public void Text_is_real_text_at_its_position()
+    {
+        var pdf = Draw("<text x=\"10\" y=\"20\" font-size=\"8px\" fill=\"#ff0000\">Größe &amp; (Maß) &lt;&#8364;&gt;</text>");
+        Assert.That(pdf, Does.Match(@"1 0 0 rg\nBT\n/F1 8 Tf\n1 0 0 1 10 80 Tm\n"));
+        Assert.That(pdf, Does.Contain(@"(Gr\366\337e & \(Ma\337\) <\200>) Tj"));
+    }
+
+    [TestCase("start", 0)]
+    [TestCase("middle", 0.5)]
+    [TestCase("end", 1)]
+    public void Text_anchor_places_the_whole_line(string anchor, double part)
+    {
+        var line = DrawText($"<g text-anchor=\"{anchor}\"><text x=\"50\" y=\"20\" font-size=\"10\">One <tspan font-weight=\"bold\">two</tspan></text></g>");
+        double one = Width("One ", "F1", 10), two = Width("two", "F2", 10);
+        Assert.That(line.Select(t => (t.Font, t.Text)), Is.EqualTo(new[] { ("F1", "One "), ("F2", "two") }));
+        Assert.That(line[0].X, Is.EqualTo(50 - part * (one + two)).Within(0.01));
+        Assert.That(line[1].X, Is.EqualTo(50 - part * (one + two) + one).Within(0.01));
+    }
+
+    [Test]
+    public void Tspans_start_lines_of_their_own()
+    {
+        var lines = DrawText("""
+            <text x="50" y="40" font-size="10" text-anchor="middle">
+              <tspan x="50" dy="-0.5em">First </tspan>
+              <tspan x="50" dy="1.2em"> Second</tspan>
+              <tspan x="50" dy="1em"></tspan>
+              <tspan x="50" y="90" dx="3">Third</tspan>
+            </text>
+            """);
+        Assert.That(lines.Select(l => (l.Text, l.Y)), Is.EqualTo(new[] { ("First", 35d), ("Second", 47d), ("Third", 90d) }));
+        Assert.That(lines[1].X, Is.EqualTo(50 - Width("Second", "F1", 10) / 2).Within(0.01));
+        Assert.That(lines[2].X, Is.EqualTo(53 - Width("Third", "F1", 10) / 2).Within(0.01));
+    }
+
+    [TestCase("dy=\"0.35em\"", 23.5)]
+    [TestCase("dy=\"5\"", 25)]
+    [TestCase("dominant-baseline=\"middle\"", 22.6)]
+    [TestCase("dominant-baseline=\"central\"", 23.5)]
+    [TestCase("alignment-baseline=\"central\"", 23.5)]
+    [TestCase("dominant-baseline=\"hanging\"", 27.2)]
+    [TestCase("style=\"dominant-baseline: text-after-edge\"", 17.9)]
+    [TestCase("dominant-baseline=\"alphabetic\"", 20)]
+    public void Text_baseline_is_moved(string attributes, double y) =>
+        Assert.That(DrawText($"<text x=\"5\" y=\"20\" font-size=\"10\" {attributes}>x</text>").Single().Y, Is.EqualTo(y).Within(0.06));
+
+    [TestCase("", "Helvetica")]
+    [TestCase("font-family=\"'Arial', system-ui, sans-serif\"", "Helvetica")]
+    [TestCase("font-family=\"Unknown Face\" font-weight=\"600\"", "Helvetica-Bold")]
+    [TestCase("font-weight=\"500\" font-style=\"italic\"", "Helvetica-Oblique")]
+    [TestCase("font-family=\"ui-monospace, 'SF Mono', monospace\"", "Courier")]
+    [TestCase("font-family=\"Consolas\" font-weight=\"bold\" font-style=\"oblique\"", "Courier-BoldOblique")]
+    [TestCase("style=\"font-family: Times New Roman, serif\"", "NotoSerif")]
+    [TestCase("font-family=\"Georgia\" font-weight=\"bolder\"", "NotoSerif-Bold")]
+    public void Font_family_weight_and_style_choose_the_font(string attributes, string expected)
+    {
+        var file = File($"<svg viewBox=\"0 0 100 100\"><text y=\"20\" {attributes}>Label</text></svg>");
+        var text = Texts(file).Single();
+        Assert.That(text.Text, Is.EqualTo("Label"));
+        var font = Regex.Match(file, $@"/{text.Font} (\d+) 0 R").Groups[1].Value;
+        Assert.That(file, Does.Match($@"\n{font} 0 obj\n<<[^\n]*/BaseFont /{expected}[ -]"));
+    }
+
+    [Test]
+    public void Font_size_may_depend_on_the_parent() =>
+        Assert.That(DrawText("<g font-size=\"20\"><text y=\"9\" font-size=\"50%\">a<tspan font-size=\"2em\">b</tspan><tspan style=\"font-size:9pt\">c</tspan></text></g>").Select(t => t.Size),
+            Is.EqualTo(new[] { 10d, 20d, 12d }));
+
+    [Test]
+    public void Text_turns_and_grows_with_its_transform()
+    {
+        var pdf = Draw("<g transform=\"translate(50 50) rotate(90) scale(2)\"><text x=\"5\" font-size=\"6\">up</text></g>");
+        Assert.That(pdf, Does.Contain("/F1 12 Tf\n0 -1 1 0 50 40 Tm\n"));
+    }
+
+    [Test]
+    public void White_space_is_collapsed_unless_it_is_kept()
+    {
+        Assert.That(DrawText("<text>\n  a \t b\n c <tspan> d </tspan> </text>").Select(t => t.Text), Is.EqualTo(new[] { "a b c ", "d" }));
+        Assert.That(DrawText("<text xml:space=\"preserve\"> a\n b </text>").Single().Text, Is.EqualTo(" a  b "));
+    }
+
+    [Test]
+    public void Letters_the_font_lacks_come_from_the_fallback_fonts_and_then_from_the_document_font()
+    {
+        var text = DrawText("<text x=\"5\" y=\"20\" font-size=\"10\">a → \U0001F6C7 \uF05A?</text>", w =>
+        {
+            using var resource = typeof(PdfWriter).Assembly.GetManifestResourceStream("AdocNet.Converters.Pdf.Resources.fa-solid.ttf")!;
+            using var font = new MemoryStream();
+            resource.CopyTo(font);
+            w.RegisterEmbeddedFont("F1", TrueTypeFont.Parse(font.ToArray()));
+        });
+        Assert.That(string.Concat(text.Select(t => t.Text)), Is.EqualTo("a → \U0001F6C7 \uF05A?"));
+        Assert.That(text[0].Font, Is.EqualTo("F1"), "Latin text stays in Helvetica");
+        Assert.That(text.Select(t => t.Font).Distinct().Count(), Is.EqualTo(4));
+    }
+
+    [Test]
+    public void Letters_are_spaced_and_the_line_is_measured_with_the_spaces()
+    {
+        var file = File("<svg viewBox=\"0 0 100 100\"><text x=\"50\" y=\"20\" font-size=\"10\" letter-spacing=\"0.2em\" text-anchor=\"end\">abc</text></svg>");
+        Assert.That(Content(file), Does.Contain("2 Tc\n"));
+        Assert.That(Texts(file).Single().X, Is.EqualTo(50 - Width("abc", "F1", 10) - 6).Within(0.01));
+    }
+
+    [Test]
+    public void A_wider_font_is_narrowed_to_the_width_the_drawing_expects()
+    {
+        // Boxes are laid out for the author's font: Noto Serif would run over their edge.
+        var pdf = Draw("<text y=\"20\" font-size=\"10\" font-family=\"serif\">Nothing leaves the computer</text>");
+        double narrowed = double.Parse(Regex.Match(pdf, @"([\d.]+) Tz").Groups[1].Value, CultureInfo.InvariantCulture);
+        Assert.That(narrowed, Is.InRange(75, 99));
+    }
+
+    [TestCase("fill=\"none\" stroke=\"red\"", "1 Tr")]
+    [TestCase("stroke=\"red\"", "2 Tr")]
+    [TestCase("fill=\"none\"", "")]
+    [TestCase("visibility=\"hidden\"", "")]
+    public void Outlined_text_is_stroked(string attributes, string mode)
+    {
+        var pdf = Draw($"<text y=\"20\" {attributes}>x</text>");
+        Assert.That(Regex.Match(pdf, @"\d Tr").Value, Is.EqualTo(mode));
+        Assert.That(pdf.Contains("BT\n"), Is.EqualTo(mode.Length > 0));
+    }
+
+    [TestCase("&#xD800;a&#xDC00;&#x1;&#0;&#xFFFF;")]
+    [TestCase("a</tspan>b</text>")]
+    [TestCase("&undefined;")]
+    public void Characters_that_are_none_do_no_harm(string text) =>
+        Assert.DoesNotThrow(() => Draw($"<text y=\"20\">{text}</text>"));
+
     // ── Input that cannot be trusted ────────────────────────────────────
 
     [Test]
@@ -348,5 +512,39 @@ public class SvgDrawingTests
         var (_, layout) = Document("<svg viewBox=\"0 0 20 10\"><g transform=\"translate(1 2) scale(2)\" fill=\"#ff0000\"><path d=\"M0 0 H3 V3 Z\"/><path fill=\"none\" stroke=\"red\" d=\"M0 0 H3\"/></g></svg>", titlePage: true);
         var shape = layout.Pages[0].Items.OfType<PdfPageImage>().First().Shapes!.Single();
         Assert.That(shape, Is.EqualTo(new PdfPageShape(new PdfColor(1, 0, 0), "M1 2L7 2L7 8Z")));
+    }
+
+    [Test]
+    public void Accessible_output_embeds_the_fonts_of_a_drawing_and_keeps_it_one_figure()
+    {
+        var (file, _) = Document("<svg viewBox=\"0 0 100 40\"><text x=\"5\" y=\"20\">Label</text><text x=\"5\" y=\"30\" font-family=\"monospace\">code</text><text x=\"5\" y=\"30\" font-family=\"serif\">serif</text></svg>", accessible: true);
+        var figure = Regex.Match(file, @"/Figure <</MCID \d+>> BDC\n(.*?)EMC\n", RegexOptions.Singleline).Groups[1].Value;
+
+        Assert.That(Texts(file, figure).Select(t => t.Text), Is.EqualTo(new[] { "Label", "code", "serif" }));
+        Assert.That(Regex.Matches(file, "/BaseFont /NotoSerif ").Count, Is.EqualTo(2), "the one of the document: a composite font and its descendant");
+        Assert.That(Regex.Match(file, "/Resources << /Font <<(.*?)>>").Groups[1].Value, Does.Not.Match(@"/F[1-7] "));
+        Assert.That(Regex.Matches(file, @"\bB(DC|MC)\n").Count, Is.EqualTo(Regex.Matches(file, @"\bEMC\n").Count));
+    }
+
+    [Test]
+    public void Text_of_a_logo_is_in_the_page_layout()
+    {
+        var (_, layout) = Document("<svg viewBox=\"0 0 50 25\"><text x=\"5\" y=\"20\" font-size=\"10\" font-weight=\"bold\" fill=\"#0000ff\">Logo</text></svg>", titlePage: true);
+        var items = layout.Pages[0].Items;
+        var image = items.OfType<PdfPageImage>().First();
+        var text = items.OfType<PdfPageText>().First(t => t.Text == "Logo");
+        Assert.That((text.X, text.Baseline, text.FontSize), Is.EqualTo((image.X + 10, image.Y + 40, 20f)).Within(0.01));
+        Assert.That((text.Bold, text.Color), Is.EqualTo((true, new PdfColor(0, 0, 1))));
+    }
+
+    [Test]
+    public void Footer_drawing_finds_its_fonts_on_every_page()
+    {
+        // The footer is drawn when the pages are already written.
+        var (file, _) = Document("<svg viewBox=\"0 0 100 40\"><text x=\"5\" y=\"20\">→</text><text x=\"5\" y=\"20\" font-family=\"serif\">s</text></svg>", titlePage: true);
+        var pages = Regex.Matches(file, "/Type /Page /.*").Select(m => m.Value).ToList();
+        Assert.That(pages, Has.Count.EqualTo(2));
+        foreach (Match font in Regex.Matches(file, @"/(F\d+) [\d.]+ Tf"))
+            Assert.That(pages, Has.All.Contain($"/{font.Groups[1].Value} "));
     }
 }

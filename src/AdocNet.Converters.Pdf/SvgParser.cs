@@ -29,7 +29,16 @@ internal sealed class SvgParser
         internal SvgShape(PdfColor fill, string pathData) : this(new SvgStyle { Fill = new SvgPaint(fill) }, pathData) { }
 
         public SvgMatrix Transform { get; init; } = SvgMatrix.Identity;
+
+        /// <summary>For a text element: its pieces. The path data is then empty.</summary>
+        public IReadOnlyList<SvgText>? Text { get; init; }
     }
+
+    /// <summary>
+    /// Text in one style: at (<paramref name="X"/>, <paramref name="Y"/>), or where the text before
+    /// it ended, moved by (<paramref name="Dx"/>, <paramref name="Dy"/>).
+    /// </summary>
+    internal sealed record SvgText(string Text, SvgStyle Style, double? X, double? Y, double Dx, double Dy);
 
     /// <summary>An element, or a piece of text (named <c>#text</c>).</summary>
     private sealed class Node(string name, Node? parent, string text = "")
@@ -44,6 +53,9 @@ internal sealed class SvgParser
 
         /// <summary>Characters in its attributes or text: what drawing it once more costs.</summary>
         public int Size = text.Length;
+
+        /// <summary>Its text counts, spaces between the elements included.</summary>
+        public readonly bool HoldsText = name is "text" or "tspan" || (name == "a" && parent is { HoldsText: true });
 
         public string? this[string attribute] => Attributes.GetValueOrDefault(attribute);
     }
@@ -127,6 +139,10 @@ internal sealed class SvgParser
                     case XmlNodeType.Text or XmlNodeType.CDATA when current?.Name == "style":
                         SvgCssRule.Read(reader.Value, _rules);
                         break;
+                    case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace when current is { HoldsText: true }:
+                        if (++count > MaxElements) return root;
+                        current.Children.Add(new Node("#text", current, reader.Value));
+                        break;
                 }
             }
         }
@@ -189,6 +205,13 @@ internal sealed class SvgParser
                 m *= ViewBox(node, X(node, "width", style, _width), Y(node, "height", style, _height));
                 foreach (var child in node.Children) Draw(child, style, m);
                 break;
+            case "text":
+                var text = new List<SvgText>();
+                _at = default;
+                CollectText(node, style, text);
+                TrimEnd(text);
+                if (text.Count > 0) _shapes.Add(new SvgShape(style, "") { Transform = m, Text = text });
+                break;
             default:
                 if (PathData(node, style) is not { } data) break;
                 if (node.Name == "line") style.Fill = null;
@@ -197,6 +220,67 @@ internal sealed class SvgParser
                 break;
         }
     }
+
+    // ── Text ────────────────────────────────────────────────────────────
+
+    /// <summary>Where the next piece of text goes.</summary>
+    private (double? X, double? Y, double Dx, double Dy) _at;
+
+    // ponytail: the first number of x, y, dx and dy counts; positions for single letters, rotate and
+    // textPath are not read.
+    private void CollectText(Node node, SvgStyle style, List<SvgText> text)
+    {
+        var before = _at;
+        int count = text.Count;
+        if (node["x"] is not null) _at.X = X(node, "x", style);
+        if (node["y"] is not null) _at.Y = Y(node, "y", style);
+        if (node["dx"] is not null) _at.Dx = X(node, "dx", style);
+        if (node["dy"] is not null) _at.Dy = Y(node, "dy", style);
+        foreach (var child in node.Children)
+        {
+            if (!Spend(100 + child.Size)) return;
+            if (child.Name == "#text")
+            {
+                if (_at.X is not null || _at.Y is not null) TrimEnd(text);
+                string letters = Letters(child.Text, style.KeepSpace, text.Count == 0 || _at.X is not null || text[text.Count - 1].Text.EndsWith(" ", StringComparison.Ordinal));
+                if (letters.Length == 0) continue;
+                text.Add(new SvgText(letters, style, _at.X, _at.Y, _at.Dx, _at.Dy));
+                _at = default;
+            }
+            else if (child.HoldsText && StyleOf(child, style) is { Display: true } childStyle) CollectText(child, childStyle, text);
+        }
+        if (text.Count == count) _at = before; // an empty piece moves nothing
+    }
+
+    /// <summary>Drops the space that ends a line.</summary>
+    private static void TrimEnd(List<SvgText> text)
+    {
+        if (text.Count == 0 || text[text.Count - 1] is not { Style.KeepSpace: false } last) return;
+        text[text.Count - 1] = last with { Text = last.Text.TrimEnd(' ') };
+    }
+
+    /// <summary>The letters of a text node: white space as one space each run, without control characters and halves of a pair.</summary>
+    private static string Letters(string text, bool keepSpace, bool afterSpace)
+    {
+        var sb = new StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c is ' ' or '\t' or '\r' or '\n')
+            {
+                if (keepSpace || !afterSpace) sb.Append(' ');
+                afterSpace = true;
+                continue;
+            }
+            if (char.IsControl(c)) continue;
+            afterSpace = false;
+            if (char.IsSurrogatePair(text, i)) sb.Append(c).Append(text[++i]);
+            else sb.Append(char.IsSurrogate(c) ? '\uFFFD' : c);
+        }
+        return sb.ToString();
+    }
+
+    // ── Geometry ────────────────────────────────────────────────────────
 
     private double X(Node node, string name, SvgStyle style, double missing = 0) => SvgStyle.Length(node[name], style.FontSize, _width, missing);
 

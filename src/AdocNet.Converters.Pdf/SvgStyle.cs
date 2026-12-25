@@ -5,6 +5,9 @@ namespace AdocNet.Converters.Pdf;
 /// <summary>What a shape is filled or stroked with. A missing paint (null) is <c>none</c>.</summary>
 internal sealed record SvgPaint(PdfColor Color, double Alpha = 1);
 
+/// <summary>The kinds of font a drawing can ask for.</summary>
+internal enum SvgFont { Sans, Serif, Monospace }
+
 /// <summary>
 /// The properties of an SVG element: what its parent hands down, changed by its attributes, by the
 /// style sheet and by its <c>style</c> attribute, in this order. Unknown properties and values that
@@ -24,7 +27,13 @@ internal sealed record SvgStyle
     public int LineCap, LineJoin; // as PDF numbers them
     public IReadOnlyList<double> Dashes = [];
     public bool Visible = true;
-    public double FontSize = 16;
+    public SvgFont Font;
+    public double FontSize = 16, LetterSpacing;
+    public bool Bold, Italic, KeepSpace;
+    /// <summary>The part of a line of text that stands before its position: 0, a half or 1.</summary>
+    public double Anchor;
+    /// <summary>How far below its position the baseline of a text stands, in font sizes.</summary>
+    public double BaselineDrop;
 
     private double _groupOpacity = 1;
 
@@ -66,6 +75,25 @@ internal sealed record SvgStyle
             case "visibility": Visible = value == "visible" || (value is not ("hidden" or "collapse") && Visible); break;
             case "display": Display = value != "none"; break;
             case "transform": Transform = value; break;
+            case "font-family": Font = Family(value); break;
+            case "font-weight": Bold = value is "bold" or "bolder" || SvgPath.Numbers(value).FirstOrDefault() >= 600; break;
+            case "font-style": Italic = value is "italic" || value.StartsWith("oblique", StringComparison.Ordinal); break;
+            case "letter-spacing": LetterSpacing = Length(value, FontSize, 0); break;
+            case "text-anchor": Anchor = value switch { "middle" => 0.5, "end" => 1, _ => 0 }; break;
+            case "xml:space": KeepSpace = value == "preserve"; break;
+            case "dominant-baseline" or "alignment-baseline":
+                // Of the shape of Arial, whatever font is drawn: the drawing was made for one like it.
+                BaselineDrop = value switch
+                {
+                    "middle" => 0.26,
+                    "central" => 0.35,
+                    "mathematical" => 0.45,
+                    "hanging" => 0.72,
+                    "text-before-edge" or "before-edge" or "text-top" => 0.91,
+                    "text-after-edge" or "after-edge" or "text-bottom" or "ideographic" => -0.21,
+                    _ => 0,
+                };
+                break;
         }
     }
 
@@ -74,6 +102,19 @@ internal sealed record SvgStyle
     {
         if (name == "font-size") FontSize = Math.Max(0, Length(value, parentFontSize, parentFontSize, FontSize));
         else if (name == "color") Color = Paint(value, null)?.Color ?? Color;
+    }
+
+    /// <summary>The kind of the first family in the list whose name tells.</summary>
+    private static SvgFont Family(string families)
+    {
+        foreach (var family in families.ToLowerInvariant().Split(','))
+        {
+            bool Has(params string[] parts) => Array.Exists(parts, p => family.IndexOf(p, StringComparison.Ordinal) >= 0);
+            if (Has("mono", "courier", "consol", "menlo", "typewriter", " code")) return SvgFont.Monospace;
+            if (Has("sans", "arial", "helvetica", "verdana", "tahoma", "segoe", "system-ui")) return SvgFont.Sans;
+            if (Has("serif", "times", "georgia", "garamond", "cambria", "palatino")) return SvgFont.Serif;
+        }
+        return SvgFont.Sans;
     }
 
     // ── Values ──────────────────────────────────────────────────────────
