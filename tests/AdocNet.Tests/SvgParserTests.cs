@@ -11,6 +11,13 @@ public class SvgParserTests
 {
     private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
 
+    private static string PathOps(string pathData)
+    {
+        var sb = new StringBuilder();
+        SvgPath.AppendPdf(sb, SvgPath.Parse(pathData), SvgMatrix.Identity);
+        return sb.ToString();
+    }
+
     [Test]
     public void Parse_extracts_viewbox_dimensions_and_a_path_shape()
     {
@@ -62,8 +69,7 @@ public class SvgParserTests
     [Test]
     public void ToPdfPathOps_emits_moveto_lineto_and_close()
     {
-        var ops = SvgParser.ToPdfPathOps(
-            "M0 0 L10 0 L10 10 Z", scaleX: 1, scaleY: 1, offsetX: 0, offsetY: 0, viewBoxHeight: 10);
+        var ops = PathOps("M0 0 L10 0 L10 10 Z");
 
         Assert.That(ops, Does.Contain(" m\n"), "moveto");
         Assert.That(ops, Does.Contain(" l\n"), "lineto");
@@ -92,7 +98,7 @@ public class SvgParserTests
     [Test]
     public void Path_data_with_a_stray_character_ends()
     {
-        var ops = SvgParser.ToPdfPathOps("M0 0 L10 10 # 5 5 Z", 1, 1, 0, 0, 10);
+        var ops = PathOps("M0 0 L10 10 # 5 5 Z");
 
         Assert.That(ops, Does.Contain("h\n"), "the commands after the stray character are still read");
     }

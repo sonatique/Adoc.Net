@@ -719,7 +719,7 @@ internal sealed partial class PdfWriter
             $"<< /Type /Page /MediaBox [0 0 {Fmt(_pageWidth)} {Fmt(_pageHeight)}] " +
             $"/Contents [{streamObjId} 0 R {runningObjId} 0 R] " +
             $"{annotsEntry}{taggingEntries}" +
-            $"/Resources << /Font << {fontResources} >> {xobjectEntry}>> " +
+            $"/Resources << /Font << {fontResources} >> {xobjectEntry}{{SVG}}>> " +
             $"/Parent {{PAGES}} >>"));
 
         _pageObjectIds.Add(pageId);
