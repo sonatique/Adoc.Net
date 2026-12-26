@@ -119,4 +119,34 @@ public class AsciidoctorCompatTests
     [TestCase(":v: x\n\n[subs=\"attributes\"]\n++++\n{v} <b>\n++++",
         "x <b>")]
     public void Listing_takes_the_substitutions_of_its_subs_attribute(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Attribute lines ───────────────────────────────────────────────────────
+
+    [TestCase("[,ruby]\nputs 1",
+        "<div class='paragraph'><p>puts 1</p></div>")]
+    [TestCase(":v: 2\n\n[,ruby,subs=attributes+]\n----\nputs {v} < 3\n----",
+        "<div class='listingblock'><div class='content'><pre class='highlight'><code class='language-ruby' data-lang='ruby'>puts 2 &lt; 3</code></pre></div></div>")]
+    [TestCase("[source,subs=\"+quotes\",ruby]\n----\n*puts* 1\n----",
+        "<div class='listingblock'><div class='content'><pre class='highlight'><code><strong>puts</strong> 1</code></pre></div></div>")]
+    [TestCase("[source,subs=normal]\n----\n*a* -> b\n----",
+        "<div class='listingblock'><div class='content'><pre class='highlight'><code><strong>a</strong> → b</code></pre></div></div>")]
+    [TestCase("[source#id.role,ruby]\n----\nputs 1\n----",
+        "<div class='listingblock role' id='id'><div class='content'><pre class='highlight'><code class='language-ruby' data-lang='ruby'>puts 1</code></pre></div></div>")]
+    [TestCase("[source]\nputs 1",
+        "<div class='listingblock'><div class='content'><pre class='highlight'><code>puts 1</code></pre></div></div>")]
+    [TestCase("[listing]\nputs 1",
+        "<div class='listingblock'><div class='content'><pre>puts 1</pre></div></div>")]
+    [TestCase("[sidebar#id.role]\nIn a sidebar.",
+        "<div class='sidebarblock role' id='id'><div class='content'>\nIn a sidebar.\n</div></div>")]
+    [TestCase("[quote#id.role, Author, Source]\nQuoted.",
+        "<div class='quoteblock role' id='id'><blockquote>\nQuoted.\n</blockquote><div class='attribution'>\n— Author<br><cite>Source</cite></div></div>")]
+    [TestCase("[.one]\n[.two#id]\nText.",
+        "<div class='paragraph one two' id='id'><p>Text.</p></div>")]
+    [TestCase("[role=\"one two\",id=id]\nText.",
+        "<div class='paragraph one two' id='id'><p>Text.</p></div>")]
+    [TestCase("Text\n[foo]\nmore.",
+        "<div class='paragraph'><p>Text</p></div><div class='paragraph'><p>more.</p></div>")]
+    [TestCase(":source-language: java\n\n[source]\n----\na\n----\n\n----\nb\n----",
+        "<div class='listingblock'><div class='content'><pre class='highlight'><code class='language-java' data-lang='java'>a</code></pre></div></div><div class='listingblock'><div class='content'><pre class='highlight'><code class='language-java' data-lang='java'>b</code></pre></div></div>")]
+    public void Attribute_line_above_a_block_is_read_as_asciidoctor_does(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

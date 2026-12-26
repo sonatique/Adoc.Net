@@ -209,16 +209,14 @@ public class DelimitedBlockParserTests
     }
 
     [Test]
-    public void Source_attribute_not_followed_by_listing_delimiter_does_not_crash()
+    public void Source_attribute_above_a_paragraph_makes_it_a_source_block()
     {
-        // [source] followed by non----- content: hasPendingSource flag is cleared
-        // by the paragraph fallthrough, leaving just a paragraph.
         var result = BlockParser.Parse("[source]\nThis is just text.");
 
-        Assert.DoesNotThrow(() => BlockParser.Parse("[source]\nThis is just text."));
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        Assert.That(result.Document.Children[0], Is.InstanceOf<ParagraphNode>());
-        Assert.That(((ParagraphNode)result.Document.Children[0]).Text, Is.EqualTo("This is just text."));
+        var block = (DelimitedBlockNode)result.Document.Children[0];
+        Assert.That(block.BlockKind, Is.EqualTo(DelimitedBlockKind.Source));
+        Assert.That(block.Content, Is.EqualTo("This is just text."));
     }
 
     [Test]
@@ -454,12 +452,12 @@ public class DelimitedBlockParserTests
     }
 
     [Test]
-    public void Unknown_style_line_inside_a_paragraph_stays_text()
+    public void Attribute_line_ends_a_paragraph_whatever_its_style()
     {
         var doc = BlockParser.Parse("first line\n[foo]").Document;
 
-        var paragraph = (ParagraphNode)doc.Children[0];
-        Assert.That(((TextInlineNode)paragraph.Inlines[0]).Value, Does.Contain("[foo]"));
+        Assert.That(doc.Children, Has.Count.EqualTo(1));
+        Assert.That(((ParagraphNode)doc.Children[0]).Text, Is.EqualTo("first line"));
     }
 
     [Test]

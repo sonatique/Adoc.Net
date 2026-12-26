@@ -313,7 +313,7 @@ internal static partial class BlockParser
                 BuildBlock(reader, into, meta, context, delimited: true);
                 return;
             }
-            if (style is "literal" or "listing" or "verse")
+            if (style is "literal" or "listing" or "source" or "verse")
             {
                 BuildBlock(reader, into, meta, style, delimited: false);
                 return;
@@ -430,19 +430,10 @@ internal static partial class BlockParser
                 && !(next == "+" && lines.Count > 0)
                 && !TryGetDelimiter(next, out _, out _)
                 && !IsStemDelimiter(next)
-                && !EndsParagraph(next)
+                && !IsBlockAttributeLine(next)
                 && !(breakAtList && MatchListMarker(next).Type != ListType.None));
             return lines.ToArray();
         }
-
-        /// <summary>An attribute line ends a paragraph, but one with a style that no block has stays text in it.</summary>
-        private static bool EndsParagraph(string line) => IsBlockAttributeLine(line)
-            && (BlockAttributes.Parse(line) is not { Style: { } style } || IsKnownStyle(style));
-
-        private static bool IsKnownStyle(string style) => IsAdmonitionStyle(style) || IsSectionStyleName(style)
-            || style is "source" or "listing" or "literal" or "verse" or "quote" or "example" or "sidebar" or "open" or "pass"
-                or "stem" or "latexmath" or "asciimath" or "abstract" or "partintro" or "comment" or "discrete" or "float"
-                or "normal" or "horizontal" or "qanda" or "bibliography" or "tabs";
 
         private void ParseParagraph(LineReader reader, List<AstNode> into, BlockAttributes meta, ListType list, bool textOnly, ItemText? item)
         {
@@ -729,19 +720,20 @@ internal static partial class BlockParser
         private void BuildVerbatim(LineReader reader, List<AstNode> into, BlockAttributes meta, string context, string opener,
             string[] lines, SourceRange source)
         {
+            var defaultLanguage = Attributes.TryGetValue("source-language", out var value) && value.Length > 0 ? value : null;
             string? language = null;
             var kind = DelimitedBlockKind.Source;
             if (context == "fenced")
             {
                 int comma = opener.IndexOf(',');
                 language = (comma < 0 ? opener[3..] : opener[3..Math.Max(3, comma)]).Trim();
-                if (language.Length == 0) language = meta.Style == "source" ? meta.Value("language", 2) : null;
+                if (language.Length == 0) language = (meta.Style == "source" ? meta.Value("language", 2) : null) ?? defaultLanguage;
             }
             else if (context == "source")
             {
-                language = meta.Value("language", 2);
+                language = meta.Value("language", 2) ?? defaultLanguage;
             }
-            else if (context == "listing" && meta.Style is null && meta.Value("", 2) is { } implied)
+            else if (context == "listing" && meta.Style is null && (meta.Value("", 2) ?? defaultLanguage) is { } implied)
             {
                 language = implied; // [,ruby] above a listing
             }

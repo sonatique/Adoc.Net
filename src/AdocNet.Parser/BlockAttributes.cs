@@ -52,105 +52,47 @@ internal sealed class BlockAttributes
         if (line.Length < 2 || line[0] != '[' || line[^1] != ']')
             return null;
 
-        var content = line[1..^1];
         var result = new BlockAttributes();
-
-        if (content.Length == 0)
-            return result;
-
-        var entries = SplitRespectingQuotes(content);
-
-        int positionalIndex = 0;
-        foreach (var rawEntry in entries)
+        var shorthand = "";
+        var text = line[1..^1];
+        int position = 0;
+        for (int i = 0; ScanEntry(text, ref i, out var name, out var value); position++)
         {
-            var entry = rawEntry.Trim();
-            if (entry.Length == 0)
+            if (name is not null)
             {
-                result.Positional.Add("");
-                positionalIndex++;
-                continue;
-            }
-
-            // Shorthand: #id, .role, %option (only as first entry)
-            if (positionalIndex == 0 && entry.Length > 0 && (entry[0] == '#' || entry[0] == '.' || entry[0] == '%'))
-            {
-                ParseShorthands(entry, result);
-                continue;
-            }
-
-            // Style with embedded shorthands: style#id, style.role, style%option (first entry only)
-            if (positionalIndex == 0 && entry.Length > 1)
-            {
-                var shorthandStart = FindFirstShorthandMarker(entry);
-                var equals = FindEqualsOutsideQuotes(entry); // cols="50%,50%" is a name and its value
-                if (shorthandStart > 0 && (equals < 0 || equals > shorthandStart))
-                {
-                    result.Positional.Add(entry[..shorthandStart]);
-                    positionalIndex++;
-                    ParseShorthands(entry[shorthandStart..], result);
-                    continue;
-                }
-            }
-
-            // Named: name=value
-            var eqIdx = FindEqualsOutsideQuotes(entry);
-            if (eqIdx > 0)
-            {
-                var name = entry[..eqIdx].Trim();
-                var value = Unquote(entry[(eqIdx + 1)..].Trim());
                 result.Named[name] = value;
                 continue;
             }
-
-            result.Positional.Add(entry);
-            positionalIndex++;
+            if (position == 0 && !value.Contains(' ') && value.IndexOfAny(ShorthandMarkers) is >= 0 and var marker)
+            {
+                shorthand = value[marker..];
+                value = value[..marker];
+                if (value.Length == 0) continue;
+            }
+            // Named entries take a place too: in [source,subs=normal,ruby] the third value is not the language.
+            while (result.Positional.Count < position)
+                result.Positional.Add("");
+            result.Positional.Add(value);
         }
 
-        // Style = first positional
-        if (result.Positional.Count > 0)
-        {
-            var first = result.Positional[0].Trim();
-            result.Style = first.Length > 0 ? first : null;
-        }
-
+        if (result.Positional.Count > 0 && result.Positional[0].Length > 0)
+            result.Style = result.Positional[0];
         if (result.Named.TryGetValue("id", out var id) && id.Length > 0)
             result.Id = id;
         if (result.Named.TryGetValue("title", out var title))
             result.Title = title;
         if (result.Named.TryGetValue("reftext", out var reftext))
             result.Reftext = reftext;
-
-        // Extract roles from named "role" attribute
-        if (result.Named.TryGetValue("role", out var roleValue))
+        if (result.Named.TryGetValue("role", out var roles))
+            result.Roles.AddRange(roles.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (result.Named.TryGetValue("options", out var options) || result.Named.TryGetValue("opts", out options))
         {
-            foreach (var role in roleValue.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                result.Roles.Add(role);
+            foreach (var option in options.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                result.Options.Add(option.Trim());
         }
-
-        // Extract options from named "options" or "opts" attribute
-        if (result.Named.TryGetValue("options", out var optionsValue) ||
-            result.Named.TryGetValue("opts", out optionsValue))
-        {
-            foreach (var opt in optionsValue.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                result.Options.Add(opt.Trim());
-        }
-
-        // Parse subs
-        if (result.Named.TryGetValue("subs", out var subsValue))
-        {
-            if (IsIncrementalSubsSpec(subsValue))
-            {
-                result.SubsIsIncremental = true;
-                ParseIncrementalSubs(subsValue, out var toAdd, out var toRemove);
-                result.SubsToAdd = toAdd;
-                result.SubsToRemove = toRemove;
-            }
-            else
-            {
-                result.Subs = ParseSubstitutions(subsValue);
-            }
-        }
-
+        if (result.Named.TryGetValue("subs", out var subs))
+            ParseSubs(subs, result);
+        ParseShorthands(shorthand, result);
         return result;
     }
 
@@ -196,66 +138,69 @@ internal sealed class BlockAttributes
     public SubstitutionKind? ResolveSubs(SubstitutionKind blockDefault)
         => SubsIsIncremental ? (blockDefault | SubsToAdd) & ~SubsToRemove : Subs;
 
-    private static List<string> SplitRespectingQuotes(string input)
-    {
-        var parts = new List<string>();
-        var current = new System.Text.StringBuilder();
-        char? inQuote = null;
+    private static readonly char[] ShorthandMarkers = ['#', '.', '%'];
 
-        for (int i = 0; i < input.Length; i++)
+    /// <summary>Reads the next entry, <c>value</c> or <c>name=value</c>; quotes keep commas in a value.</summary>
+    private static bool ScanEntry(string text, ref int i, out string? name, out string value)
+    {
+        name = null;
+        value = "";
+        if (i > text.Length || text.Length == 0) return false;
+
+        SkipBlanks(text, ref i);
+        int start = i;
+        if (i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] == '_'))
         {
-            char c = input[i];
-            if (inQuote.HasValue)
+            while (i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] is '_' or '-' or '.')) i++;
+            int nameEnd = i;
+            SkipBlanks(text, ref i);
+            if (i < text.Length && text[i] == '=')
             {
-                if (c == inQuote.Value)
-                    inQuote = null;
-                current.Append(c);
-            }
-            else if (c == '"' || c == '\'')
-            {
-                inQuote = c;
-                current.Append(c);
-            }
-            else if (c == ',')
-            {
-                parts.Add(current.ToString());
-                current.Clear();
+                name = text[start..nameEnd];
+                i++;
+                SkipBlanks(text, ref i);
+                start = i;
             }
             else
             {
-                current.Append(c);
+                i = start;
             }
         }
 
-        parts.Add(current.ToString());
-        return parts;
+        if (i < text.Length && text[i] is '"' or '\'' && ClosingQuote(text, i) is > 0 and var close)
+        {
+            char quote = text[i];
+            value = text[(i + 1)..close].Replace("\\" + quote, quote.ToString());
+            i = close + 1;
+        }
+        int comma = text.IndexOf(',', Math.Min(i, text.Length));
+        if (comma < 0) comma = text.Length;
+        if (value.Length == 0 && i == start) value = text[start..comma].Trim();
+        i = comma + 1;
+        return true;
     }
 
-    /// <summary>
-    /// Returns the index of the first shorthand marker (#, ., %) in the entry,
-    /// or -1 if none is found. Used to split "style#id" into style + shorthands.
-    /// </summary>
-    private static int FindFirstShorthandMarker(string entry)
+    private static int ClosingQuote(string text, int open)
     {
-        for (int i = 0; i < entry.Length; i++)
-        {
-            if (entry[i] is '#' or '.' or '%')
-                return i;
-        }
+        for (int i = open + 1; i < text.Length; i++)
+            if (text[i] == text[open] && text[i - 1] != '\\') return i;
         return -1;
+    }
+
+    private static void SkipBlanks(string text, ref int i)
+    {
+        while (i < text.Length && text[i] is ' ' or '\t') i++;
     }
 
     private static void ParseShorthands(string entry, BlockAttributes result)
     {
-        int i = 0;
-        while (i < entry.Length)
+        for (int i = 0; i < entry.Length;)
         {
-            char marker = entry[i];
-            i++;
-            int start = i;
-            while (i < entry.Length && entry[i] != '#' && entry[i] != '.' && entry[i] != '%')
-                i++;
-            var value = entry[start..i].Trim();
+            char marker = entry[i++];
+            int end = entry.IndexOfAny(ShorthandMarkers, i);
+            if (end < 0) end = entry.Length;
+            var value = entry[i..end];
+            i = end;
             if (value.Length == 0) continue;
             switch (marker)
             {
@@ -266,27 +211,35 @@ internal sealed class BlockAttributes
         }
     }
 
-    private static int FindEqualsOutsideQuotes(string entry)
+    /// <summary>
+    /// A list whose first name has a modifier (<c>+quotes</c>, <c>attributes+</c>, <c>-macros</c>) changes the
+    /// block's own substitutions; any other replaces them.
+    /// </summary>
+    private static void ParseSubs(string spec, BlockAttributes result)
     {
-        char? inQuote = null;
-        for (int i = 0; i < entry.Length; i++)
+        SubstitutionKind add = SubstitutionKind.None, remove = SubstitutionKind.None;
+        bool first = true;
+        foreach (var part in spec.Split(','))
         {
-            char c = entry[i];
-            if (inQuote.HasValue) { if (c == inQuote.Value) inQuote = null; }
-            else if (c == '"' || c == '\'') { inQuote = c; }
-            else if (c == '=') { return i; }
+            var name = part.Trim();
+            if (name.Length == 0) continue;
+            bool removes = name[0] == '-';
+            bool modifies = removes || name[0] == '+' || name[^1] == '+';
+            if (first) result.SubsIsIncremental = modifies;
+            first = false;
+            var kind = ParseSubstitutions(name.Trim('+', '-'));
+            if (removes) { remove |= kind; add &= ~kind; }
+            else { add |= kind; remove &= ~kind; }
         }
-        return -1;
-    }
-
-    private static string Unquote(string value)
-    {
-        if (value.Length >= 2)
+        if (result.SubsIsIncremental)
         {
-            if ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\''))
-                return value[1..^1];
+            result.SubsToAdd = add;
+            result.SubsToRemove = remove;
         }
-        return value;
+        else
+        {
+            result.Subs = add;
+        }
     }
 
     internal static SubstitutionKind ParseSubstitutions(string spec)
@@ -304,70 +257,9 @@ internal sealed class BlockAttributes
     private static SubstitutionKind ParseSubstitutionList(string spec)
     {
         var result = SubstitutionKind.None;
-        bool additive = false;
-
         foreach (var part in spec.Split(','))
-        {
-            var name = part.Trim();
-
-            // Handle additive suffix: "attributes+" means add to defaults
-            if (name.EndsWith('+'))
-            {
-                additive = true;
-                name = name[..^1];
-            }
-
-            result |= ResolveSingleSub(name);
-        }
-
-        // When additive, the caller's default subs are preserved;
-        // signal this by including the Verbatim base set (SpecialCharacters).
-        if (additive)
-            result |= SubstitutionKind.Verbatim;
-
+            result |= ResolveSingleSub(part.Trim());
         return result;
-    }
-
-    /// <summary>
-    /// Returns true if the subs spec contains any incremental prefixes (+name or -name).
-    /// </summary>
-    private static bool IsIncrementalSubsSpec(string spec)
-    {
-        var trimmed = spec.Trim();
-        if (trimmed is "normal" or "none" or "verbatim")
-            return false;
-
-        foreach (var part in trimmed.Split(','))
-        {
-            var name = part.Trim();
-            if (name.Length > 0 && (name[0] == '+' || name[0] == '-'))
-                return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// Parses an incremental subs spec into additions and removals.
-    /// </summary>
-    private static void ParseIncrementalSubs(string spec, out SubstitutionKind toAdd, out SubstitutionKind toRemove)
-    {
-        toAdd = SubstitutionKind.None;
-        toRemove = SubstitutionKind.None;
-
-        foreach (var part in spec.Split(','))
-        {
-            var name = part.Trim();
-            if (name.Length == 0) continue;
-
-            if (name[0] == '+')
-            {
-                toAdd |= ResolveSingleSub(name[1..]);
-            }
-            else if (name[0] == '-')
-            {
-                toRemove |= ResolveSingleSub(name[1..]);
-            }
-        }
     }
 
     private static SubstitutionKind ResolveSingleSub(string name) =>

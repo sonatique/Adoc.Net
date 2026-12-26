@@ -155,10 +155,10 @@ public class LayoutBuilderTests
     }
 
     [Test]
-    public void Source_block_without_language_takes_the_documents()
+    public void Listing_without_language_takes_the_documents()
     {
         var blocks = Build(":source-language: java\n\n[source]\n----\na\n----\n\n----\nb\n----").Children.OfType<CodeBlockLayout>();
-        Assert.That(blocks.Select(b => b.Language), Is.EqualTo(new[] { "java", null }));
+        Assert.That(blocks.Select(b => b.Language), Is.EqualTo(new[] { "java", "java" }));
     }
 
     // ── Admonitions ─────────────────────────────────────────────────
