@@ -57,6 +57,53 @@ public sealed class DelimitedBlockNode : BlockNode
     /// </summary>
     public string? Highlight { get; init; }
 
+    /// <summary>
+    /// The content that output shows: as in Asciidoctor, without the blank lines at its start and its end. The node keeps
+    /// them, since its lines are those of the source.
+    /// </summary>
+    internal string ShownContent => WithoutOuterBlankLines(Content ?? "", Callouts, out _);
+
+    /// <summary>The callouts of each line of <see cref="ShownContent"/>, in their order.</summary>
+    internal ILookup<int, CalloutEntry> CalloutsByLine()
+    {
+        WithoutOuterBlankLines(Content ?? "", Callouts, out int skipped);
+        return (Callouts ?? []).Where(c => c.LineNumber >= 0).OrderBy(c => c.Order).ToLookup(c => c.LineNumber - skipped);
+    }
+
+    /// <summary>The text without its first and last lines that are blank and have no callout. A single line stays.</summary>
+    internal static string WithoutOuterBlankLines(string text, IReadOnlyList<CalloutEntry>? callouts, out int skipped)
+    {
+        skipped = 0;
+        if (text.IndexOf('\n') < 0) return text;
+        int firstMarked = int.MaxValue, lastMarked = -1;
+        foreach (var callout in callouts ?? [])
+        {
+            if (callout.LineNumber >= 0) firstMarked = Math.Min(firstMarked, callout.LineNumber);
+            lastMarked = Math.Max(lastMarked, callout.LineNumber);
+        }
+        int start = 0, end = text.Length;
+        for (int close; start < end; start = close + 1, skipped++)
+        {
+            close = text.IndexOf('\n', start);
+            if (close < 0) close = end;
+            if (!IsBlank(start, close) || skipped == firstMarked) break;
+        }
+        if (start >= end) return "";
+        int last = lastMarked >= 0 ? text.Count(c => c == '\n') : 0;
+        for (int open; ; end = open, last--)
+        {
+            open = text.LastIndexOf('\n', end - 1);
+            if (open < start || !IsBlank(open + 1, end) || last == lastMarked) break;
+        }
+        return start == 0 && end == text.Length ? text : text[start..end];
+
+        bool IsBlank(int from, int to)
+        {
+            while (from < to && char.IsWhiteSpace(text[from])) from++;
+            return from == to;
+        }
+    }
+
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()
     {
         yield return new("BlockKind", BlockKind.ToString());

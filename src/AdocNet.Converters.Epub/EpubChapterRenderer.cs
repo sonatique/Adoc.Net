@@ -421,7 +421,7 @@ internal sealed class EpubChapterRenderer
                 sb.Append("<figure class=\"literal\">\n");
                 if (block.Title is not null) { sb.Append("<figcaption>"); RenderTextAsInlines(sb, block.Title); sb.Append("</figcaption>\n"); }
                 sb.Append("<pre>");
-                EscapeXmlTo(sb, block.Content ?? "");
+                EscapeXmlTo(sb, block.ShownContent);
                 sb.Append("</pre>\n</figure>\n");
                 break;
 
@@ -483,7 +483,7 @@ internal sealed class EpubChapterRenderer
                 break;
 
             case DelimitedBlockKind.Passthrough:
-                if (block.Content is not null) { sb.Append(block.Content); sb.Append('\n'); }
+                if (block.Content is not null) { sb.Append(block.ShownContent); sb.Append('\n'); }
                 break;
 
             default:
@@ -518,7 +518,7 @@ internal sealed class EpubChapterRenderer
             sb.Append("\" data-lang=\"").Append(EscapeXmlAttr(block.Language)).Append('"');
         }
         sb.Append('>');
-        EscapeXmlTo(sb, block.Content ?? "");
+        EscapeXmlTo(sb, block.ShownContent);
         sb.Append("</code></pre>\n</figure>\n");
     }
 

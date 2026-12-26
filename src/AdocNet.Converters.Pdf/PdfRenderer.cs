@@ -1285,7 +1285,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private void RenderVerbatimBlockCore(PdfWriter w, DelimitedBlockNode block)
     {
         // A PDF has no tab stops: a raw tab drew as a narrow glyph and broke the column alignment.
-        var content = ExpandTabs(block.Content ?? string.Empty, _tabSize);
+        var content = ExpandTabs(block.ShownContent, _tabSize);
         w.EnsurePage();
 
         LineMetrics code = default;

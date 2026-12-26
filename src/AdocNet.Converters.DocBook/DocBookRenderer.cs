@@ -659,7 +659,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             case DelimitedBlockKind.Literal:
                 writer.WriteStartElement("literallayout", DocBookNs);
                 writer.WriteAttributeString("class", "monospaced");
-                writer.WriteString(node.Content ?? "");
+                writer.WriteString(node.ShownContent);
                 writer.WriteEndElement();
                 break;
 
@@ -730,7 +730,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
             case DelimitedBlockKind.Verse:
                 writer.WriteStartElement("literallayout", DocBookNs);
-                writer.WriteString(node.Content ?? "");
+                writer.WriteString(node.ShownContent);
                 writer.WriteEndElement();
                 break;
 
@@ -748,7 +748,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 if (node.Content is not null)
                 {
                     writer.WriteRaw("\n");
-                    writer.WriteRaw(node.Content);
+                    writer.WriteRaw(node.ShownContent);
                     writer.WriteRaw("\n");
                 }
                 break;
@@ -766,7 +766,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
         if (node.Title is not null)
             writer.WriteElementString("title", DocBookNs, node.Title);
-        WriteEquation(writer, node.Content, node.StemType);
+        WriteEquation(writer, node.ShownContent, node.StemType);
         writer.WriteEndElement();
     }
 
@@ -1505,22 +1505,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
     private void RenderSourceBlockWithCallouts(XmlWriter writer, DelimitedBlockNode node, RenderContext context)
     {
         var callouts = node.Callouts!;
-
-        // Build a map: lineNumber → list of callout entries for that line
-        var lineCallouts = new Dictionary<int, List<CalloutEntry>>();
-        foreach (var c in callouts.OrderBy(c => c.Order))
-        {
-            if (c.LineNumber >= 0)
-            {
-                if (!lineCallouts.TryGetValue(c.LineNumber, out var list))
-                {
-                    list = [];
-                    lineCallouts[c.LineNumber] = list;
-                }
-                list.Add(c);
-            }
-        }
-
+        var lineCallouts = node.CalloutsByLine();
         var elementName = node.Language is not null ? "programlisting" : "screen";
 
         // Pre-scan whether any line actually has a callout marker. Asciidoctor only
@@ -1528,13 +1513,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
         // source content has real callout markers. Without them (e.g. include macro
         // stubbed for conformance testing), we still emit the calloutlist but with
         // empty arearefs and no linenumbering attribute.
-        var content = node.Content ?? "";
-        var lines = content.Split('\n');
-        bool hasCalloutMarkers = false;
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (lineCallouts.ContainsKey(i)) { hasCalloutMarkers = true; break; }
-        }
+        var lines = node.ShownContent.Split('\n');
+        bool hasCalloutMarkers = lineCallouts.Count > 0;
 
         if (node.Title is not null)
         {
@@ -1558,13 +1538,13 @@ public sealed class DocBookRenderer : DocumentRendererBase
         for (int i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
-            if (lineCallouts.TryGetValue(i, out var entries))
+            if (lineCallouts[i].FirstOrDefault() is { } first)
             {
-                var (text, space) = entries[0].WithoutCommentSign(line);
+                var (text, space) = first.WithoutCommentSign(line);
                 writer.WriteString(text);
-                foreach (var entry in entries)
+                foreach (var entry in lineCallouts[i])
                 {
-                    writer.WriteString(entry == entries[0] ? space : entry.Space);
+                    writer.WriteString(entry == first ? space : entry.Space);
                     writer.WriteStartElement("co", DocBookNs);
                     var id = $"CO{_calloutGroup}-{++_calloutCount}";
                     _calloutIds[entry.Number] = _calloutIds.TryGetValue(entry.Number, out var ids) ? ids + " " + id : id;
@@ -1655,7 +1635,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
         // When unwrapped (no title), roles attach to the inner element directly.
         if (node.Title is null)
             WriteRoles(writer, node);
-        writer.WriteString(node.Content ?? "");
+        writer.WriteString(node.ShownContent);
         writer.WriteEndElement();
 
         if (node.Title is not null)

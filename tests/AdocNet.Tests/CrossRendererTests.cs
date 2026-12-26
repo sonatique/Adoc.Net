@@ -170,6 +170,17 @@ public class CrossRendererTests
         Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain("<pre>a <b>(1)</b>\nb <b>(2)</b><b>(3)</b>\nc<b>(1)</b>\nd <b>(2)</b></pre>"));
     }
 
+    [Test]
+    public void Blank_lines_around_a_listing_are_shown_in_no_format_but_stay_in_the_document()
+    {
+        var doc = ParseDoc("----\n\na <1>\nb\n\n----");
+
+        Assert.That(((DelimitedBlockNode)doc.Children[0]).Content, Is.EqualTo("\na\nb\n"));
+        Assert.That(new DocBookRenderer().RenderToString(doc), Does.Contain(">a <co xml:id=\"CO1-1\" />\nb</screen>"));
+        Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain("<pre>a <b>(1)</b>\nb</pre>"));
+        Assert.That(new ManRenderer().RenderToString(doc), Does.Contain(".nf\na\nb\n.fi"));
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

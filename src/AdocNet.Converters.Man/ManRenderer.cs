@@ -316,7 +316,7 @@ public sealed partial class ManRenderer : IDocumentRenderer
                 // Asciidoctor parity: tabs in verbatim content expand to 8 spaces
                 // (default tabsize) so source code aligns the same way in any
                 // man-page viewer regardless of its tab handling.
-                sb.Append(EscapeBodyText(ExpandTabs(block.Content ?? "", 8)));
+                sb.Append(EscapeBodyText(ExpandTabs(block.ShownContent, 8)));
                 sb.Append('\n');
                 sb.Append(".fi\n");
                 break;
@@ -375,14 +375,14 @@ public sealed partial class ManRenderer : IDocumentRenderer
 
             case DelimitedBlockKind.Verse:
                 sb.Append(".nf\n");
-                sb.Append(EscapeBodyText(ExpandTabs(block.Content ?? "", 8)));
+                sb.Append(EscapeBodyText(ExpandTabs(block.ShownContent, 8)));
                 sb.Append('\n');
                 sb.Append(".fi\n");
                 break;
 
             case DelimitedBlockKind.Passthrough:
                 if (block.Content is not null)
-                    sb.Append(block.Content);
+                    sb.Append(block.ShownContent);
                 break;
         }
     }

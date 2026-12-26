@@ -157,7 +157,7 @@ public sealed partial class HtmlRenderer
                 OpenBlock(sb, block, "verseblock");
                 AppendTitle(sb, block.Title, footnotes, state);
                 sb.Append("<pre class=\"content\">");
-                var verse = block.Content ?? string.Empty;
+                var verse = block.ShownContent;
                 RenderInlines(sb, InlineParser.Parse(verse, block.Substitutions ?? SubstitutionKind.Normal, state.DocumentAttributes), verse, footnotes, state);
                 sb.Append("</pre>\n");
                 AppendAttribution(sb, block);
@@ -219,7 +219,7 @@ public sealed partial class HtmlRenderer
     /// <summary>Writes a passthrough block as it is, or with the substitutions its <c>subs</c> attribute asks for.</summary>
     private void RenderPassthrough(StringBuilder sb, DelimitedBlockNode block, FootnoteState footnotes, HtmlRenderState state)
     {
-        var content = block.Content ?? string.Empty;
+        var content = block.ShownContent;
         var subs = block.Substitutions ?? SubstitutionKind.None;
         AppendSubstituted(sb, content, subs, footnotes, state);
         sb.Append('\n');
@@ -377,9 +377,9 @@ public sealed partial class HtmlRenderer
     private void RenderVerbatimContent(StringBuilder sb, DelimitedBlockNode block, FootnoteState footnotes, HtmlRenderState state,
         string? language = null, HashSet<int>? highlightLines = null)
     {
-        var callouts = block.Callouts?.Where(c => c.LineNumber >= 0).OrderBy(c => c.Order).ToLookup(c => c.LineNumber);
-        var content = block.Content ?? string.Empty;
-        if (callouts is not { Count: > 0 } && highlightLines is not { Count: > 0 })
+        var callouts = block.CalloutsByLine();
+        var content = DelimitedBlockNode.WithoutOuterBlankLines(block.Content ?? string.Empty, block.Callouts, out int skipped);
+        if (callouts.Count == 0 && highlightLines is not { Count: > 0 })
         {
             AppendVerbatim(sb, content, block.Substitutions, footnotes, state, language);
             return;
@@ -389,7 +389,7 @@ public sealed partial class HtmlRenderer
         bool iconsFont = state.DocumentAttributes.GetValueOrDefault("icons") == "font";
         string[] lines;
         string[]? spaces = null;
-        if (iconsFont && callouts is not null)
+        if (iconsFont)
         {
             lines = content.Split('\n');
             spaces = new string[lines.Length];
@@ -405,11 +405,10 @@ public sealed partial class HtmlRenderer
         for (int i = 0; i < lines.Length; i++)
         {
             if (i > 0) sb.Append('\n');
-            bool isHighlighted = highlightLines?.Contains(i + 1) == true;
+            bool isHighlighted = highlightLines?.Contains(i + 1 + skipped) == true;
             if (isHighlighted) sb.Append("<span class=\"highlight\">");
             sb.Append(lines[i]);
             if (isHighlighted) sb.Append("</span>");
-            if (callouts is null) continue;
             var space = spaces?.ElementAtOrDefault(i);
             foreach (var callout in callouts[i])
             {

@@ -561,4 +561,14 @@ public class AsciidoctorCompatTests
     [TestCase("[subs=attributes+]\n----\na <1>\n----\n\n[subs=specialchars]\n----\na <1>\n----\n\n[subs=\"-callouts\"]\n----\na <1>\n----\n\n[subs=\"attributes,callouts\"]\n----\na <1>\n----",
         "<div class='listingblock'><div class='content'><pre>a <b class='conum'>(1)</b></pre></div></div><div class='listingblock'><div class='content'><pre>a &lt;1&gt;</pre></div></div><div class='listingblock'><div class='content'><pre>a &lt;1&gt;</pre></div></div><div class='listingblock'><div class='content'><pre>a <1></pre></div></div>")]
     public void Callout_markers_are_shown_as_they_are_written(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("----\n\na\n\nb\n \n----",
+        "<div class='listingblock'><div class='content'><pre>a\n\nb</pre></div></div>")]
+    [TestCase("----\n\n\n----",
+        "<div class='listingblock'><div class='content'><pre></pre></div></div>")]
+    [TestCase("----\n\na <1>\n\n<2>\n\n----",
+        "<div class='listingblock'><div class='content'><pre>a <b class='conum'>(1)</b><b class='conum'>(2)</b></pre></div></div>")]
+    [TestCase("....\n\na\n....\n\n++++\n\n<b>a</b>\n\n++++\n\n[verse]\n____\n\na\n____\n\n[latexmath]\n++++\n\na\n++++",
+        "<div class='literalblock'><div class='content'><pre>a</pre></div></div><b>a</b><div class='verseblock'><pre class='content'>a</pre></div><div class='stemblock'><div class='content'>\n\\[a\\]\n</div></div>")]
+    public void Blank_lines_around_the_content_of_a_block_are_not_shown(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

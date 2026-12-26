@@ -683,7 +683,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 sb.Append("<div class=\"literalblock\">\n");
                 AppendOptionalTitle(sb, block.Title);
                 sb.Append("<div class=\"content\">\n<pre>");
-                EscapeTo(sb, block.Content ?? "");
+                EscapeTo(sb, block.ShownContent);
                 sb.Append("</pre>\n</div>\n</div>\n");
                 break;
 
@@ -766,7 +766,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 // bypass escaping entirely.
                 if (block.Content is not null)
                 {
-                    sb.Append(block.Content);
+                    sb.Append(block.ShownContent);
                     sb.Append('\n');
                 }
                 foreach (var child in block.Children)
@@ -802,8 +802,6 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         AppendOptionalTitle(sb, block.Title);
         sb.Append("<div class=\"content\">\n");
 
-        var callouts = block.Callouts?.Where(c => c.LineNumber >= 0).OrderBy(c => c.Order).ToLookup(c => c.LineNumber);
-
         if (block.BlockKind == DelimitedBlockKind.Source)
         {
             // :source-highlighter: highlight.js → add 'highlightjs' to <pre>
@@ -821,13 +819,13 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             if (_highlightJs)
                 sb.Append(" data-noescape=\"true\"");
             sb.Append('>');
-            AppendVerbatimWithConums(sb, block.Content ?? "", callouts);
+            AppendVerbatimWithConums(sb, block);
             sb.Append("</code></pre>\n");
         }
         else
         {
             sb.Append("<pre>");
-            AppendVerbatimWithConums(sb, block.Content ?? "", callouts);
+            AppendVerbatimWithConums(sb, block);
             sb.Append("</pre>\n");
         }
         sb.Append("</div>\n</div>\n");
@@ -858,14 +856,15 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
     /// output, which uses bare &lt;b&gt; rather than &lt;b class=\"conum\"&gt;).
     /// The comment sign before them is left out.
     /// </summary>
-    private static void AppendVerbatimWithConums(StringBuilder sb, string content, ILookup<int, CalloutEntry>? callouts)
+    private static void AppendVerbatimWithConums(StringBuilder sb, DelimitedBlockNode block)
     {
-        if (callouts is not { Count: > 0 })
+        var callouts = block.CalloutsByLine();
+        if (callouts.Count == 0)
         {
-            EscapeTo(sb, content);
+            EscapeTo(sb, block.ShownContent);
             return;
         }
-        var lines = content.Split('\n');
+        var lines = block.ShownContent.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
             if (i > 0) sb.Append('\n');
@@ -1179,13 +1178,13 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         if (string.Equals(stem.StemType, "asciimath", StringComparison.OrdinalIgnoreCase))
         {
             sb.Append("\\$");
-            EscapeTo(sb, stem.Content);
+            EscapeTo(sb, stem.ShownContent);
             sb.Append("\\$");
         }
         else
         {
             sb.Append("\\[");
-            EscapeTo(sb, stem.Content);
+            EscapeTo(sb, stem.ShownContent);
             sb.Append("\\]");
         }
         sb.Append("\n</div>\n");
