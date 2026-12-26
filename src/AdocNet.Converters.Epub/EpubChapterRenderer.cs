@@ -774,9 +774,10 @@ internal sealed class EpubChapterRenderer
                     break;
                 }
             case InlineImageNode n:
-                sb.Append("<img class=\"inline\" src=\"").Append(EscapeXmlAttr(ImageSource(n.Target))).Append('"');
+                if (n.Link is not null) sb.Append("<a href=\"").Append(EscapeXmlAttr(n.Link)).Append("\" class=\"link\">");
+                sb.Append("<img class=\"").Append(EscapeXmlAttr(n.Role is null ? "inline" : "inline " + n.Role)).Append("\" src=\"").Append(EscapeXmlAttr(ImageSource(n.Target))).Append('"');
                 if (AssetPath.ImageAlt(n.Alt, n.Target) is { Length: > 0 } inlineAlt) sb.Append(" alt=\"").Append(EscapeXmlAttr(inlineAlt)).Append('"');
-                sb.Append("/>");
+                sb.Append(n.Link is null ? "/>" : "/></a>");
                 break;
             case FootnoteInlineNode n:
                 RenderFootnoteReference(sb, n);

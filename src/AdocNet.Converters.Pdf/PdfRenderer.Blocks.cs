@@ -1045,7 +1045,7 @@ public sealed partial class PdfRenderer
                 string alt = string.IsNullOrEmpty(inlineImage.Alt)
                     ? $"[image:{inlineImage.Target}]"
                     : $"[{inlineImage.Alt}]";
-                segments.Add(new TextSegment(alt, _fontItalic, defaultFontSize));
+                segments.Add(new TextSegment(alt, _fontItalic, defaultFontSize, inlineImage.Link));
                 break;
 
             case HighlightInlineNode highlight:

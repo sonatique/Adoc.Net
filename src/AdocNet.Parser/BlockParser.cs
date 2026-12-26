@@ -677,19 +677,24 @@ internal static partial class BlockParser
 
         if (macroName == "image")
         {
-            var imgAttrs = ParseImageAttributes(bracketContent);
-            // Asciidoctor maps align=center → text-center role and float=left → left role.
-            var imgRoles = BuildImageAlignmentRoles(imgAttrs.Align ?? meta.Named.GetValueOrDefault("align"),
-                imgAttrs.Float ?? meta.Named.GetValueOrDefault("float"));
+            // The attributes in the brackets win over those above the macro.
+            var own = BlockAttributes.Parse("[" + bracketContent + "]", shorthands: false)!;
+            var alt = own.Value("alt", 1) ?? meta.Named.GetValueOrDefault("alt") ?? meta.Style;
+            var (width, height) = (own.Value("width", 2), own.Value("height", 3));
+            own.Positional.Clear();
+            own.Style = null;
+            meta.Merge(own);
             node = new BlockImageNode
             {
                 Target = target,
-                Alt = imgAttrs.Alt.Length > 0 ? imgAttrs.Alt : meta.Named.GetValueOrDefault("alt") ?? meta.Style ?? "",
-                Title = imgAttrs.Title ?? meta.Title,
-                Width = imgAttrs.Width ?? meta.Named.GetValueOrDefault("width"),
-                Height = imgAttrs.Height ?? meta.Named.GetValueOrDefault("height"),
-                Link = imgAttrs.Link ?? meta.Named.GetValueOrDefault("link"),
-                Roles = imgRoles,
+                Alt = ImageText(alt) ?? "",
+                Title = meta.Title,
+                Width = width ?? meta.Named.GetValueOrDefault("width"),
+                Height = height ?? meta.Named.GetValueOrDefault("height"),
+                Link = meta.Named.GetValueOrDefault("link"),
+                Window = meta.Named.GetValueOrDefault("window"),
+                // Asciidoctor maps align=center → text-center role and float=left → left role.
+                Roles = BuildImageAlignmentRoles(meta.Named.GetValueOrDefault("align"), meta.Named.GetValueOrDefault("float")),
             };
             return true;
         }
@@ -805,95 +810,9 @@ internal static partial class BlockParser
         return false;
     }
 
-    /// <summary>
-    /// Parses image macro bracket content into structured attributes.
-    /// Supports positional (<c>image::target[alt,width,height]</c>) and named
-    /// (<c>image::target[alt=text,width=200,link=url]</c>) forms.
-    /// </summary>
-    internal static ImageAttributes ParseImageAttributes(string bracketContent)
-    {
-        if (bracketContent.Length == 0)
-            return new ImageAttributes { Alt = "" };
-
-        if (bracketContent.IndexOf(',') < 0 && !ImageAttributeName.IsMatch(bracketContent))
-            return new ImageAttributes { Alt = bracketContent };
-
-        string? alt = null, width = null, height = null, link = null, align = null, floatVal = null, title = null;
-        var positional = new List<string>();
-
-        foreach (var part in SplitQuotedParts(bracketContent))
-        {
-            var trimmed = part.Trim();
-            var eqIdx = trimmed.IndexOf('=');
-            if (eqIdx > 0 && trimmed[0] != '"')
-            {
-                var key = trimmed[..eqIdx].Trim().ToLowerInvariant();
-                var value = trimmed[(eqIdx + 1)..].Trim().Trim('"');
-                switch (key)
-                {
-                    case "alt": alt = value; break;
-                    case "width": width = value; break;
-                    case "height": height = value; break;
-                    case "link": link = value; break;
-                    case "align": align = value; break;
-                    case "float": floatVal = value; break;
-                    case "title": title = value; break;
-                }
-            }
-            else
-            {
-                positional.Add(trimmed.Length > 1 && trimmed[0] == '"' && trimmed[^1] == '"' ? trimmed[1..^1] : trimmed);
-            }
-        }
-
-        // Positional order: alt (1st), width (2nd), height (3rd)
-        alt ??= positional.Count > 0 ? positional[0] : "";
-        width ??= positional.Count > 1 ? positional[1] : null;
-        height ??= positional.Count > 2 ? positional[2] : null;
-
-        return new ImageAttributes { Alt = alt, Width = width, Height = height, Link = link, Align = align, Float = floatVal, Title = title };
-    }
-
-    /// <summary>One attribute alone, as <c>width=200</c>; other words with an equals sign in them are the alternative text.</summary>
-    private static readonly Regex ImageAttributeName = new(@"^\s*(alt|width|height|link|align|float|title)\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-    /// <summary>
-    /// The parts between the commas of <paramref name="text"/>. A quote that opens a part or a value keeps the
-    /// commas up to the one that closes it; any other is a character like the rest (<c>3" pipe, 200</c>).
-    /// </summary>
-    private static List<string> SplitQuotedParts(string text)
-    {
-        var parts = new List<string>();
-        int start = 0;
-        char before = ','; // the last one that is not a space
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (text[i] == ',')
-            {
-                parts.Add(text[start..i]);
-                start = i + 1;
-            }
-            else if (text[i] == '"' && before is (',' or '=') && text.IndexOf('"', i + 1) is > 0 and var close)
-            {
-                i = close;
-            }
-            if (text[i] != ' ') before = text[i];
-        }
-        parts.Add(text[start..]);
-        return parts;
-    }
-
-    /// <summary>Parsed image macro attributes.</summary>
-    internal readonly struct ImageAttributes
-    {
-        public string Alt { get; init; }
-        public string? Width { get; init; }
-        public string? Height { get; init; }
-        public string? Link { get; init; }
-        public string? Align { get; init; }
-        public string? Float { get; init; }
-        public string? Title { get; init; }
-    }
+    /// <summary>The alternative text or the tooltip of an image, with the symbols and typography of a text.</summary>
+    internal static string? ImageText(string? text) => text is null ? null
+        : ReplacementsProcessor.Apply(text, typography: true, startsText: true, endsText: true);
 
     /// <summary>
     /// Builds the role list for an image's alignment/float attributes, matching
@@ -904,10 +823,10 @@ internal static partial class BlockParser
         if (string.IsNullOrEmpty(align) && string.IsNullOrEmpty(floatVal))
             return Array.Empty<string>();
         var roles = new List<string>(2);
-        if (!string.IsNullOrEmpty(align))
-            roles.Add("text-" + align!.Trim().ToLowerInvariant());
         if (!string.IsNullOrEmpty(floatVal))
             roles.Add(floatVal!.Trim().ToLowerInvariant());
+        if (!string.IsNullOrEmpty(align))
+            roles.Add("text-" + align!.Trim().ToLowerInvariant());
         return roles;
     }
 

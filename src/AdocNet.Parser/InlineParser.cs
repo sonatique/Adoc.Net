@@ -1375,13 +1375,18 @@ internal static class InlineParser
         }
         else // image
         {
-            var imgAttrs = BlockParser.ParseImageAttributes(BracketText(text, openBracket + 1, closeBracket));
+            var list = BlockAttributes.Parse("[" + BracketText(text, openBracket + 1, closeBracket) + "]", shorthands: false)!;
+            var role = string.Join(" ", new[] { list.Named.GetValueOrDefault("float"), list.Named.GetValueOrDefault("role") }.Where(r => !string.IsNullOrEmpty(r)));
             node = new InlineImageNode
             {
                 Target = target,
-                Alt = imgAttrs.Alt,
-                Width = imgAttrs.Width,
-                Height = imgAttrs.Height,
+                Alt = BlockParser.ImageText(list.Value("alt", 1)) ?? "",
+                Width = list.Value("width", 2),
+                Height = list.Value("height", 3),
+                Role = role.Length > 0 ? role : null,
+                Title = BlockParser.ImageText(list.Title),
+                Link = list.Named.GetValueOrDefault("link"),
+                Window = list.Named.GetValueOrDefault("window"),
             };
         }
 

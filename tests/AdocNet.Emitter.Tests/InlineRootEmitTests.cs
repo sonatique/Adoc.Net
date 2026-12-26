@@ -55,6 +55,10 @@ public class InlineRootEmitTests
     [TestCase("[#j]_b_")]
     [TestCase("[#k.r]`c`")]
     [TestCase("+<x>+")]
+    [TestCase("image:a.png[\"A, \\\"b\\\" = c\",10,20,role=\"r s\",title=\"Go, there\",link=b.html,window=_blank]")]
+    [TestCase("image:a.png[A,,20]")]
+    [TestCase("image:a.png[3\" pipe]")]
+    [TestCase("image:a.png[\"\\\"a\\\"\"]")]
     public void A_parsed_inline_comes_back(string source)
     {
         static InlineNode Parse(string text) => AdocNet.Parser.AdocParser.Parse(text).Document.Children.OfType<ParagraphNode>().Single().Inlines.Single();

@@ -44,7 +44,7 @@ public class Beta22ParityTests
     [TestCase("\"A cat, asleep\", 320, 240", "A cat, asleep", "320", "240")]
     [TestCase("alt=\"A cat, asleep\", width=320", "A cat, asleep", "320", null)]
     [TestCase("A 3\" pipe, 320", "A 3\" pipe", "320", null)]
-    [TestCase("a = b", "a = b", null, null)]
+    [TestCase("a = b", "", null, null)]
     public void Image_attributes(string attributes, string alt, string? width, string? height)
     {
         var img = Parse($"image::photo.jpg[{attributes}]").Children.OfType<BlockImageNode>().Single();

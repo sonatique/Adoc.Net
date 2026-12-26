@@ -531,4 +531,26 @@ public class AsciidoctorCompatTests
     public void A_quote_in_a_role_or_frame_stays_in_the_class()
         => Assert.That(Html("[role=\"r\\\" x=\\\"\",frame=\"f\\\" y=\\\"\"]\n|===\n|a\n|===\n\n[role=\"r\\\" x=\\\"\"]\ntext"),
             Does.Contain("frame-f&quot; y=&quot; ").And.Contain("<div class=\"paragraph r&quot; x=&quot;\">"));
+
+    [TestCase("image:a_b.png[it's -- x,10] image:a.png[\"A, b\",role=\"r s\",float=left] image:a.png[A,link=b.html,window=_blank,title=\"It's\"] image:a.png[alt=\"say \\\"x\\\"\"] image:a.png[.r]",
+        "<div class='paragraph'><p><span class='image'><img src='a_b.png' alt='it’s — x' width='10'></span> <span class='image left r s'><img src='a.png' alt='A, b'></span> <span class='image'><a class='image' href='b.html' target='_blank' rel='noopener'><img src='a.png' alt='A' title='It’s'></a></span> <span class='image'><img src='a.png' alt='say &quot;x&quot;'></span> <span class='image'><img src='a.png' alt='.r'></span></p></div>")]
+    [TestCase("image::a.png[it's,10,20]",
+        "<div class='imageblock'><div class='content'><img src='a.png' alt='it’s' width='10' height='20'></div></div>")]
+    [TestCase("image::a.png[A,role=r,float=left,align=center]",
+        "<div class='imageblock left text-center r'><div class='content'><img src='a.png' alt='A'></div></div>")]
+    [TestCase("[role=s,width=5,link=b.html]\nimage::a.png[A,role=r,window=_blank]",
+        "<div class='imageblock r'><div class='content'><a class='image' href='b.html' target='_blank' rel='noopener'><img src='a.png' alt='A' width='5'></a></div></div>")]
+    [TestCase("image::a.png[x = y]",
+        "<div class='imageblock'><div class='content'><img src='a.png' alt='a'></div></div>")]
+    public void Images_have_every_attribute_of_their_brackets(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase(":icons: font\n\nicon:heart[] icon:heart[2x,role=\"a b\",float=left] icon:heart[size=3x,flip=vertical,rotate=90] icon:heart[rotate=90,title=\"It's\"] icon:heart[link=b.html,window=_blank]",
+        "<div class='paragraph'><p><span class='icon'><i class='fa fa-heart'></i></span> <span class='icon left a b'><i class='fa fa-heart fa-2x'></i></span> <span class='icon'><i class='fa fa-heart fa-3x fa-flip-vertical'></i></span> <span class='icon'><i class='fa fa-heart fa-rotate-90' title='It’s'></i></span> <span class='icon'><a class='image' href='b.html' target='_blank' rel='noopener'><i class='fa fa-heart'></i></a></span></p></div>")]
+    [TestCase("icon:heart[2x,role=red] icon:a_b-c[] icon:x[alt=love,link=b.html]",
+        "<div class='paragraph'><p><span class='icon red'>[heart&#93;</span> <span class='icon'>[a b c&#93;</span> <span class='icon'><a class='image' href='b.html'>[love&#93;</a></span></p></div>")]
+    [TestCase(":icons:\n:imagesdir: img\n\nicon:heart[2x,role=red,width=5,title=t]",
+        "<div class='paragraph'><p><span class='icon red'><img src='./images/icons/heart.png' alt='heart' width='5' title='t'></span></p></div>")]
+    [TestCase(":icons:\n:iconsdir: ic\n:icontype: svg\n\nicon:a_b[]",
+        "<div class='paragraph'><p><span class='icon'><img src='ic/a_b.svg' alt='a b'></span></p></div>")]
+    public void Icons_have_every_attribute_of_their_brackets(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

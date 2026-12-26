@@ -147,6 +147,19 @@ public class CrossRendererTests
         }
     }
 
+    [Test]
+    public void Links_and_roles_of_images_in_text_reach_every_format()
+    {
+        var doc = ParseDoc("See image:a_b.png[role=r,link=b.html].");
+
+        Assert.That(new DocBookRenderer().RenderToString(doc), Does.Contain("<link xl:href=\"b.html\">").And.Contain("<inlinemediaobject role=\"r\">")
+            .And.Contain("<phrase>a b</phrase>"));
+        Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain(
+            "<span class=\"image r\"><a class=\"image\" href=\"b.html\"><img src=\"a_b.png\" alt=\"a b\"></a></span>"));
+        Assert.That(new ManRenderer().RenderToString(doc), Does.Contain("[Image: a_b.png] <b.html>"));
+        Assert.That(Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(doc)), Does.Contain("b.html"));
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

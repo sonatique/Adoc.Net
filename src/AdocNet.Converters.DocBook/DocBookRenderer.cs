@@ -1168,7 +1168,14 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 break;
 
             case InlineImageNode n:
+                if (n.Link is not null)
+                {
+                    writer.WriteStartElement("link", DocBookNs);
+                    writer.WriteAttributeString("xl", "href", XLinkNs, n.Link);
+                }
                 writer.WriteStartElement("inlinemediaobject", DocBookNs);
+                if (n.Role is not null)
+                    writer.WriteAttributeString("role", n.Role);
                 writer.WriteStartElement("imageobject", DocBookNs);
                 writer.WriteStartElement("imagedata", DocBookNs);
                 writer.WriteAttributeString("fileref", ImageFileRef(n.Target, context));
@@ -1181,6 +1188,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
                     writer.WriteEndElement(); // textobject
                 }
                 writer.WriteEndElement(); // inlinemediaobject
+                if (n.Link is not null)
+                    writer.WriteEndElement(); // link
                 break;
 
             case FootnoteInlineNode n:

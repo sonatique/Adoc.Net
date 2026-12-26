@@ -18,6 +18,18 @@ public sealed class InlineImageNode : InlineNode
     /// <summary>Optional image height from positional or <c>height=</c> attribute.</summary>
     public string? Height { get; init; }
 
+    /// <summary>The classes from <c>float=</c> and <c>role=</c>, with a space between them.</summary>
+    public string? Role { get; init; }
+
+    /// <summary>The tooltip from <c>title=</c>.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>The address from <c>link=</c> that the image leads to.</summary>
+    public string? Link { get; init; }
+
+    /// <summary>Where the link opens, from <c>window=</c>.</summary>
+    public string? Window { get; init; }
+
     public override AstNodeKind Kind => AstNodeKind.InlineImage;
 
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()
@@ -28,5 +40,13 @@ public sealed class InlineImageNode : InlineNode
             yield return new("Width", Width);
         if (Height is not null)
             yield return new("Height", Height);
+        if (Role is not null)
+            yield return new("Role", Role);
+        if (Title is not null)
+            yield return new("Title", Title);
+        if (Link is not null)
+            yield return new("Link", Link);
+        if (Window is not null)
+            yield return new("Window", Window);
     }
 }

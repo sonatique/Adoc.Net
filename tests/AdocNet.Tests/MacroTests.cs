@@ -423,7 +423,7 @@ public class MacroTests
     {
         var result = BlockParser.Parse("= Doc\n\nicon:heart[]");
         var html = new HtmlRenderer().RenderToString(result.Document);
-        Assert.That(html, Does.Contain("[heart]"));
+        Assert.That(html, Does.Contain("[heart&#93;"));
         Assert.That(html, Does.Not.Contain("<i "));
     }
 

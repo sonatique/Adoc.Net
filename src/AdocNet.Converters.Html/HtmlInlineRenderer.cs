@@ -110,24 +110,12 @@ public sealed partial class HtmlRenderer
             }
 
             case InlineImageNode inlineImage:
-                sb.Append("<span class=\"image\"><img src=\"");
-                AppendImageSrc(sb, inlineImage.Target, state);
-                sb.Append("\" alt=\"");
-                EscapeAttributeTo(sb, AssetPath.ImageAlt(inlineImage.Alt, inlineImage.Target));
-                sb.Append('"');
-                if (inlineImage.Width is not null)
-                {
-                    sb.Append(" width=\"");
-                    EscapeTo(sb, inlineImage.Width);
-                    sb.Append('"');
-                }
-                if (inlineImage.Height is not null)
-                {
-                    sb.Append(" height=\"");
-                    EscapeTo(sb, inlineImage.Height);
-                    sb.Append('"');
-                }
-                sb.Append("></span>");
+                sb.Append("<span");
+                AppendAttribute(sb, "class", inlineImage.Role is null ? "image" : "image " + inlineImage.Role);
+                sb.Append('>');
+                OpenImageLink(sb, inlineImage.Link, inlineImage.Window);
+                AppendImage(sb, inlineImage.Target, inlineImage.Alt, inlineImage.Width, inlineImage.Height, inlineImage.Title, state);
+                sb.Append(inlineImage.Link is null ? "</span>" : "</a></span>");
                 break;
 
             case SuperscriptInlineNode superscript:
@@ -409,59 +397,49 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private void RenderIconMacro(StringBuilder sb, InlineMacroNode macro, HtmlRenderState state)
+    private static void RenderIconMacro(StringBuilder sb, InlineMacroNode macro, HtmlRenderState state)
     {
-        var iconName = macro.Target.Length > 0 ? macro.Target : macro.Content;
-        var iconsMode = state.DocumentAttributes.TryGetValue("icons", out var iconsVal) ? iconsVal : null;
+        var name = macro.Target.Length > 0 ? macro.Target : macro.Content;
+        var attributes = BlockAttributes.Parse("[" + macro.Content + "]", shorthands: false)!;
+        var icons = state.DocumentAttributes.GetValueOrDefault("icons");
+        var alt = BlockParser.ImageText(Named("alt")) ?? AssetPath.ImageAlt("", name);
+        var title = BlockParser.ImageText(attributes.Title);
+        var link = Named("link");
 
-        if (string.Equals(iconsMode, "font", StringComparison.OrdinalIgnoreCase))
+        sb.Append("<span");
+        AppendAttribute(sb, "class", string.Join(" ", new[] { "icon", Named("float"), Named("role") }.Where(v => !string.IsNullOrEmpty(v))));
+        sb.Append('>');
+        OpenImageLink(sb, link, Named("window"));
+        if (string.Equals(icons, "font", StringComparison.OrdinalIgnoreCase))
         {
-            sb.Append("<i class=\"fa fa-");
-            EscapeTo(sb, iconName);
-
-            // Parse named attributes from Content for size, rotate, flip
-            if (macro.Content.Length > 0)
-            {
-                foreach (var part in macro.Content.Split(','))
-                {
-                    var trimmed = part.Trim();
-                    var eqIdx = trimmed.IndexOf('=');
-                    if (eqIdx > 0)
-                    {
-                        var key = trimmed[..eqIdx].Trim();
-                        var value = trimmed[(eqIdx + 1)..].Trim();
-                        if (key is "size" or "rotate" or "flip")
-                        {
-                            sb.Append(" fa-");
-                            if (key == "rotate")
-                                sb.Append("rotate-");
-                            else if (key == "flip")
-                                sb.Append("flip-");
-                            EscapeTo(sb, value);
-                        }
-                    }
-                }
-            }
-
-            sb.Append("\"></i>");
+            var classes = "fa fa-" + name;
+            if (attributes.Value("size", 1) is { } size) classes += " fa-" + size;
+            if (Named("flip") is { } flip) classes += " fa-flip-" + flip;
+            else if (Named("rotate") is { } rotate) classes += " fa-rotate-" + rotate;
+            sb.Append("<i");
+            AppendAttribute(sb, "class", classes);
+            AppendAttribute(sb, "title", title);
+            sb.Append("></i>");
         }
-        else if (string.Equals(iconsMode, "image", StringComparison.OrdinalIgnoreCase))
+        else if (icons is not null)
         {
-            var iconsDir = state.DocumentAttributes.TryGetValue("iconsdir", out var dir) ? dir : "./images/icons";
-            sb.Append("<img src=\"");
-            EscapeTo(sb, iconsDir);
-            sb.Append('/');
-            EscapeTo(sb, iconName);
-            sb.Append(".png\" alt=\"");
-            EscapeTo(sb, iconName);
-            sb.Append("\">");
+            var directory = state.DocumentAttributes.GetValueOrDefault("iconsdir", "./images/icons");
+            sb.Append("<img");
+            AppendAttribute(sb, "src", AssetPath.Image($"{name}.{state.DocumentAttributes.GetValueOrDefault("icontype", "png")}", directory));
+            AppendAttribute(sb, "alt", alt);
+            AppendAttribute(sb, "width", Named("width"));
+            AppendAttribute(sb, "height", Named("height"));
+            AppendAttribute(sb, "title", title);
+            sb.Append('>');
         }
         else
         {
-            // No icons attribute: render as plain text
             sb.Append('[');
-            EscapeTo(sb, iconName);
-            sb.Append(']');
+            EscapeTo(sb, alt);
+            sb.Append("&#93;");
         }
+        sb.Append(link is null ? "</span>" : "</a></span>");
+
+        string? Named(string attribute) => attributes.Named.GetValueOrDefault(attribute);
     }
 }

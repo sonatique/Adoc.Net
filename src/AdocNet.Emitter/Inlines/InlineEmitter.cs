@@ -278,13 +278,13 @@ internal static class InlineEmitter
     private static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
     private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx) =>
-        EmitImageAttributes(image.Alt, image.Width, image.Height, ctx);
+        EmitImageAttributes(image.Alt, image.Width, image.Height, ctx,
+            ("role", image.Role), ("title", image.Title), ("link", image.Link), ("window", image.Window));
 
-    /// <summary>The positional attributes of an image: alt, width, height. An alt text with a comma in it is quoted.</summary>
-    internal static void EmitImageAttributes(string alt, string? width, string? height, EmitContext ctx)
+    /// <summary>The positional attributes of an image, alt, width and height, then the named ones. A text that would not stay whole is quoted.</summary>
+    internal static void EmitImageAttributes(string alt, string? width, string? height, EmitContext ctx, params (string Name, string? Value)[] named)
     {
-        // ponytail: an alt text with both a comma and a double quote gets single ones; the parser knows no escaped quote.
-        ctx.Output.Append(alt.Contains(',') ? "\"" + alt.Replace('"', '\'') + "\"" : alt);
+        ctx.Output.Append(alt.IndexOfAny([',', '=']) >= 0 || alt.Length > 0 && alt[0] is '"' or '\'' ? Quote(alt) : alt);
         bool hasHeight = !string.IsNullOrEmpty(height);
         if (hasHeight || !string.IsNullOrEmpty(width))
         {
@@ -295,6 +295,11 @@ internal static class InlineEmitter
         {
             ctx.Output.Append(',');
             ctx.Output.Append(height);
+        }
+        foreach (var (name, value) in named)
+        {
+            if (!string.IsNullOrEmpty(value))
+                ctx.Output.Append(',').Append(name).Append('=').Append(value!.IndexOfAny(ListCharacters) >= 0 ? Quote(value) : value);
         }
     }
 

@@ -363,4 +363,9 @@ public class EpubChapterRendererTests
         => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\n[cols=\"1m,>1a,1l\"]\n|===\n|one\n\ntwo |* item |a\n  b\n|==="),
             Does.Contain("<p class=\"tableblock\"><code class=\"literal\">one</code></p>\n<p class=\"tableblock\"><code class=\"literal\">two</code></p>")
                 .And.Match("<td class=\"halign-right valign-top\">\\s*<div class=\"itemized-list\">").And.Contain("<div class=\"literal\"><pre>a\n  b</pre></div>"));
+
+    [Test]
+    public void An_image_in_text_keeps_its_link_and_role()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\nimage:a.png[A,role=r,link=b.html]"),
+            Does.Contain("<a href=\"b.html\" class=\"link\"><img class=\"inline r\" src=\"a.png\" alt=\"A\"/></a>"));
 }

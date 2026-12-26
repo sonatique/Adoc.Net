@@ -26,6 +26,9 @@ public sealed class BlockImageNode : BlockNode
     /// <summary>Optional link URL from <c>link=</c> attribute. Wraps image in a hyperlink.</summary>
     public string? Link { get; init; }
 
+    /// <summary>Where the link opens, from <c>window=</c>.</summary>
+    public string? Window { get; init; }
+
     /// <summary>
     /// Where the image stands across the page, as its roles say (<c>align=center</c> gives it <c>text-center</c>,
     /// <c>float=right</c> gives it <c>right</c>): <c>center</c>, <c>right</c>, or <see langword="null"/> for the left.
@@ -47,5 +50,7 @@ public sealed class BlockImageNode : BlockNode
             yield return new("Height", Height);
         if (Link is not null)
             yield return new("Link", Link);
+        if (Window is not null)
+            yield return new("Window", Window);
     }
 }

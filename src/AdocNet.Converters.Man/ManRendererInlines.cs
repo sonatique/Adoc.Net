@@ -130,6 +130,8 @@ public sealed partial class ManRenderer
                 sb.Append("[Image: ");
                 sb.Append(EscapeBodyText(n.Alt.Length > 0 ? n.Alt : n.Target));
                 sb.Append(']');
+                if (n.Link is not null)
+                    sb.Append(" <").Append(EscapeBodyText(n.Link)).Append('>');
                 break;
 
             case InlineAnchorNode:

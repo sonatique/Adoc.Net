@@ -12,31 +12,8 @@ public sealed partial class HtmlRenderer
     {
         OpenBlock(sb, image, "imageblock");
         sb.Append("<div class=\"content\">\n");
-        // Wrap in link if Link is set
-        if (image.Link is not null)
-        {
-            sb.Append("<a class=\"image\" href=\"");
-            EscapeTo(sb, image.Link);
-            sb.Append("\">");
-        }
-        sb.Append("<img src=\"");
-        AppendImageSrc(sb, image.Target, state);
-        sb.Append("\" alt=\"");
-        EscapeAttributeTo(sb, AssetPath.ImageAlt(image.Alt, image.Target));
-        sb.Append('"');
-        if (image.Width is not null)
-        {
-            sb.Append(" width=\"");
-            EscapeTo(sb, image.Width);
-            sb.Append('"');
-        }
-        if (image.Height is not null)
-        {
-            sb.Append(" height=\"");
-            EscapeTo(sb, image.Height);
-            sb.Append('"');
-        }
-        sb.Append('>');
+        OpenImageLink(sb, image.Link, image.Window);
+        AppendImage(sb, image.Target, image.Alt, image.Width, image.Height, title: null, state);
         if (image.Link is not null)
             sb.Append("</a>");
         sb.Append('\n');
@@ -46,6 +23,29 @@ public sealed partial class HtmlRenderer
             AppendTitle(sb, image.Title, footnotes, state,
                 BlockCaption.For(image, state.DocumentAttributes, "figure-caption", "Figure", ref state.FigureCounter));
         sb.Append("</div>\n");
+    }
+
+    private static void OpenImageLink(StringBuilder sb, string? link, string? window)
+    {
+        if (link is null) return;
+        sb.Append("<a");
+        AppendAttribute(sb, "class", "image");
+        AppendAttribute(sb, "href", link);
+        AppendAttribute(sb, "target", window);
+        AppendAttribute(sb, "rel", window == "_blank" ? "noopener" : null);
+        sb.Append('>');
+    }
+
+    private static void AppendImage(StringBuilder sb, string target, string alt, string? width, string? height, string? title, HtmlRenderState state)
+    {
+        sb.Append("<img src=\"");
+        AppendImageSrc(sb, target, state);
+        sb.Append('"');
+        AppendAttribute(sb, "alt", AssetPath.ImageAlt(alt, target));
+        AppendAttribute(sb, "width", width);
+        AppendAttribute(sb, "height", height);
+        AppendAttribute(sb, "title", title);
+        sb.Append('>');
     }
 
     private static void RenderVideo(StringBuilder sb, VideoNode video)

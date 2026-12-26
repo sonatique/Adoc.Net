@@ -426,7 +426,7 @@ internal static partial class BlockParser
                 var ownRoles = block.Roles;
                 Describe(block, meta);
                 if (ownRoles.Count > 0)
-                    block.Roles = meta.Roles.Concat(ownRoles).Distinct().ToList();
+                    block.Roles = ownRoles.Concat(meta.Roles).Distinct().ToList();
             }
             into.Add(node);
             return true;

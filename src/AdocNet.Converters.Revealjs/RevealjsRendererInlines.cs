@@ -304,11 +304,20 @@ public sealed partial class RevealjsRenderer
                     break;
                 }
             case InlineImageNode n:
-                sb.Append("<span class=\"image\"><img src=\"");
+                sb.Append("<span class=\"image");
+                if (n.Role is not null) EscapeTo(sb, " " + n.Role);
+                sb.Append("\">");
+                if (n.Link is not null)
+                {
+                    sb.Append("<a class=\"image\" href=\"");
+                    EscapeTo(sb, n.Link);
+                    sb.Append("\">");
+                }
+                sb.Append("<img src=\"");
                 EscapeTo(sb, n.Target);
                 sb.Append("\" alt=\"");
-                EscapeTo(sb, n.Alt);
-                sb.Append("\"></span>");
+                EscapeTo(sb, AssetPath.ImageAlt(n.Alt, n.Target));
+                sb.Append(n.Link is null ? "\"></span>" : "\"></a></span>");
                 break;
             case InlineMacroNode macro:
                 RenderInlineMacro(sb, macro);
