@@ -415,10 +415,10 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 RenderStemBlock(sb, stemBlock, footnotes, state);
                 break;
             case VideoNode video:
-                RenderVideo(sb, video);
+                RenderVideo(sb, video, footnotes, state);
                 break;
             case AudioNode audio:
-                RenderAudio(sb, audio);
+                RenderAudio(sb, audio, footnotes, state);
                 break;
             case DescriptionListNode descList:
                 RenderDescriptionList(sb, descList, useIconFont, footnotes, secCtx, state);
@@ -505,7 +505,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             }
         }
 
-        EscapeTo(sb, AssetPath.Image(target, state.ImagesDir));
+        EscapeAttributeTo(sb, AssetPath.Image(target, state.ImagesDir));
     }
 
     /// <summary>

@@ -556,32 +556,6 @@ internal static partial class BlockParser
     // ── Table helpers ──────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Splits a string by comma, respecting double- and single-quoted values.
-    /// E.g., <c>options="autoplay,loop",width=640</c> splits into
-    /// <c>["options=\"autoplay,loop\"", "width=640"]</c>.
-    /// </summary>
-    private static List<string> SplitQuoteAware(string text)
-    {
-        var parts = new List<string>();
-        int start = 0;
-        bool inDouble = false;
-        bool inSingle = false;
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            if (c == '"' && !inSingle) inDouble = !inDouble;
-            else if (c == '\'' && !inDouble) inSingle = !inSingle;
-            else if (c == ',' && !inDouble && !inSingle)
-            {
-                parts.Add(text[start..i]);
-                start = i + 1;
-            }
-        }
-        parts.Add(text[start..]);
-        return parts;
-    }
-
-    /// <summary>
     /// Recursively promotes a node's (and its block children's) <see cref="AstNode.Source"/>
     /// from a cell-text-relative position to absolute document coordinates, given the
     /// absolute position of the cell text's relative <c>(1,1)</c>. Inline source ranges are
@@ -697,96 +671,48 @@ internal static partial class BlockParser
 
         if (macroName is "video" or "audio")
         {
-            // Parse named attributes from bracket content using simple key=value splitting.
-            // We don't use BlockAttributes.Parse here because it has shorthand parsing
-            // (e.g., treating '.' in values like 'poster=thumb.png' as role markers).
-            var namedAttrs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var positionalArgs = new List<string>();
-            var inlineOptions = new List<string>();
-            if (bracketContent.Length > 0)
-            {
-                // Split by comma but respect quoted values (e.g., options="autoplay,loop")
-                foreach (var part in SplitQuoteAware(bracketContent))
-                {
-                    var trimmed = part.Trim();
-                    var eqIdx = trimmed.IndexOf('=');
-                    if (eqIdx > 0)
-                    {
-                        var key = trimmed[..eqIdx].Trim();
-                        var val = trimmed[(eqIdx + 1)..].Trim();
-                        // Strip surrounding quotes if present.
-                        if (val.Length >= 2 && ((val[0] == '"' && val[^1] == '"') || (val[0] == '\'' && val[^1] == '\'')))
-                            val = val[1..^1];
-                        namedAttrs[key] = val;
-                    }
-                    else if (trimmed.Length > 0 && trimmed[0] == '%')
-                    {
-                        // Inline options: %autoplay%loop%controls
-                        for (int oi = 0; oi < trimmed.Length; )
-                        {
-                            if (trimmed[oi] == '%')
-                            {
-                                oi++;
-                                int start = oi;
-                                while (oi < trimmed.Length && trimmed[oi] != '%') oi++;
-                                if (oi > start)
-                                    inlineOptions.Add(trimmed[start..oi]);
-                            }
-                            else oi++;
-                        }
-                    }
-                    else if (trimmed.Length > 0)
-                    {
-                        positionalArgs.Add(trimmed);
-                    }
-                }
-            }
+            var own = BlockAttributes.Parse("[" + bracketContent + "]", shorthands: false)!;
+            var (poster, width, height) = (own.Value("poster", 1), own.Value("width", 2), own.Value("height", 3));
+            own.Positional.Clear();
+            own.Style = null;
+            meta.Merge(own);
+            var settings = meta.Named.Where(pair => PlayerSettings.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
+            var options = meta.Options.ToArray();
 
-            // Handle options="autoplay,loop" named attribute → split into inlineOptions
-            if (namedAttrs.TryGetValue("options", out var optionsVal))
-            {
-                foreach (var opt in optionsVal.Split(','))
-                {
-                    var trimmedOpt = opt.Trim();
-                    if (trimmedOpt.Length > 0)
-                        inlineOptions.Add(trimmedOpt);
-                }
-            }
-
-            bool HasOption(string name) =>
-                meta.HasOption(name) ||
-                inlineOptions.Contains(name) ||
-                positionalArgs.Exists(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
-
-            if (macroName == "video")
-            {
-                // Detect youtube/vimeo as positional arg: video::id[youtube]
-                string? provider = HasOption("youtube") ? "youtube"
-                    : HasOption("vimeo") ? "vimeo" : null;
-                node = new VideoNode
-                {
-                    Target = target,
-                    Provider = provider,
-                    Width = namedAttrs.GetValueOrDefault("width"),
-                    Height = namedAttrs.GetValueOrDefault("height"),
-                    Poster = namedAttrs.GetValueOrDefault("poster"),
-                    Autoplay = HasOption("autoplay"),
-                    Loop = HasOption("loop"),
-                    Controls = !HasOption("nocontrols"),
-                };
-            }
-            else
+            if (macroName == "audio")
             {
                 node = new AudioNode
                 {
                     Target = target,
-                    Width = namedAttrs.GetValueOrDefault("width"),
-                    Autoplay = HasOption("autoplay"),
-                    Loop = HasOption("loop"),
-                    Controls = !HasOption("nocontrols"),
+                    Title = meta.Title,
+                    Width = meta.Named.GetValueOrDefault("width"),
+                    Autoplay = meta.HasOption("autoplay"),
+                    Loop = meta.HasOption("loop"),
+                    Controls = !meta.HasOption("nocontrols"),
+                    Options = options,
+                    Settings = settings,
                 };
+                return true;
             }
 
+            poster ??= meta.Named.GetValueOrDefault("poster");
+            // The provider stands where the picture of a file does: video::id[youtube].
+            bool isHosted = poster is "youtube" or "vimeo";
+            node = new VideoNode
+            {
+                Target = target,
+                Title = meta.Title,
+                Provider = isHosted ? poster : null,
+                Poster = isHosted ? null : poster,
+                Width = width ?? meta.Named.GetValueOrDefault("width"),
+                Height = height ?? meta.Named.GetValueOrDefault("height"),
+                Autoplay = meta.HasOption("autoplay"),
+                Loop = meta.HasOption("loop"),
+                Controls = !meta.HasOption("nocontrols"),
+                Options = options,
+                Settings = settings,
+                Roles = BuildImageAlignmentRoles(meta.Named.GetValueOrDefault("align"), meta.Named.GetValueOrDefault("float")),
+            };
             return true;
         }
 
@@ -805,6 +731,8 @@ internal static partial class BlockParser
         unknownMacroName = macroName;
         return false;
     }
+
+    private static readonly string[] PlayerSettings = ["start", "end", "preload", "theme", "lang", "list", "playlist", "hash"];
 
     /// <summary>The alternative text or the tooltip of an image, with the symbols and typography of a text.</summary>
     internal static string? ImageText(string? text) => text is null ? null

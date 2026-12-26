@@ -600,4 +600,18 @@ public class AsciidoctorCompatTests
     [TestCase("a footnote:x[] footnote:[] \\footnote:[b]",
         "<div class='paragraph'><p>a <sup class='footnoteref red' title='Unresolved footnote reference.'>[x]</sup> footnote:[] footnote:[b]</p></div>")]
     public void Footnotes_as_Asciidoctor_reads_them(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Images ────────────────────────────────────────────────────────────────
+
+    [TestCase("video::m.mp4[start=60,end=140]\n\naudio::m.mp3[start=60,opts=\"autoplay,nocontrols\"]",
+        "<div class='videoblock'><div class='content'><video src='m.mp4#t=60,140' controls>\nYour browser does not support the video tag.\n</video></div></div><div class='audioblock'><div class='content'><audio src='m.mp3#t=60' autoplay>\nYour browser does not support the audio tag.\n</audio></div></div>")]
+    [TestCase(":imagesdir: img\n\n.T\n[#v.r]\nvideo::m.mp4[p.png,100,200,align=center,float=left,end=60,preload=auto,opts=\"nocontrols,muted,loop,autoplay\"]",
+        "<div class='videoblock left text-center r' id='v'><div class='title'>T</div><div class='content'><video src='img/m.mp4#t=,60' width='100' height='200' poster='img/p.png' autoplay muted loop preload='auto'>\nYour browser does not support the video tag.\n</video></div></div>")]
+    [TestCase("video::abc[youtube,start=10,end=20,opts=\"loop,autoplay,related,nofullscreen,muted,modest,nocontrols\",theme=light,lang=fr,width=3,height=4]\n\nvideo::abc/def[youtube]\n\nvideo::abc,def,ghi[youtube]",
+        "<div class='videoblock'><div class='content'><iframe width='3' height='4' src='https://www.youtube.com/embed/abc?rel=1&amp;start=10&amp;end=20&amp;autoplay=1&amp;loop=1&amp;mute=1&amp;controls=0&amp;playlist=abc&amp;fs=0&amp;modestbranding=1&amp;theme=light&amp;hl=fr' frameborder='0'></iframe></div></div><div class='videoblock'><div class='content'><iframe src='https://www.youtube.com/embed/abc?rel=0&amp;list=def' frameborder='0' allowfullscreen></iframe></div></div><div class='videoblock'><div class='content'><iframe src='https://www.youtube.com/embed/abc?rel=0&amp;playlist=abc,def,ghi' frameborder='0' allowfullscreen></iframe></div></div>")]
+    [TestCase("video::123[vimeo,start=5,opts=\"loop,autoplay,muted\",width=4]\n\nvideo::123/45[vimeo,opts=nofullscreen]",
+        "<div class='videoblock'><div class='content'><iframe width='4' src='https://player.vimeo.com/video/123?autoplay=1&amp;loop=1&amp;muted=1#at=5' frameborder='0' allowfullscreen></iframe></div></div><div class='videoblock'><div class='content'><iframe src='https://player.vimeo.com/video/123?h=45' frameborder='0'></iframe></div></div>")]
+    [TestCase(":imagesdir: img\n\n.T _x_\n[.r]\naudio::a.mp3[autoplay]",
+        "<div class='audioblock r'><div class='title'>T <em>x</em></div><div class='content'><audio src='img/a.mp3' controls>\nYour browser does not support the audio tag.\n</audio></div></div>")]
+    public void Videos_and_sounds_keep_every_attribute(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

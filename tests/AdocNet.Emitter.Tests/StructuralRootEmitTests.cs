@@ -100,4 +100,15 @@ public class StructuralRootEmitTests
         var table = Parse(source);
         Assert.That(Parse(Emit(table)).StructuralHash, Is.EqualTo(table.StructuralHash), Emit(table));
     }
+
+    [TestCase("video::a.mp4[p.png,640,480,start=5,end=9,opts=\"muted,autoplay\"]")]
+    [TestCase(".T\n[#v.r]\nvideo::a/b[youtube,theme=light,opts=nocontrols]")]
+    [TestCase("audio::a.mp3[start=5,opts=\"loop,x\"]")]
+    [TestCase("audio::a.mp3[]")]
+    public void A_parsed_player_comes_back(string source)
+    {
+        static BlockNode Parse(string text) => (BlockNode)AdocNet.Parser.AdocParser.Parse(text).Document.Children.Single();
+        var player = Parse(source);
+        Assert.That(Parse(Emit(player)).StructuralHash, Is.EqualTo(player.StructuralHash), Emit(player));
+    }
 }
