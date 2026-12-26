@@ -18,7 +18,7 @@
 
   <!-- NuGet package metadata (shared across all packable projects) -->
   <PropertyGroup>
-    <Version>1.0.61</Version>
+    <Version>1.0.62</Version>
     <Authors>Sylvain Fasel</Authors>
     <Copyright>Copyright (c) 2026 sylvain@sonatique.net</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -27,7 +27,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>asciidoc;parser;ast;html;pdf;epub;docbook;docx;word;import;documentation;lsp;avalonia;layout</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>v1.0.61: Fixes from a review of the whole code base. Command-line tool: ext remove and ext install --force take only a plain folder name, a failed write ends with exit code 1, PDF and EPUB carry their images, --watch rebuilds the document when an include changes, and diagram blocks go to the Kroki web service only with -r asciidoctor-kroki. Includes work in safe mode from a subfolder and under ifdef with several attributes; inline nesting and the length of an expanded attribute have limits. HTML and Reveal.js escape formula source; DocBook drops the characters XML does not allow. PdfRenderer reads images only from within BaseDirectory at Safe or higher, lists each footnote once with a table of contents and keeps the indentation of verse lines. EPUB keeps every chapter of a book and writes footnote text. The importers keep text that looks like markup as text. An extension whose apiVersion does not match the host is skipped. New: PdfRenderOptions.SafeMode, AssetPath.IsWithin. See CHANGELOG.md.</PackageReleaseNotes>
+    <PackageReleaseNotes>v1.0.62: Closer to Asciidoctor, and diagrams in PDF. The parser keeps titles, ids, roles and options of paragraphs and lists, reads attached and nested blocks with one set of rules, and follows Asciidoctor for marks, passthroughs, attributes, tables and bibliographies. The layout and the Avalonia preview show the blocks below a description and all its terms. PDF draws SVG images with their text, strokes, markers, gradients, transforms and style sheets; the line beside a note, an example or a quote follows it over pages; code shows the numbers of its callouts. DocBook has elements of its own for parts, prefaces, glossaries and bibliographies. Behaviour changes: embedded HTML has a preamble element, some section ids change, :toc: counts in the header only, a table row wider than its table is dropped with a warning, parts have a number only with :partnums:, and a list below a description belongs to it. New properties on the AST and the layout, none removed. See CHANGELOG.md.</PackageReleaseNotes>
   </PropertyGroup>
 
   <!-- Symbol packages for debugging. Embeds portable PDBs in .snupkg files. -->

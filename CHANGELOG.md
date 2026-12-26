@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.62] - 2026-12-26
+
 Compared with Asciidoctor 2.0.26 on documents outside the conformance corpus.
 What still differs is in item 14 of `docs/DEFERRED-PARITY-ITEMS.md`.
 
