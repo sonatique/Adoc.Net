@@ -193,4 +193,26 @@ public class AsciidoctorCompatTests
     [TestCase("|===\n|a |b\n\n|c |d",
         "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 50%;'><col style='width: 50%;'></colgroup><thead><tr><th class='tableblock halign-left valign-top'>a</th><th class='tableblock halign-left valign-top'>b</th></tr></thead><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>c</p></td><td class='tableblock halign-left valign-top'><p class='tableblock'>d</p></td></tr></tbody></table>")]
     public void Table_without_an_end_takes_the_rest(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("* one\n\n[square]\n* two",
+        "<div class='ulist'><ul><li><p>one</p></li></ul></div><div class='ulist square'><ul class='square'><li><p>two</p></li></ul></div>")]
+    [TestCase("[none.role#id]\n* one",
+        "<div class='ulist none role' id='id'><ul class='none'><li><p>one</p></li></ul></div>")]
+    [TestCase(":icons: font\n\n* [x] done\n* [ ] open",
+        "<div class='ulist checklist'><ul class='checklist'><li><p><i class='fa fa-check-square-o'></i> done</p></li><li><p><i class='fa fa-square-o'></i> open</p></li></ul></div>")]
+    [TestCase("term::\nother:: text",
+        "<div class='dlist'><dl><dt class='hdlist1'>term</dt><dt class='hdlist1'>other</dt><dd><p>text</p></dd></dl></div>")]
+    [TestCase("[glossary]\nterm:: text",
+        "<div class='dlist glossary'><dl><dt>term</dt><dd><p>text</p></dd></dl></div>")]
+    [TestCase("[#id.role]\nterm:: text",
+        "<div class='dlist role' id='id'><dl><dt class='hdlist1'>term</dt><dd><p>text</p></dd></dl></div>")]
+    [TestCase("[qanda#id.role]\nQuestion::\nSame question:: Answer\n+\nMore.",
+        "<div class='qlist qanda role' id='id'><ol><li><p><em>Question</em></p><p><em>Same question</em></p><p>Answer</p><div class='paragraph'><p>More.</p></div></li></ol></div>")]
+    [TestCase("[horizontal#id.role]\nterm::\nother:: text\n+\nMore.\nlast::",
+        "<div class='hdlist role' id='id'><table><tr><td class='hdlist1'>\nterm\n<br>\nother\n</td><td class='hdlist2'><p>text</p><div class='paragraph'><p>More.</p></div></td></tr><tr><td class='hdlist1'>\nlast\n</td><td class='hdlist2'></td></tr></table></div>")]
+    [TestCase("[horizontal]\na:: b",
+        "<div class='hdlist'><table><tr><td class='hdlist1'>\na\n</td><td class='hdlist2'><p>b</p></td></tr></table></div>")]
+    [TestCase("[upperroman]\n. one\n.. two",
+        "<div class='olist upperroman'><ol class='upperroman' type='I'><li><p>one</p><div class='olist loweralpha'><ol class='loweralpha' type='a'><li><p>two</p></li></ol></div></li></ol></div>")]
+    public void Lists_have_the_classes_and_parts_of_asciidoctor(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }
