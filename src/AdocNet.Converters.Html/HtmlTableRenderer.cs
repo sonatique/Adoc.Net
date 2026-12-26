@@ -53,13 +53,8 @@ public sealed partial class HtmlRenderer
         {
             var tableCaption = state.DocumentAttributes.TryGetValue("table-caption", out var customTableCaption) ? customTableCaption : "Table";
             sb.Append("<caption class=\"title\">");
-            EscapeTo(sb, tableCaption);
-            sb.Append(' ');
-            sb.Append(state.TableCounter);
-            sb.Append(". ");
-            EscapeTo(sb, table.Title);
+            AppendTitleText(sb, table.Title, footnotes, state, $"{tableCaption} {state.TableCounter++}. ");
             sb.Append("</caption>\n");
-            state.TableCounter++;
         }
 
         // Render colgroup — Asciidoctor always emits it.

@@ -77,4 +77,46 @@ public class AsciidoctorCompatTests
     [TestCase("[.output]\n....\ntext\n....",
         "<div class='literalblock output'><div class='content'><pre>text</pre></div></div>")]
     public void Roles_above_a_list_or_a_literal_block_stay(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Delimited blocks ──────────────────────────────────────────────────────
+
+    [TestCase(".Title *bold*\n[quote#id.role,Author]\n____\nQuoted.\n____",
+        "<div class='quoteblock role' id='id'><div class='title'>Title <strong>bold</strong></div><blockquote><div class='paragraph'><p>Quoted.</p></div></blockquote><div class='attribution'>\n— Author\n</div></div>")]
+    [TestCase("[quote,,Source]\n____\nQuoted.\n____",
+        "<div class='quoteblock'><blockquote><div class='paragraph'><p>Quoted.</p></div></blockquote><div class='attribution'><cite>Source</cite></div></div>")]
+    [TestCase(".Title\n[verse#id.role,Author,Source]\n____\nLine *one*\n line two\n____",
+        "<div class='verseblock role' id='id'><div class='title'>Title</div><pre class='content'>Line <strong>one</strong>\n line two</pre><div class='attribution'>\n— Author<br><cite>Source</cite></div></div>")]
+    [TestCase(".Title\n[NOTE#id.role]\n====\nText.\n====",
+        "<div class='admonitionblock note role' id='id'><table><tr><td class='icon'><div class='title'>Note</div></td><td class='content'><div class='title'>Title</div><div class='paragraph'><p>Text.</p></div></td></tr></table></div>")]
+    [TestCase(".Title\n[#id.role]\n--\nText.\n--",
+        "<div class='openblock role' id='id'><div class='title'>Title</div><div class='content'><div class='paragraph'><p>Text.</p></div></div></div>")]
+    [TestCase(".Title\n[abstract#id.role]\n--\nText.\n--",
+        "<div class='quoteblock abstract role' id='id'><div class='title'>Title</div><blockquote><div class='paragraph'><p>Text.</p></div></blockquote></div>")]
+    [TestCase("[abstract#id.role]\nText.",
+        "<div class='quoteblock abstract role' id='id'><blockquote>\nText.\n</blockquote></div>")]
+    [TestCase("[%collapsible#id.role]\n====\nText.\n====",
+        "<details class='role' id='id'><summary class='title'>Details</summary><div class='content'><div class='paragraph'><p>Text.</p></div></div></details>")]
+    [TestCase(".A *title*\n[stem#id.role]\n++++\nx\n++++",
+        "<div class='stemblock role' id='id'><div class='title'>A <strong>title</strong></div><div class='content'>\n\\$x\\$\n</div></div>")]
+    [TestCase(".A *title*\n[#id.role]\nimage::a.png[A]",
+        "<div class='imageblock role' id='id'><div class='content'><img src='a.png' alt='A'></div><div class='title'>Figure 1. A <strong>title</strong></div></div>")]
+    [TestCase(".A *title*\n|===\n|a\n|===",
+        "<table class='tableblock frame-all grid-all stretch'><caption class='title'>Table 1. A <strong>title</strong></caption><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>a</p></td></tr></tbody></table>")]
+    public void Every_block_shows_its_id_roles_and_title(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase(":icons: font\n\n====\nNOTE: Text.\n====",
+        "<div class='exampleblock'><div class='content'><div class='admonitionblock note'><table><tr><td class='icon'><i class='fa icon-note' title='Note'></i></td><td class='content'>\nText.\n</td></tr></table></div></div></div>")]
+    public void Icons_reach_nested_blocks(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[source,ruby,subs=\"+quotes\"]\n----\na < *b* -> c\n----",
+        "<div class='listingblock'><div class='content'><pre class='highlight'><code class='language-ruby' data-lang='ruby'>a &lt; <strong>b</strong> -&gt; c</code></pre></div></div>")]
+    [TestCase("[subs=\"normal\"]\n----\na < *b* -> c\n----",
+        "<div class='listingblock'><div class='content'><pre>a &lt; <strong>b</strong> → c</pre></div></div>")]
+    [TestCase(":v: x\n\n[subs=\"attributes\"]\n....\n{v} <b>\n....",
+        "<div class='literalblock'><div class='content'><pre>x <b></pre></div></div>")]
+    [TestCase(":v: x\n\n[subs=\"+attributes,+quotes\"]\n----\n{v} <b> *c* <1>\n----\n<1> Note.",
+        "<div class='listingblock'><div class='content'><pre>x &lt;b&gt; <strong>c</strong> <b class='conum'>(1)</b></pre></div></div><div class='colist arabic'><ol><li><p>Note.</p></li></ol></div>")]
+    [TestCase(":v: x\n\n[subs=\"attributes\"]\n++++\n{v} <b>\n++++",
+        "x <b>")]
+    public void Listing_takes_the_substitutions_of_its_subs_attribute(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

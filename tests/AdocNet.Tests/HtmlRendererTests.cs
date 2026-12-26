@@ -1004,7 +1004,7 @@ public class HtmlRendererTests
         var html = new HtmlRenderer().RenderToString(doc.Document);
         Assert.That(html, Is.EqualTo(
             "<div class=\"quoteblock abstract\">\n<blockquote>\n" +
-            "<div class=\"paragraph\">\n<p>This is the abstract.</p>\n</div>\n" +
+            "This is the abstract.\n" +
             "</blockquote>\n</div>\n"));
     }
 

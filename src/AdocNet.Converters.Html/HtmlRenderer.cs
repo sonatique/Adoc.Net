@@ -446,9 +446,10 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             case ParagraphNode paragraph:
                 if (string.Equals(paragraph.Style, "abstract", StringComparison.OrdinalIgnoreCase))
                 {
-                    sb.Append("<div class=\"quoteblock abstract\">\n<blockquote>\n");
-                    RenderParagraph(sb, paragraph, footnotes, state);
-                    sb.Append("</blockquote>\n</div>\n");
+                    OpenBlock(sb, paragraph, "quoteblock abstract");
+                    sb.Append("<blockquote>\n");
+                    AppendParagraphText(sb, paragraph, footnotes, state);
+                    sb.Append("\n</blockquote>\n</div>\n");
                 }
                 else
                 {
@@ -459,16 +460,16 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 RenderList(sb, list, useIconFont, footnotes, secCtx, state, orderedListDepth: 0);
                 break;
             case DelimitedBlockNode block:
-                RenderDelimitedBlock(sb, block, footnotes, secCtx, state);
+                RenderDelimitedBlock(sb, block, useIconFont, footnotes, secCtx, state);
                 break;
             case TableNode table:
                 RenderTable(sb, table, useIconFont, footnotes, secCtx, state);
                 break;
             case BlockImageNode blockImage:
-                RenderBlockImage(sb, blockImage, state);
+                RenderBlockImage(sb, blockImage, footnotes, state);
                 break;
             case StemBlockNode stemBlock:
-                RenderStemBlock(sb, stemBlock, state.StemRenderer);
+                RenderStemBlock(sb, stemBlock, footnotes, state);
                 break;
             case VideoNode video:
                 RenderVideo(sb, video);

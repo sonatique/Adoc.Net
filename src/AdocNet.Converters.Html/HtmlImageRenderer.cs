@@ -8,25 +8,10 @@ namespace AdocNet.Converters.Html;
 
 public sealed partial class HtmlRenderer
 {
-    private static void RenderBlockImage(StringBuilder sb, BlockImageNode image, HtmlRenderState state)
+    private void RenderBlockImage(StringBuilder sb, BlockImageNode image, FootnoteState footnotes, HtmlRenderState state)
     {
-        sb.Append("<div class=\"imageblock");
-        if (image.Roles.Count > 0)
-        {
-            foreach (var role in image.Roles)
-            {
-                sb.Append(' ');
-                EscapeTo(sb, role);
-            }
-        }
-        sb.Append('"');
-        if (image.Id is not null)
-        {
-            sb.Append(" id=\"");
-            EscapeTo(sb, image.Id);
-            sb.Append('"');
-        }
-        sb.Append(">\n<div class=\"content\">\n");
+        OpenBlock(sb, image, "imageblock");
+        sb.Append("<div class=\"content\">\n");
         // Wrap in link if Link is set
         if (image.Link is not null)
         {
@@ -56,15 +41,10 @@ public sealed partial class HtmlRenderer
             sb.Append("</a>");
         sb.Append('\n');
         sb.Append("</div>\n");
-        // Asciidoctor renders block image titles below the image with "Figure N." prefix
+        // Asciidoctor renders block image titles below the image.
         if (image.Title is not null)
-        {
-            sb.Append("<div class=\"title\">Figure ");
-            sb.Append(state.FigureCounter++);
-            sb.Append(". ");
-            EscapeTo(sb, image.Title);
-            sb.Append("</div>\n");
-        }
+            AppendTitle(sb, image.Title, footnotes, state,
+                $"Figure {state.FigureCounter++}. ");
         sb.Append("</div>\n");
     }
 
