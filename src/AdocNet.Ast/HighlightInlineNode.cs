@@ -6,8 +6,8 @@ public sealed class HighlightInlineNode : InlineNode
     public new required IReadOnlyList<InlineNode> Children { get; init; }
 
     /// <summary>
-    /// Optional roles from <c>[.role]#text#</c> syntax. When non-empty, the renderer
-    /// outputs a <c>&lt;span class="..."&gt;</c> instead of <c>&lt;mark&gt;</c>.
+    /// Optional roles from <c>[.role]#text#</c> syntax. Text with a role or an
+    /// <see cref="Id"/> is a <c>&lt;span&gt;</c> instead of a <c>&lt;mark&gt;</c>.
     /// </summary>
     public IReadOnlyList<string>? Roles { get; init; }
 

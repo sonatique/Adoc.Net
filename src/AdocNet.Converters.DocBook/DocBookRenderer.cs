@@ -1220,6 +1220,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 break;
 
             case StrongInlineNode n:
+                WriteSpanAnchor(writer, n.Id);
                 writer.WriteStartElement("emphasis", DocBookNs);
                 writer.WriteAttributeString("role", "strong");
                 // [.role]*text* / *[.role]text*: asciidoctor wraps inner text in
@@ -1229,13 +1230,16 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 break;
 
             case EmphasisInlineNode n:
+                WriteSpanAnchor(writer, n.Id);
                 writer.WriteStartElement("emphasis", DocBookNs);
                 RenderInlinesMaybeWrappedInPhrase(writer, n.Children, n.Roles, context);
                 writer.WriteEndElement();
                 break;
 
             case MonospaceInlineNode n:
+                WriteSpanAnchor(writer, n.Id);
                 writer.WriteStartElement("literal", DocBookNs);
+                if (n.Roles is { Count: > 0 }) writer.WriteAttributeString("role", string.Join(" ", n.Roles));
                 RenderInlines(writer, n.Children, context);
                 writer.WriteEndElement();
                 break;
@@ -1353,6 +1357,11 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 writer.WriteStartElement("inlineequation", DocBookNs);
                 WriteEquation(writer, n.Content, n.StemType);
                 writer.WriteEndElement();
+                break;
+
+            case HighlightInlineNode n when n.Id is not null || n.Roles is { Count: > 0 }:
+                WriteSpanAnchor(writer, n.Id);
+                RenderInlinesMaybeWrappedInPhrase(writer, n.Children, n.Roles, context);
                 break;
 
             case HighlightInlineNode n:
@@ -1825,6 +1834,14 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 writer.WriteString(node.Content);
                 break;
         }
+    }
+
+    private static void WriteSpanAnchor(XmlWriter writer, string? id)
+    {
+        if (id is null) return;
+        writer.WriteStartElement("anchor", DocBookNs);
+        writer.WriteAttributeString("xml", "id", XmlNs, id);
+        writer.WriteEndElement();
     }
 
     /// <summary>

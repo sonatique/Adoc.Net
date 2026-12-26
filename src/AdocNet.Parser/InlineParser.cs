@@ -29,6 +29,7 @@ internal static class InlineParser
         Emphasis = 2,
         Monospace = 4,
         Highlight = 8,
+        Quote = 16,
     }
 
     /// <summary>
@@ -145,7 +146,7 @@ internal static class InlineParser
     private static List<InlineNode> ParseInlines(
         string text, int startIndex, int endIndex,
         ActiveMarkers activeMarkers, bool doFormatting, bool doMacros, bool doReplacements, bool doPostReplacements,
-        bool doExperimental = false, IReadOnlyDictionary<string, string>? linkAttributes = null)
+        bool doExperimental, IReadOnlyDictionary<string, string>? linkAttributes)
     {
         if (_inlineDepth >= MaxInlineNestingDepth)
         {
@@ -181,11 +182,22 @@ internal static class InlineParser
         var nodes = new List<InlineNode>();
         var plain = new StringBuilder();
         int dropped = 0; // characters of the source that `plain` leaves out: backslashes, the marks of curly quotes
+        int unclosed = 0;                    // see FindSpan
+        int single = -1, quoted = -1;        // see FindSpan
+        int doubleEnd = -1, singleEnd = -1;  // where the open curly quotes end
+        int literal = -1, literalEnd = -1;   // the last mark of a text whose first one has a backslash
         int i = startIndex;
 
         while (i < endIndex)
         {
             char c = text[i];
+
+            if (i == literal)
+            {
+                plain.Append(text, i, literalEnd - i);
+                i = literalEnd;
+                continue;
+            }
 
             // ── Hard line break: " +" at a line end, or any line break under %hardbreaks ──
             if ((c == ' ' || c == '\n') && HardBreakEnd(text, i, endIndex) is var breakEnd and > 0)
@@ -204,23 +216,32 @@ internal static class InlineParser
             if (c == '\\' && i + 1 < endIndex)
             {
                 char next = text[i + 1];
-                if (doFormatting && (next == '*' || next == '_' || next == '`' || next == '^' || next == '~' || next == '#'))
+                if (doFormatting && IsSpanStart(next)
+                    && FindSpan(text, i + 1, startIndex, endIndex, activeMarkers, -1, false, ref unclosed, out var escaped))
                 {
-                    // Asciidoctor only consumes the backslash when the escaped
-                    // character would actually OPEN a formatting span at this
-                    // position. Check both: (a) the open boundary is valid, and
-                    // (b) a matching closer exists. Without (b), a lone \* at
-                    // closing position would incorrectly strip the backslash.
-                    bool wouldOpen = (i + 2 < endIndex && text[i + 2] == next)
-                        || (IsConstrainedOpenValid(text, i + 1, endIndex)
-                            && FindConstrainedClose(text, next, i + 2, endIndex) >= 0);
-                    if (wouldOpen)
+                    int mark = escaped.Start - 2;
+                    dropped++;
+                    i++;
+                    if (escaped.IsDoubled)
                     {
-                        plain.Append(next);
-                        dropped++;
-                        i += 2;
+                        single = mark; // \**x** leaves **x**, where *x* is still strong
                         continue;
                     }
+                    // \[role]*x*: the attributes are the text, *x* is strong
+                    if (next != '[') (literal, literalEnd) = (escaped.Close, escaped.End);
+                    int kept = next == '[' ? text.IndexOf(']', i) + 1 : i + 1;
+                    plain.Append(text, i, kept - i);
+                    i = kept;
+                    continue;
+                }
+                if (doFormatting && next == '\\' && i + 2 < endIndex && IsSpanStart(text[i + 2])
+                    && FindSpan(text, i + 2, startIndex, endIndex, activeMarkers, -1, false, ref unclosed, out escaped) && escaped.IsDoubled)
+                {
+                    (literal, literalEnd) = (escaped.Close, escaped.End);
+                    plain.Append(text, i + 2, escaped.Start - i - 2);
+                    dropped += 2;
+                    i = escaped.Start;
+                    continue;
                 }
                 if (doFormatting && (next == '+' || next == '<' && i + 2 < endIndex && text[i + 2] == '<'))
                 {
@@ -421,7 +442,7 @@ internal static class InlineParser
                                 var doSubReplacements = subs.HasFlag(SubstitutionKind.Replacements);
                                 var doSubPostReplacements = subs.HasFlag(SubstitutionKind.PostReplacements);
                                 var children = ParseInlines(content, 0, content.Length,
-                                    ActiveMarkers.None, doSubFormatting, doSubMacros, doSubReplacements, doSubPostReplacements);
+                                    ActiveMarkers.None, doSubFormatting, doSubMacros, doSubReplacements, doSubPostReplacements, doExperimental, linkAttributes);
                                 nodes.AddRange(children);
                             }
                             else
@@ -452,7 +473,7 @@ internal static class InlineParser
             // ── Footnote macro: footnote:[text], footnote:id[text], footnote:id[] ─
             if (doMacros && c == 'f')
             {
-                if (TryParseFootnoteMacro(text, i, endIndex, doFormatting, doMacros, doReplacements, doPostReplacements, out var footnoteNode, out var fnEnd))
+                if (TryParseFootnoteMacro(text, i, endIndex, doFormatting, doMacros, doReplacements, doPostReplacements, doExperimental, linkAttributes, out var footnoteNode, out var fnEnd))
                 {
                     int nodeStart = i;
                     FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
@@ -639,423 +660,193 @@ internal static class InlineParser
                 }
             }
 
-            // ── Unconstrained strong: **content** ────────────────────────────
-            if (doFormatting && c == '*' && i + 1 < endIndex && text[i + 1] == '*'
-                && !activeMarkers.HasFlag(ActiveMarkers.Strong))
+            // ── The end of a curly quote ─────────────────────────────────────
+            if (i == doubleEnd || i == singleEnd)
             {
-                int close = text.IndexOf("**", i + 2, StringComparison.Ordinal);
-                if (close > i + 2 && close + 2 <= endIndex)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 2, close,
-                        activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 2;
-                    nodes.Add(new StrongInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
+                plain.Append(i == doubleEnd ? '\u201D' : '\u2019');
+                dropped++;
+                i = quoted = i + 2;
+                continue;
             }
 
-            // ── Constrained strong: *content* ───────────────────────────────
-            if (doFormatting && c == '*' && !activeMarkers.HasFlag(ActiveMarkers.Strong)
-                && IsConstrainedOpenValid(text, i, endIndex))
+            // ── Formatted text: *strong*, _emphasis_, `mono`, #mark#, ^super^, ~sub~, "`quotes`", with or without [attributes] ──
+            if (doFormatting && IsSpanStart(c) && !(c == '"' && i < doubleEnd) && !(c == '\'' && i < singleEnd)
+                && FindSpan(text, i, startIndex, endIndex, activeMarkers, single, i == quoted, ref unclosed, out var span))
             {
-                int close = FindConstrainedClose(text, '*', i + 1, endIndex);
-                if (close > i + 1)
+                var (id, roles) = SpanAttributes(span.Attributes);
+                bool styled = id is not null || roles is not null;
+                if (span.Marker == ActiveMarkers.Quote && !styled)
                 {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 1, close,
-                        activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 1;
-                    nodes.Add(new StrongInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
+                    // The quote is a part of the plain text around it.
+                    plain.Append(c == '"' ? '\u201C' : '\u2018');
+                    dropped++;
+                    if (c == '"') doubleEnd = span.Close;
+                    else singleEnd = span.Close;
+                    i = quoted = span.Start;
                     continue;
                 }
-            }
 
-            // ── Unconstrained emphasis: __content__ ─────────────────────────
-            // Emphasis nests legitimately inside monospace (`` `_x_` `` →
-            // <code><em>x</em></code> in Asciidoctor); snake_case inside code
-            // is already protected by the constrained word-boundary rule, so
-            // no Monospace guard is needed here.
-            if (doFormatting && c == '_' && i + 1 < endIndex && text[i + 1] == '_'
-                && !activeMarkers.HasFlag(ActiveMarkers.Emphasis))
-            {
-                int close = text.IndexOf("__", i + 2, StringComparison.Ordinal);
-                if (close > i + 2 && close + 2 <= endIndex)
+                FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
+                char mark = text[span.Start - 1];
+                InlineNode node;
+                if (mark is '^' or '~')
                 {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 2, close,
-                        activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 2;
-                    nodes.Add(new EmphasisInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
+                    var content = text[span.Start..span.Close];
+                    var range = RangeWithin(text, span.Start - 1, span.End);
+                    node = mark == '^'
+                        ? new SuperscriptInlineNode { Content = content, Source = range }
+                        : new SubscriptInlineNode { Content = content, Source = range };
+                    if (styled) node = new HighlightInlineNode { Children = new List<InlineNode> { node }, Id = id, Roles = roles };
                 }
-            }
-
-            // ── Constrained emphasis: _content_ ─────────────────────────────
-            // (No Monospace guard — see the unconstrained branch above.)
-            if (doFormatting && c == '_' && !activeMarkers.HasFlag(ActiveMarkers.Emphasis)
-                && IsConstrainedOpenValid(text, i, endIndex))
-            {
-                int close = FindConstrainedClose(text, '_', i + 1, endIndex);
-                if (close > i + 1)
+                else
                 {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 1, close,
-                        activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 1;
-                    nodes.Add(new EmphasisInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Curly double quotes: "`text`" ──────────────────────────────
-            if (doFormatting && c == '"' && i + 1 < endIndex && text[i + 1] == '`')
-            {
-                // Look for closing `"
-                int scan = i + 2;
-                while (scan + 1 < endIndex)
-                {
-                    if (text[scan] == '`' && text[scan + 1] == '"')
+                    // a doubled mark can hold a single one of its kind
+                    var children = ParseInlines(text, span.Start, span.Close,
+                        span.IsDoubled || span.Marker == ActiveMarkers.Quote ? activeMarkers : activeMarkers | span.Marker,
+                        doFormatting, doMacros, doReplacements, doPostReplacements, doExperimental, linkAttributes);
+                    switch (span.Marker)
                     {
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                        plain.Append('\u201c');
-                        var inner = text[(i + 2)..scan];
-                        plain.Append(inner);
-                        plain.Append('\u201d');
-                        dropped += 2;
-                        i = scan + 2;
-                        goto nextChar;
-                    }
-                    scan++;
-                }
-            }
-
-            // ── Curly single quotes: '`text`' ──────────────────────────────
-            if (doFormatting && c == '\'' && i + 1 < endIndex && text[i + 1] == '`')
-            {
-                int scan = i + 2;
-                while (scan + 1 < endIndex)
-                {
-                    if (text[scan] == '`' && text[scan + 1] == '\'')
-                    {
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                        plain.Append('\u2018');
-                        var inner = text[(i + 2)..scan];
-                        plain.Append(inner);
-                        plain.Append('\u2019');
-                        dropped += 2;
-                        i = scan + 2;
-                        goto nextChar;
-                    }
-                    scan++;
-                }
-            }
-
-            // ── Unconstrained monospace: ``content`` ──────────────────────────
-            if (doFormatting && c == '`' && i + 1 < endIndex && text[i + 1] == '`'
-                && !activeMarkers.HasFlag(ActiveMarkers.Monospace))
-            {
-                int close = text.IndexOf("``", i + 2, StringComparison.Ordinal);
-                if (close > i + 2 && close + 2 <= endIndex)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 2, close,
-                        activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 2;
-                    nodes.Add(new MonospaceInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Monospace: `content` ──────────────────────────────────────────
-            if (doFormatting && c == '`' && !activeMarkers.HasFlag(ActiveMarkers.Monospace)
-                && IsConstrainedOpenValid(text, i, endIndex))
-            {
-                int close = FindConstrainedClose(text, '`', i + 1, endIndex);
-                if (close > i + 1)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 1, close,
-                        activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 1;
-                    nodes.Add(new MonospaceInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Superscript: ^content^ ────────────────────────────────────────
-            if (doFormatting && c == '^')
-            {
-                int close = IndexOf(text, '^', i + 1, endIndex);
-                if (close > i + 1)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var content = text[(i + 1)..close];
-                    i = close + 1;
-                    nodes.Add(new SuperscriptInlineNode { Content = content, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Subscript: ~content~ ──────────────────────────────────────────
-            if (doFormatting && c == '~')
-            {
-                int close = IndexOf(text, '~', i + 1, endIndex);
-                if (close > i + 1)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var content = text[(i + 1)..close];
-                    i = close + 1;
-                    nodes.Add(new SubscriptInlineNode { Content = content, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Custom span roles/id: [.role]#text#, [#id]#text#, [#id.role]#text#, [.role]*text*, etc. ───
-            if (doFormatting && c == '[' && i + 2 < endIndex && (text[i + 1] == '.' || text[i + 1] == '#'))
-            {
-                int closeBracket = text.IndexOf(']', i + 2);
-                if (closeBracket > i + 2 && closeBracket + 1 < endIndex)
-                {
-                    char marker = text[closeBracket + 1];
-                    if (marker == '#' && !activeMarkers.HasFlag(ActiveMarkers.Highlight))
-                    {
-                        // Parse id and roles from [#id.role1.role2] or [.role1.role2]
-                        var attrStr = text[(i + 1)..closeBracket];
-                        string? spanId = null;
-                        List<string> roles;
-                        if (attrStr.StartsWith("#", StringComparison.Ordinal))
-                        {
-                            // Extract id: everything from # to the first . or end
-                            int dotPos = attrStr.IndexOf('.', 1);
-                            if (dotPos > 0)
-                            {
-                                spanId = attrStr[1..dotPos];
-                                roles = attrStr[dotPos..].Split('.', StringSplitOptions.RemoveEmptyEntries).ToList();
-                            }
-                            else
-                            {
-                                spanId = attrStr[1..];
-                                roles = new List<string>();
-                            }
-                        }
-                        else
-                        {
-                            roles = attrStr.Split('.', StringSplitOptions.RemoveEmptyEntries).ToList();
-                        }
-                        if (roles.Count > 0 || spanId is not null)
-                        {
-                            int contentStart;
-                            int close;
-                            bool isUnconstrained = closeBracket + 2 < endIndex && text[closeBracket + 2] == '#';
-                            if (isUnconstrained)
-                            {
-                                // [#id.role]##content##
-                                contentStart = closeBracket + 3;
-                                close = text.IndexOf("##", contentStart, StringComparison.Ordinal);
-                                if (close > contentStart && close + 2 <= endIndex)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 2;
-                                    nodes.Add(new HighlightInlineNode { Children = children, Roles = roles, Id = spanId, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                            else
-                            {
-                                // [#id.role]#content#
-                                contentStart = closeBracket + 2;
-                                close = IndexOf(text, '#', contentStart, endIndex);
-                                if (close > contentStart)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 1;
-                                    nodes.Add(new HighlightInlineNode { Children = children, Roles = roles, Id = spanId, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                    else if (marker == '*' && !activeMarkers.HasFlag(ActiveMarkers.Strong))
-                    {
-                        var rolesStr = text[(i + 1)..closeBracket];
-                        var roles = rolesStr.Split('.', StringSplitOptions.RemoveEmptyEntries).ToList();
-                        if (roles.Count > 0)
-                        {
-                            bool isUnconstrained = closeBracket + 2 < endIndex && text[closeBracket + 2] == '*';
-                            if (isUnconstrained)
-                            {
-                                int contentStart = closeBracket + 3;
-                                int close = text.IndexOf("**", contentStart, StringComparison.Ordinal);
-                                if (close > contentStart && close + 2 <= endIndex)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 2;
-                                    nodes.Add(new StrongInlineNode { Children = children, Roles = roles, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                            else
-                            {
-                                int contentStart = closeBracket + 2;
-                                int close = IndexOf(text, '*', contentStart, endIndex);
-                                if (close > contentStart)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Strong, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 1;
-                                    nodes.Add(new StrongInlineNode { Children = children, Roles = roles, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                    else if (marker == '_' && !activeMarkers.HasFlag(ActiveMarkers.Emphasis)
-                             && !activeMarkers.HasFlag(ActiveMarkers.Monospace))
-                    {
-                        var rolesStr = text[(i + 1)..closeBracket];
-                        var roles = rolesStr.Split('.', StringSplitOptions.RemoveEmptyEntries).ToList();
-                        if (roles.Count > 0)
-                        {
-                            bool isUnconstrained = closeBracket + 2 < endIndex && text[closeBracket + 2] == '_';
-                            if (isUnconstrained)
-                            {
-                                int contentStart = closeBracket + 3;
-                                int close = text.IndexOf("__", contentStart, StringComparison.Ordinal);
-                                if (close > contentStart && close + 2 <= endIndex)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 2;
-                                    nodes.Add(new EmphasisInlineNode { Children = children, Roles = roles, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                            else
-                            {
-                                int contentStart = closeBracket + 2;
-                                int close = IndexOf(text, '_', contentStart, endIndex);
-                                if (close > contentStart)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Emphasis, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 1;
-                                    nodes.Add(new EmphasisInlineNode { Children = children, Roles = roles, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                    else if (marker == '`' && !activeMarkers.HasFlag(ActiveMarkers.Monospace))
-                    {
-                        var rolesStr = text[(i + 1)..closeBracket];
-                        var roles = rolesStr.Split('.', StringSplitOptions.RemoveEmptyEntries).ToList();
-                        if (roles.Count > 0)
-                        {
-                            bool isUnconstrained = closeBracket + 2 < endIndex && text[closeBracket + 2] == '`';
-                            if (isUnconstrained)
-                            {
-                                int contentStart = closeBracket + 3;
-                                int close = text.IndexOf("``", contentStart, StringComparison.Ordinal);
-                                if (close > contentStart && close + 2 <= endIndex)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 2;
-                                    nodes.Add(new MonospaceInlineNode { Children = children, Roles = roles, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                            else
-                            {
-                                int contentStart = closeBracket + 2;
-                                int close = IndexOf(text, '`', contentStart, endIndex);
-                                if (close > contentStart)
-                                {
-                                    int nodeStart = i;
-                                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                                    var children = ParseInlines(text, contentStart, close,
-                                        activeMarkers | ActiveMarkers.Monospace, doFormatting, doMacros, doReplacements, doPostReplacements);
-                                    i = close + 1;
-                                    nodes.Add(new MonospaceInlineNode { Children = children, Roles = roles, Source = RangeWithin(text, nodeStart, i) });
-                                    continue;
-                                }
-                            }
-                        }
+                        case ActiveMarkers.Strong: node = new StrongInlineNode { Children = children, Id = id, Roles = roles }; break;
+                        case ActiveMarkers.Emphasis: node = new EmphasisInlineNode { Children = children, Id = id, Roles = roles }; break;
+                        case ActiveMarkers.Monospace: node = new MonospaceInlineNode { Children = children, Id = id, Roles = roles }; break;
+                        case ActiveMarkers.Quote:
+                            bool twice = text[span.Start - 2] == '"';
+                            children.Insert(0, new TextInlineNode { Value = twice ? "\u201C" : "\u2018" });
+                            children.Add(new TextInlineNode { Value = twice ? "\u201D" : "\u2019" });
+                            goto default;
+                        default: node = new HighlightInlineNode { Children = children, Id = id, Roles = roles }; break;
                     }
                 }
-            }
-
-            // ── Unconstrained highlight: ##content## ────────────────────────
-            if (doFormatting && c == '#' && i + 1 < endIndex && text[i + 1] == '#'
-                && !activeMarkers.HasFlag(ActiveMarkers.Highlight))
-            {
-                int close = text.IndexOf("##", i + 2, StringComparison.Ordinal);
-                if (close > i + 2 && close + 2 <= endIndex)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 2, close,
-                        activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 2;
-                    nodes.Add(new HighlightInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Constrained highlight: #content# ───────────────────────────
-            // Boundary-checked like *, _, `: opening # must not be preceded by a word char
-            // and must not be followed by whitespace; closing # must not be preceded by whitespace
-            // and must not be followed by a word char. This prevents matching across e.g.
-            // javadoc:foo[Bar#baz] or User#name where # appears mid-word.
-            if (doFormatting && c == '#' && !activeMarkers.HasFlag(ActiveMarkers.Highlight)
-                && IsConstrainedOpenValid(text, i, endIndex))
-            {
-                int close = FindConstrainedClose(text, '#', i + 1, endIndex);
-                if (close > i + 1)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var children = ParseInlines(text, i + 1, close,
-                        activeMarkers | ActiveMarkers.Highlight, doFormatting, doMacros, doReplacements, doPostReplacements);
-                    i = close + 1;
-                    nodes.Add(new HighlightInlineNode { Children = children, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
+                node.Source = RangeWithin(text, i, span.End);
+                nodes.Add(node);
+                i = span.End;
+                continue;
             }
 
             plain.Append(c);
             i++;
-            nextChar:;
         }
 
         FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
         return nodes;
+    }
+
+    /// <summary>Formatted text: what stands in the brackets before its mark, and where its content and its last mark end.</summary>
+    private readonly record struct Span(ActiveMarkers Marker, string? Attributes, int Start, int Close, int End)
+    {
+        public bool IsDoubled => End - Close == 2 && Marker != ActiveMarkers.Quote;
+    }
+
+    private static bool IsSpanStart(char c) => c is '*' or '_' or '`' or '#' or '^' or '~' or '"' or '\'' or '[';
+
+    /// <summary>
+    /// Finds the formatted text that opens at <paramref name="i"/>, by the rules of Asciidoctor's patterns: a doubled
+    /// mark can stand anywhere, a single one has to stand free of words, and attributes can come before both.
+    /// <paramref name="single"/> is where a backslash was taken out before a doubled mark, so that only a single one
+    /// can open there; <paramref name="quoted"/> says that a curly quote stands right before <paramref name="i"/>.
+    /// Marks without another end are kept in <paramref name="unclosed"/>, and not looked for again in the same range.
+    /// </summary>
+    private static bool FindSpan(string text, int i, int startIndex, int endIndex, ActiveMarkers active,
+        int single, bool quoted, ref int unclosed, out Span span)
+    {
+        span = default;
+        int mark = i;
+        string? attributes = null;
+        if (text[i] == '[')
+        {
+            int bracket = i + 1 < endIndex ? text.IndexOf(']', i + 1, endIndex - i - 1) : -1;
+            if (bracket <= i + 1 || bracket + 1 >= endIndex) return false;
+            attributes = text[(i + 1)..bracket];
+            mark = bracket + 1;
+        }
+
+        char c = text[mark];
+        char next = mark + 1 < endIndex ? text[mark + 1] : '\0';
+        if (c is '^' or '~')
+        {
+            for (int j = mark + 1; j < endIndex && !char.IsWhiteSpace(text[j]); j++)
+            {
+                if (j == mark + 1 || text[j] != c) continue;
+                span = new Span(ActiveMarkers.None, attributes, mark + 1, j, j + 1);
+                return true;
+            }
+            return false;
+        }
+
+        var marker = c switch
+        {
+            '*' => ActiveMarkers.Strong,
+            '_' => ActiveMarkers.Emphasis,
+            '`' => ActiveMarkers.Monospace,
+            '#' => ActiveMarkers.Highlight,
+            '"' or '\'' when next == '`' => ActiveMarkers.Quote,
+            _ => ActiveMarkers.None,
+        };
+        if (marker == ActiveMarkers.None || active.HasFlag(marker)) return false;
+
+        int seen = (int)marker << (c == '"' ? 1 : 0);
+        if (next == c && mark != single && (unclosed & seen << 8) == 0)
+        {
+            for (int j = mark + 3; j + 1 < endIndex; j++)
+            {
+                if (text[j] != c || text[j + 1] != c) continue;
+                if (text[mark + 2] == c && j + 2 < endIndex && text[j + 2] == c) j++; // ***x*** is **(*x*)**
+                span = new Span(marker, attributes, mark + 2, j, j + 2);
+                return true;
+            }
+            unclosed |= seen << 8;
+        }
+
+        // What Asciidoctor has made of the text by then decides: it looks for strong text first and for marked
+        // text last, and "<" is "&lt;" and a curly quote "&#8220;" in it.
+        int first = mark == single && text[i - 1] == '\\' ? i - 2 : i - 1;
+        char before = first < 0 || i == startIndex && c == '#' ? '\0' : text[first];
+        if (IsWordChar(before) || before is ';' or ':' or '}' or '<' or '>' or '&'
+            || quoted && c != '*'
+            || c is '`' or '\'' && before == '`' || c == '`' && before is '"' or '\'')
+            return false;
+
+        int size = marker == ActiveMarkers.Quote ? 2 : 1;
+        int start = mark + size;
+        if (start >= endIndex || char.IsWhiteSpace(text[start]) || (unclosed & seen) != 0) return false;
+        int limit = c == '#' ? endIndex : text.Length;
+        for (int j = start + 1; j + size <= endIndex; j++)
+        {
+            if (text[j] != (size == 2 ? '`' : c) || size == 2 && text[j + 1] != c || char.IsWhiteSpace(text[j - 1])) continue;
+            char after = j + size < limit ? text[j + size] : '\0';
+            if (IsWordChar(after) || c == '`' && after is '"' or '\'' or '`') continue;
+            span = new Span(marker, attributes, start, j, j + size);
+            return true;
+        }
+        unclosed |= seen;
+        return false;
+    }
+
+    /// <summary>
+    /// The id and the roles in the brackets before formatted text: <c>#id.role1.role2</c>, or else a role.
+    /// Only what stands before a comma counts.
+    /// </summary>
+    private static (string? Id, IReadOnlyList<string>? Roles) SpanAttributes(string? list)
+    {
+        if (list is null) return default;
+        int comma = list.IndexOf(',');
+        if (comma >= 0) list = list[..comma];
+        list = list.Trim();
+        string? id = null;
+        if (list.Length > 0 && list[0] is '.' or '#')
+        {
+            int hash = list.IndexOf('#');
+            if (hash >= 0)
+            {
+                int dot = list.IndexOf('.', hash);
+                if (dot < 0) dot = list.Length;
+                id = dot > hash + 1 ? list[(hash + 1)..dot] : null;
+                list = list[..hash] + list[dot..];
+            }
+            list = list.Replace('.', ' ');
+        }
+        var roles = list.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return (id, roles.Length > 0 ? roles : null);
     }
 
     /// <summary>
@@ -1453,6 +1244,7 @@ internal static class InlineParser
     /// </summary>
     private static bool TryParseFootnoteMacro(
         string text, int pos, int endIndex, bool doFormatting, bool doMacros, bool doReplacements, bool doPostReplacements,
+        bool doExperimental, IReadOnlyDictionary<string, string>? linkAttributes,
         out FootnoteInlineNode node, out int endPos)
     {
         node = null!;
@@ -1495,7 +1287,7 @@ internal static class InlineParser
         {
             // Anonymous or named with text
             var inlines = ParseInlines(bracketContent, 0, bracketContent.Length,
-                ActiveMarkers.None, doFormatting, doMacros, doReplacements, doPostReplacements);
+                ActiveMarkers.None, doFormatting, doMacros, doReplacements, doPostReplacements, doExperimental, linkAttributes);
             node = new FootnoteInlineNode { Id = id, Text = bracketContent, Inlines = inlines };
         }
 

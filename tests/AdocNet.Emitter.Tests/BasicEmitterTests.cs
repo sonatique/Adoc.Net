@@ -113,6 +113,14 @@ public class BasicEmitterTests
     }
 
     [Test]
+    public void Ids_and_roles_round_trip()
+    {
+        const string source = "[#i.r]*a* [#j]_b_ [.r]`c` [#k]#d#";
+        AssertRoundTrip(source);
+        Assert.That(ParseAndEmit(source), Does.Contain(source));
+    }
+
+    [Test]
     public void Inline_passthrough_round_trips()
     {
         AssertRoundTrip("A +++<raw>html</raw>+++ run.");

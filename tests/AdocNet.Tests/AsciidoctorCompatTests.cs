@@ -354,4 +354,28 @@ public class AsciidoctorCompatTests
     [TestCase("-- *one* -- two --*three*-- four --",
         "<div class='paragraph'><p> — <strong>one</strong> — two --<strong>three</strong>-- four — </p></div>")]
     public void Dashes_apostrophes_and_character_references_are_replaced(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[#id.role]*x* [#only]#mark# [big]#large# [.a.b]_em_ [x,y]`code` [.a,b]#z# [ .a ]#z# [#i]`c`",
+        "<div class='paragraph'><p><strong class='role' id='id'>x</strong> <span id='only'>mark</span> <span class='big'>large</span> <em class='a b'>em</em> <code class='x'>code</code> <span class='a'>z</span> <span class='a'>z</span> <code id='i'>c</code></p></div>")]
+    [TestCase("a[big]#large# b[big]##large##s c:[big]#large# [.r.s#i]_x_ [.r]#a.b# d#",
+        "<div class='paragraph'><p>a[big]<mark>large</mark> b<span class='big'>large</span>s c:[big]<mark>large</mark> <em class='r s' id='i'>x</em> <span class='r'>a.b</span> d#</p></div>")]
+    [TestCase("[.r]\"`quoted`\" and [.r]'`q`' x",
+        "<div class='paragraph'><p><span class='r'>“quoted”</span> and <span class='r'>‘q’</span> x</p></div>")]
+    public void Attributes_before_a_mark_set_the_id_and_the_roles(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("note:*a* a;*a* }*a* >*a* <*a* &*a* &#a# \"`_a_ *b*`\" '`a \"`b`\" c`'",
+        "<div class='paragraph'><p>note:*a* a;*a* }*a* &gt;*a* &lt;*a* &amp;*a* &amp;#a# “_a_ <strong>b</strong>” ‘a “b” c’</p></div>")]
+    [TestCase("`a`\" and \"`a and `a`b and '`a, _a *b*_ and _#a#_ and #a_b#",
+        "<div class='paragraph'><p>`a`' and '`a and `a`b and '`a, <em>a *b*</em> and <em><mark>a</mark></em> and <mark>a_b</mark></p></div>")]
+    [TestCase("x^2^ and x^a b^ and H~2~O and H~a b~ and ***a*** and *a* b*",
+        "<div class='paragraph'><p>x<sup>2</sup> and x^a b^ and H<sub>2</sub>O and H~a b~ and <strong><strong>a</strong></strong> and <strong>a</strong> b*</p></div>")]
+    public void A_single_mark_stands_free(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("\\*x* \\**x** \\\\**x** a\\**x** \\[.r]*x* \\\\*x* \\* a \\_x_ \\__x__ \\`x` \\``x`` \\#x# \\##x## \\^x^ \\~x~ \\\"`x`\" \\*a _b_* c",
+        "<div class='paragraph'><p>*x* <strong>*x</strong>* **x** a*<strong>x</strong>* [.r]<strong>x</strong> \\*x* \\* a _x_ <em>_x_</em> `x` <code>`x`</code> #x# <mark>#x</mark># ^x^ ~x~ '`x`' *a <em>b</em>* c</p></div>")]
+    public void A_backslash_keeps_a_mark_as_written(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase(":experimental:\n\n*kbd:[F1]* and _btn:[OK]_",
+        "<div class='paragraph'><p><strong><kbd>F1</kbd></strong> and <em><b class='button'>OK</b></em></p></div>")]
+    public void A_macro_in_a_formatted_text_knows_the_document(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

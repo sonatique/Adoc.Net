@@ -696,6 +696,16 @@ internal sealed class EpubChapterRenderer
         foreach (var n in inlines) RenderInline(sb, n);
     }
 
+    private void RenderSpan(StringBuilder sb, string tag, string? id, IReadOnlyList<string>? roles, IReadOnlyList<InlineNode> children)
+    {
+        sb.Append('<').Append(tag);
+        if (id is not null) sb.Append(" id=\"").Append(EscapeXmlAttr(id)).Append('"');
+        if (roles is { Count: > 0 }) sb.Append(" class=\"").Append(EscapeXmlAttr(string.Join(" ", roles))).Append('"');
+        sb.Append('>');
+        RenderInlines(sb, children);
+        sb.Append("</").Append(tag).Append('>');
+    }
+
     private void RenderInline(StringBuilder sb, InlineNode node)
     {
         switch (node)
@@ -706,19 +716,11 @@ internal sealed class EpubChapterRenderer
             // Asciidoctor-epub3 uses <strong>/<em> (semantic) for the standard
             // *bold* / _italic_ markup. The presentational <b>/<i> are reserved
             // for specific role-class markers (b.button for btn:[], etc.).
-            case StrongInlineNode n: sb.Append("<strong>"); RenderInlines(sb, n.Children); sb.Append("</strong>"); break;
-            case EmphasisInlineNode n: sb.Append("<em>"); RenderInlines(sb, n.Children); sb.Append("</em>"); break;
-            case MonospaceInlineNode n:
-                sb.Append("<code class=\"literal\">");
-                RenderInlines(sb, n.Children);
-                sb.Append("</code>");
-                break;
-            case HighlightInlineNode { Roles.Count: > 0 } n:
-                sb.Append("<span class=\"").Append(EscapeXmlAttr(string.Join(" ", n.Roles))).Append("\">");
-                RenderInlines(sb, n.Children);
-                sb.Append("</span>");
-                break;
-            case HighlightInlineNode n: sb.Append("<mark>"); RenderInlines(sb, n.Children); sb.Append("</mark>"); break;
+            case StrongInlineNode n: RenderSpan(sb, "strong", n.Id, n.Roles, n.Children); break;
+            case EmphasisInlineNode n: RenderSpan(sb, "em", n.Id, n.Roles, n.Children); break;
+            case MonospaceInlineNode n: RenderSpan(sb, "code", n.Id, ["literal", .. n.Roles ?? []], n.Children); break;
+            case HighlightInlineNode { Id: null, Roles: null or { Count: 0 } } n: RenderSpan(sb, "mark", null, null, n.Children); break;
+            case HighlightInlineNode n: RenderSpan(sb, "span", n.Id, n.Roles, n.Children); break;
             case SuperscriptInlineNode n: sb.Append("<sup>"); EscapeXmlTo(sb, n.Content); sb.Append("</sup>"); break;
             case SubscriptInlineNode n: sb.Append("<sub>"); EscapeXmlTo(sb, n.Content); sb.Append("</sub>"); break;
             case PassthroughInlineNode n: sb.Append(n.Content); break;

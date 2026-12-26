@@ -74,6 +74,17 @@ public class CrossRendererTests
     }
 
     [Test]
+    public void Ids_and_roles_of_formatted_text_reach_every_format()
+    {
+        var doc = ParseDoc("[#i.r]*a* [.r]#b# [#j]#c# [.r]`d` #e#");
+
+        Assert.That(new DocBookRenderer().RenderToString(doc), Does.Contain("<anchor xml:id=\"i\" /><emphasis role=\"strong\"><phrase role=\"r\">a</phrase></emphasis> "
+            + "<phrase role=\"r\">b</phrase> <anchor xml:id=\"j\" />c <literal role=\"r\">d</literal> <emphasis role=\"marked\">e</emphasis>"));
+        Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain("<strong id=\"i\" class=\"r\">a</strong> <span class=\"r\">b</span> "
+            + "<span id=\"j\">c</span> <code class=\"r\">d</code> <mark>e</mark>"));
+    }
+
+    [Test]
     public void Callout_lists_reach_every_format()
     {
         var doc = ParseDoc("----\na <1>\nb <2>\nc <1>\n----\n<1> One\n<2> Two\n\nText.\n\n<.> Own\n+\nMore.");

@@ -51,9 +51,15 @@ public sealed partial class RevealjsRenderer
     /// present. Used by strong/emphasis/monospace to propagate [.role]…[/role]
     /// span roles (e.g. [.term]*target* → &lt;strong class="term"&gt;).
     /// </summary>
-    private static void AppendInlineWithRoles(StringBuilder sb, string tagName, IReadOnlyList<string>? roles)
+    private static void AppendInlineWithRoles(StringBuilder sb, string tagName, string? id, IReadOnlyList<string>? roles)
     {
         sb.Append('<').Append(tagName);
+        if (id is not null)
+        {
+            sb.Append(" id=\"");
+            EscapeTo(sb, id);
+            sb.Append('"');
+        }
         if (roles is { Count: > 0 })
         {
             sb.Append(" class=\"");
@@ -169,17 +175,17 @@ public sealed partial class RevealjsRenderer
                 EscapeTo(sb, n.Value);
                 break;
             case StrongInlineNode n:
-                AppendInlineWithRoles(sb, "strong", n.Roles);
+                AppendInlineWithRoles(sb, "strong", n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
                 sb.Append("</strong>");
                 break;
             case EmphasisInlineNode n:
-                AppendInlineWithRoles(sb, "em", n.Roles);
+                AppendInlineWithRoles(sb, "em", n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
                 sb.Append("</em>");
                 break;
             case MonospaceInlineNode n:
-                AppendInlineWithRoles(sb, "code", n.Roles);
+                AppendInlineWithRoles(sb, "code", n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
                 sb.Append("</code>");
                 break;
@@ -218,9 +224,10 @@ public sealed partial class RevealjsRenderer
                 sb.Append("</a>");
                 break;
             case HighlightInlineNode n:
-                sb.Append("<mark>");
+                var tag = n.Id is null && n.Roles is not { Count: > 0 } ? "mark" : "span";
+                AppendInlineWithRoles(sb, tag, n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
-                sb.Append("</mark>");
+                sb.Append("</").Append(tag).Append('>');
                 break;
             case SuperscriptInlineNode n:
                 sb.Append("<sup>");

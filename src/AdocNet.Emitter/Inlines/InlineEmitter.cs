@@ -36,21 +36,21 @@ internal static class InlineEmitter
                 break;
 
             case StrongInlineNode strong:
-                EmitInlineRolePrefix(strong.Roles, ctx);
+                EmitInlineIdRolePrefix(strong.Id, strong.Roles, ctx);
                 ctx.Output.Append('*');
                 EmitAll(strong.Children, ctx);
                 ctx.Output.Append('*');
                 break;
 
             case EmphasisInlineNode em:
-                EmitInlineRolePrefix(em.Roles, ctx);
+                EmitInlineIdRolePrefix(em.Id, em.Roles, ctx);
                 ctx.Output.Append('_');
                 EmitAll(em.Children, ctx);
                 ctx.Output.Append('_');
                 break;
 
             case MonospaceInlineNode mono:
-                EmitInlineRolePrefix(mono.Roles, ctx);
+                EmitInlineIdRolePrefix(mono.Id, mono.Roles, ctx);
                 ctx.Output.Append('`');
                 EmitAll(mono.Children, ctx);
                 ctx.Output.Append('`');
@@ -194,18 +194,6 @@ internal static class InlineEmitter
         ctx.Output.Append(open);
         ctx.Output.Append(string.Join(", ", terms));
         ctx.Output.Append(close);
-    }
-
-    private static void EmitInlineRolePrefix(IReadOnlyList<string>? roles, EmitContext ctx)
-    {
-        if (roles is null || roles.Count == 0) return;
-        ctx.Output.Append('[');
-        for (int i = 0; i < roles.Count; i++)
-        {
-            ctx.Output.Append('.');
-            ctx.Output.Append(roles[i]);
-        }
-        ctx.Output.Append(']');
     }
 
     /// <summary>Ends a macro whose text began at <paramref name="start"/>, with the brackets in it escaped.</summary>

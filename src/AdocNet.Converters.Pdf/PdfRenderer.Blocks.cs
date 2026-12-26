@@ -1071,11 +1071,11 @@ public sealed partial class PdfRenderer
                 foreach (var child in highlight.Children)
                     AppendInlineSegments(segments, child, defaultFont, defaultFontSize, footnotes, background, isBold, isItalic, color);
                 for (int i = first; i < segments.Count; i++)
-                    segments[i] = highlight.Roles is { Count: > 0 } roles
+                    segments[i] = highlight.Id is not null || highlight.Roles is { Count: > 0 }
                         ? segments[i] with
                         {
-                            Underline = segments[i].Underline || roles.Contains("underline"),
-                            Strike = segments[i].Strike || roles.Contains("line-through"),
+                            Underline = segments[i].Underline || highlight.Roles?.Contains("underline") == true,
+                            Strike = segments[i].Strike || highlight.Roles?.Contains("line-through") == true,
                         }
                         : segments[i] with { Background = segments[i].Background ?? MarkBackground };
                 break;

@@ -42,90 +42,32 @@ public sealed partial class HtmlRenderer
                 break;
 
             case EmphasisInlineNode emphasis:
-                if (emphasis.Roles is { Count: > 0 })
-                {
-                    sb.Append("<em class=\"");
-                    AppendRoles(sb, emphasis.Roles);
-                    sb.Append("\">");
-                }
-                else
-                {
-                    sb.Append("<em>");
-                }
+                OpenSpan(sb, "em", emphasis.Id, emphasis.Roles);
                 foreach (var child in emphasis.Children)
                     RenderInline(sb, child, footnotes, state);
                 sb.Append("</em>");
                 break;
 
             case StrongInlineNode strong:
-                if (strong.Roles is { Count: > 0 })
-                {
-                    sb.Append("<strong class=\"");
-                    AppendRoles(sb, strong.Roles);
-                    sb.Append("\">");
-                }
-                else
-                {
-                    sb.Append("<strong>");
-                }
+                OpenSpan(sb, "strong", strong.Id, strong.Roles);
                 foreach (var child in strong.Children)
                     RenderInline(sb, child, footnotes, state);
                 sb.Append("</strong>");
                 break;
 
             case MonospaceInlineNode monospace:
-                if (monospace.Roles is { Count: > 0 })
-                {
-                    sb.Append("<code class=\"");
-                    AppendRoles(sb, monospace.Roles);
-                    sb.Append("\">");
-                }
-                else
-                {
-                    sb.Append("<code>");
-                }
+                OpenSpan(sb, "code", monospace.Id, monospace.Roles);
                 foreach (var child in monospace.Children)
                     RenderInline(sb, child, footnotes, state);
                 sb.Append("</code>");
                 break;
 
             case HighlightInlineNode highlight:
-                if (highlight.Roles is { Count: > 0 })
-                {
-                    sb.Append("<span class=\"");
-                    for (int r = 0; r < highlight.Roles.Count; r++)
-                    {
-                        if (r > 0) sb.Append(' ');
-                        EscapeTo(sb, highlight.Roles[r]);
-                    }
-                    sb.Append('"');
-                    if (highlight.Id is not null)
-                    {
-                        sb.Append(" id=\"");
-                        EscapeTo(sb, highlight.Id);
-                        sb.Append('"');
-                    }
-                    sb.Append('>');
-                    foreach (var child in highlight.Children)
-                        RenderInline(sb, child, footnotes, state);
-                    sb.Append("</span>");
-                }
-                else
-                {
-                    if (highlight.Id is not null)
-                    {
-                        sb.Append("<mark id=\"");
-                        EscapeTo(sb, highlight.Id);
-                        sb.Append("\">");
-                    }
-                    else
-                    {
-                        sb.Append("<mark>");
-                    }
-                    foreach (var child in highlight.Children)
-                        RenderInline(sb, child, footnotes, state);
-                    sb.Append("</mark>");
-                }
+                var highlightTag = highlight.Id is null && highlight.Roles is not { Count: > 0 } ? "mark" : "span";
+                OpenSpan(sb, highlightTag, highlight.Id, highlight.Roles);
+                foreach (var child in highlight.Children)
+                    RenderInline(sb, child, footnotes, state);
+                sb.Append("</").Append(highlightTag).Append('>');
                 break;
 
             case LinkInlineNode link:
@@ -389,6 +331,24 @@ public sealed partial class HtmlRenderer
                 // Hidden index term: renders nothing
                 break;
         }
+    }
+
+    private static void OpenSpan(StringBuilder sb, string tag, string? id, IReadOnlyList<string>? roles)
+    {
+        sb.Append('<').Append(tag);
+        if (id is not null)
+        {
+            sb.Append(" id=\"");
+            EscapeTo(sb, id);
+            sb.Append('"');
+        }
+        if (roles is { Count: > 0 })
+        {
+            sb.Append(" class=\"");
+            AppendRoles(sb, roles);
+            sb.Append('"');
+        }
+        sb.Append('>');
     }
 
     private void RenderInlineMacro(StringBuilder sb, InlineMacroNode macro, HtmlRenderState state)

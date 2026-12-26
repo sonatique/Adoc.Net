@@ -39,6 +39,11 @@ public class EpubChapterRendererTests
             Does.Contain("<p class=\"title\">One</p>").And.Contain("<p class=\"title\">Two</p>"));
 
     [Test]
+    public void Ids_and_roles_of_formatted_text_are_kept()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\n[#i.r]*a* [#j]#c# [.r]`d`"),
+            Does.Contain("<strong id=\"i\" class=\"r\">a</strong> <span id=\"j\">c</span> <code class=\"literal r\">d</code>"));
+
+    [Test]
     public void Sect1_renders_as_section_class_sect1_with_h1()
     {
         var html = RenderChapter("= Doc\n\n== First\n\nbody");

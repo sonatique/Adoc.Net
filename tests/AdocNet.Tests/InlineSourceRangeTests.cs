@@ -42,7 +42,7 @@ public class InlineSourceRangeTests
 
     [TestCase(@"a \*b* and \<<c>> _d_ e", "a *b* and <<c>> ", 1, 18)]
     [TestCase(@"_a_ b \_c_ d", " b _c_ d", 4, 12)]
-    [TestCase("_a_ \"`b`\" c", "\u201cb\u201d c", 5, 11)]
+    [TestCase("_a_ \"`b`\" c", " \u201cb\u201d c", 4, 11)]
     public void Text_with_escaped_marks_has_the_range_it_was_written_in(string source, string value, int from, int to)
     {
         var text = InlineParser.Parse(source).OfType<TextInlineNode>().Single(t => t.Value == value);

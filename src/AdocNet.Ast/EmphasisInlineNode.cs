@@ -11,6 +11,9 @@ public sealed class EmphasisInlineNode : InlineNode
     /// </summary>
     public IReadOnlyList<string>? Roles { get; init; }
 
+    /// <summary>Optional anchor ID from <c>[#id]_text_</c> shorthand syntax.</summary>
+    public string? Id { get; init; }
+
     /// <summary>
     /// Plain-text content extracted from children for backward compatibility.
     /// </summary>
@@ -26,6 +29,8 @@ public sealed class EmphasisInlineNode : InlineNode
     /// <inheritdoc />
     protected override int MixAdditionalState(int hash)
     {
+        if (Id is not null)
+            hash = FnvMixString(hash, Id);
         if (Roles is not null)
             for (int i = 0; i < Roles.Count; i++)
                 hash = FnvMixString(hash, Roles[i]);
