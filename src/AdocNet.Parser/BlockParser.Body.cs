@@ -377,12 +377,25 @@ internal static partial class BlockParser
         {
             var line = reader.Line;
             BlockNode? block = IsBreakLine(line, '<') ? new PageBreakNode()
-                : IsBreakLine(line, '\'') ? new ThematicBreakNode()
+                : IsBreakLine(line, '\'') || IsMarkdownBreak(line) ? new ThematicBreakNode()
                 : null;
             if (block is null) return false;
             block.Source = reader.Range(reader.Position, reader.Position);
             reader.Position++;
             into.Add(Describe(block, meta));
+            return true;
+        }
+
+        /// <summary><c>---</c>, <c>***</c> or <c>- - -</c>, indented by three spaces at most.</summary>
+        private static bool IsMarkdownBreak(string line)
+        {
+            int start = 0;
+            while (start < 4 && start < line.Length && line[start] == ' ') start++;
+            int length = line.Length - start;
+            if (start > 3 || length < 3 || length % 2 == 0 || line[start] is not ('-' or '*' or '_')) return false;
+            int step = (length - 1) / 2;
+            for (int i = 0; i < length; i++)
+                if (line[start + i] != (i % step == 0 ? line[start] : ' ')) return false;
             return true;
         }
 
@@ -510,13 +523,6 @@ internal static partial class BlockParser
         private bool ParseMarkdownQuote(LineReader reader, List<AstNode> into, BlockAttributes meta, string[] lines, int first)
         {
             if (!lines[0].StartsWith("> ", StringComparison.Ordinal)) return false;
-            int quoted = Array.FindIndex(lines, l => l != ">" && !l.StartsWith("> ", StringComparison.Ordinal));
-            if (quoted > 0)
-            {
-                // A line without > starts the next paragraph.
-                Array.Resize(ref lines, quoted);
-                reader.Position = first + quoted;
-            }
             var source = reader.Range(first, reader.Position - 1);
             var numbers = new int[lines.Length];
             for (int i = 0; i < lines.Length; i++)

@@ -114,7 +114,7 @@ internal static class AsciidocText
         new(@"^(?<esc>\+)$", Opts | RegexOptions.Multiline),
         new(@"^(?<esc><<<)", Opts | RegexOptions.Multiline),
         new(@"^(?<esc>''')", Opts | RegexOptions.Multiline),
-        new(@"^(?<esc>[.\-=_*/]{4,})$", Opts | RegexOptions.Multiline),
+        new(@"^(?<esc>[.\-=_*/]{3,})$", Opts | RegexOptions.Multiline),
         new(@"^\S+(?<esc>::)(?=\s|$)", Opts | RegexOptions.Multiline),
     };
 

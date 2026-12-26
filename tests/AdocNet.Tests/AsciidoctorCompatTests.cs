@@ -159,4 +159,16 @@ public class AsciidoctorCompatTests
     [TestCase("[#id.role]\n\n* one",
         "<div class='ulist role' id='id'><ul><li><p>one</p></li></ul></div>")]
     public void Blank_line_keeps_the_lines_above_a_block(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("> one\ntwo\n> three",
+        "<div class='quoteblock'><blockquote><div class='paragraph'><p>one\ntwo\nthree</p></div></blockquote></div>")]
+    [TestCase("> Quoted.\n> -- Author, Source",
+        "<div class='quoteblock'><blockquote><div class='paragraph'><p>Quoted.</p></div></blockquote><div class='attribution'>\n— Author<br><cite>Source</cite></div></div>")]
+    [TestCase("> * one\n> * two\n>\n> > nested",
+        "<div class='quoteblock'><blockquote><div class='ulist'><ul><li><p>one</p></li><li><p>two</p></li></ul></div><div class='quoteblock'><blockquote><div class='paragraph'><p>nested</p></div></blockquote></div></blockquote></div>")]
+    [TestCase("one\n\n---\n\ntwo\n\n***\n\n- - -\n\n* * *\n\n___",
+        "<div class='paragraph'><p>one</p></div><hr><div class='paragraph'><p>two</p></div><hr><hr><hr><hr>")]
+    [TestCase("'''\n<<<",
+        "<hr><div style='page-break-after: always;'></div>")]
+    public void Markdown_quote_and_breaks(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

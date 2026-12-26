@@ -197,13 +197,12 @@ public class DelimitedBlockParserTests
     }
 
     [Test]
-    public void Three_dash_delimiter_is_a_paragraph()
+    public void Three_dashes_are_a_break()
     {
-        // "---" (3 dashes) must not trigger block parsing.
         var result = BlockParser.Parse("---");
 
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        Assert.That(result.Document.Children[0], Is.InstanceOf<ParagraphNode>());
+        Assert.That(result.Document.Children[0], Is.InstanceOf<ThematicBreakNode>());
         Assert.That(result.Diagnostics, Is.Empty);
     }
 

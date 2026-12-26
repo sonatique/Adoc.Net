@@ -81,6 +81,8 @@ public class RoundTripFidelityTests
         "[not an attribute line]",
         "term:: not a description list",
         ".NET is required to run this tool.",
+        "---",
+        "***",
         "..gitignore lists the files to skip",
         "ifdef::nope[]",
         "ifndef::nope[] hides nothing",
