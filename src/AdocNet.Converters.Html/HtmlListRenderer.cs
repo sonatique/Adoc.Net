@@ -52,6 +52,8 @@ public sealed partial class HtmlRenderer
             };
             if (typeValue is not null)
                 sb.Append(" type=\"").Append(typeValue).Append('"');
+            if (list.IsReversed)
+                sb.Append(" reversed");
         }
         sb.Append(">\n");
 

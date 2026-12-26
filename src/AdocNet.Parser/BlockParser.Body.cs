@@ -730,7 +730,7 @@ internal static partial class BlockParser
                 Inlines = content is null || kind == DelimitedBlockKind.Passthrough ? []
                     : InlineParser.Parse(content, meta.ResolveSubs(Normal) ?? Normal, Attributes, meta.HasOption("hardbreaks")),
                 Title = meta.Title,
-                Style = context is "abstract" or "partintro" ? context : null,
+                Style = context == "open" ? meta.Style : context is "abstract" or "partintro" ? context : null,
                 Attribution = credited ? meta.Value("attribution", 2) : null,
                 CitationSource = credited ? meta.Value("citetitle", 3) : null,
                 IsCollapsible = kind == DelimitedBlockKind.Example && meta.HasOption("collapsible"),
@@ -882,7 +882,6 @@ internal static partial class BlockParser
             var list = Describe(new ListNode
             {
                 ListKind = ListKind.Callout,
-                ListStyle = meta.Style,
                 Title = meta.Title,
                 Source = reader.Range(start, start),
             }, meta);
@@ -922,6 +921,7 @@ internal static partial class BlockParser
             {
                 ListKind = type == ListType.Ordered ? ListKind.Ordered : ListKind.Unordered,
                 Start = meta.Named.TryGetValue("start", out var from) && int.TryParse(from, out var number) ? number : null,
+                IsReversed = type == ListType.Ordered && meta.HasOption("reversed"),
                 ListStyle = listStyle,
                 Title = meta.Title,
                 Source = reader.Range(start, start),

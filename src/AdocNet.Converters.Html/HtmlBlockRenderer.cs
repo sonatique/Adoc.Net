@@ -157,8 +157,7 @@ public sealed partial class HtmlRenderer
                 OpenBlock(sb, block, "verseblock");
                 AppendTitle(sb, block.Title, footnotes, state);
                 sb.Append("<pre class=\"content\">");
-                var verse = block.ShownContent;
-                RenderInlines(sb, InlineParser.Parse(verse, block.Substitutions ?? SubstitutionKind.Normal, state.DocumentAttributes), verse, footnotes, state);
+                RenderText(sb, block, block.ShownContent, footnotes, state);
                 sb.Append("</pre>\n");
                 AppendAttribution(sb, block);
                 sb.Append("</div>\n");
@@ -181,8 +180,16 @@ public sealed partial class HtmlRenderer
             RenderChildBlocks(sb, block.Children, useIconFont, footnotes, state);
             return;
         }
-        RenderInlines(sb, InlineParser.Parse(block.Content, block.Substitutions ?? SubstitutionKind.Normal, state.DocumentAttributes), block.Content, footnotes, state);
+        RenderText(sb, block, block.Content, footnotes, state);
         sb.Append('\n');
+    }
+
+    private void RenderText(StringBuilder sb, DelimitedBlockNode block, string text, FootnoteState footnotes, HtmlRenderState state)
+    {
+        // The parser has read the text of a paragraph, with the options of the block. A block made in code has none.
+        var inlines = block.Inlines.Count > 0 && text.Length == block.Content?.Length ? block.Inlines
+            : InlineParser.Parse(text, block.Substitutions ?? SubstitutionKind.Normal, state.DocumentAttributes);
+        RenderInlines(sb, inlines, text, footnotes, state);
     }
 
     private void RenderQuote(StringBuilder sb, DelimitedBlockNode block, string cssClass, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)

@@ -91,14 +91,16 @@ internal static class ListEmitter
     {
         bool hasStart = list.Start is not null;
         bool hasStyle = !string.IsNullOrEmpty(list.ListStyle);
-        if (!hasStart && !hasStyle) return;
+        if (!hasStart && !hasStyle && !list.IsReversed) return;
 
         ctx.Output.Append('[');
         if (hasStyle)
             ctx.Output.Append(list.ListStyle);
+        if (list.IsReversed)
+            ctx.Output.Append("%reversed");
         if (hasStart)
         {
-            if (hasStyle) ctx.Output.Append(", ");
+            if (hasStyle || list.IsReversed) ctx.Output.Append(", ");
             ctx.Output.Append("start=");
             ctx.Output.Append(list.Start!.Value);
         }

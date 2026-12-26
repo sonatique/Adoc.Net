@@ -111,4 +111,14 @@ public class StructuralRootEmitTests
         var player = Parse(source);
         Assert.That(Parse(Emit(player)).StructuralHash, Is.EqualTo(player.StructuralHash), Emit(player));
     }
+
+    [TestCase("[loweralpha%reversed, start=5]\n. a\n. b")]
+    [TestCase("[%reversed]\n. a\n.. b")]
+    public void A_list_that_counts_down_comes_back(string source)
+    {
+        static ListNode Parse(string text) => (ListNode)AdocNet.Parser.AdocParser.Parse(text).Document.Children.Single();
+        var list = Parse(source);
+        Assert.That(list.IsReversed, Is.True);
+        Assert.That(Parse(Emit(list)).StructuralHash, Is.EqualTo(list.StructuralHash), Emit(list));
+    }
 }

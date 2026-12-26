@@ -710,4 +710,26 @@ public class AsciidoctorCompatTests
     [TestCase("|===\n|a +\n\nb\n|===",
         "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>a<br></p><p class='tableblock'>b</p></td></tr></tbody></table>")]
     public void Blank_line_after_a_hard_break_ends_the_paragraph_of_a_cell(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[%reversed]\n. a\n. b",
+        "<div class='olist arabic'><ol class='arabic' reversed><li><p>a</p></li><li><p>b</p></li></ol></div>")]
+    [TestCase("[%reversed,start=5]\n. a",
+        "<div class='olist arabic'><ol class='arabic' start='5' reversed><li><p>a</p></li></ol></div>")]
+    [TestCase("[%reversed]\n* a",
+        "<div class='ulist'><ul><li><p>a</p></li></ul></div>")]
+    public void List_can_count_down(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[%hardbreaks]\n[sidebar]\na\nb",
+        "<div class='sidebarblock'><div class='content'>\na<br>\nb\n</div></div>")]
+    [TestCase("[quote%hardbreaks]\na\nb",
+        "<div class='quoteblock'><blockquote>\na<br>\nb\n</blockquote></div>")]
+    [TestCase("[verse%hardbreaks]\na\nb",
+        "<div class='verseblock'><pre class='content'>a<br>\nb</pre></div>")]
+    public void Hardbreaks_count_in_paragraphs_with_a_style(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[red]\n--\na\n--",
+        "<div class='openblock red'><div class='content'><div class='paragraph'><p>a</p></div></div></div>")]
+    [TestCase("[red]\n<1> a",
+        "<div class='colist arabic'><ol><li><p>a</p></li></ol></div>")]
+    public void Style_of_an_open_block_is_its_class(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }
