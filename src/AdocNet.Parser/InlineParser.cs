@@ -483,10 +483,10 @@ internal static class InlineParser
         var nodes = new List<InlineNode>();
         var plain = new StringBuilder();
         int dropped = 0; // characters of the source that `plain` leaves out: backslashes, the marks of curly quotes
-        int unclosed = 0;                    // see FindSpan
-        int single = -1, quoted = -1;        // see FindSpan
-        int doubleEnd = -1, singleEnd = -1;  // where the open curly quotes end
-        int literal = -1, literalEnd = -1;   // the last mark of a text whose first one has a backslash
+        int unclosed = 0;                       // see FindSpan
+        int single = -1, quoted = -1, closed = -1; // see FindSpan
+        int doubleEnd = -1, singleEnd = -1;     // where the open curly quotes end
+        int literal = -1, literalEnd = -1;      // the last mark of a text whose first one has a backslash
         int i = startIndex;
 
         while (i < endIndex)
@@ -533,7 +533,7 @@ internal static class InlineParser
             {
                 char next = text[i + 1];
                 if (doFormatting && IsSpanStart(next)
-                    && FindSpan(text, i + 1, startIndex, endIndex, activeMarkers, -1, false, ref unclosed, out var escaped))
+                    && FindSpan(text, i + 1, startIndex, endIndex, activeMarkers, -1, false, false, ref unclosed, out var escaped))
                 {
                     int mark = escaped.Start - 2;
                     dropped++;
@@ -551,7 +551,7 @@ internal static class InlineParser
                     continue;
                 }
                 if (doFormatting && next == '\\' && i + 2 < endIndex && IsSpanStart(text[i + 2])
-                    && FindSpan(text, i + 2, startIndex, endIndex, activeMarkers, -1, false, ref unclosed, out escaped) && escaped.IsDoubled)
+                    && FindSpan(text, i + 2, startIndex, endIndex, activeMarkers, -1, false, false, ref unclosed, out escaped) && escaped.IsDoubled)
                 {
                     (literal, literalEnd) = (escaped.Close, escaped.End);
                     plain.Append(text, i + 2, escaped.Start - i - 2);
@@ -716,7 +716,7 @@ internal static class InlineParser
 
             // ── Formatted text: *strong*, _emphasis_, `mono`, #mark#, ^super^, ~sub~, "`quotes`", with or without [attributes] ──
             if (doFormatting && IsSpanStart(c) && !(c == '"' && i < doubleEnd) && !(c == '\'' && i < singleEnd)
-                && FindSpan(text, i, startIndex, endIndex, activeMarkers, single, i == quoted, ref unclosed, out var span))
+                && FindSpan(text, i, startIndex, endIndex, activeMarkers, single, i == quoted, i == closed, ref unclosed, out var span))
             {
                 var (id, roles) = SpanAttributes(span.Attributes);
                 bool styled = id is not null || roles is not null;
@@ -765,6 +765,7 @@ internal static class InlineParser
                 node.Source = RangeWithin(text, i, span.End);
                 nodes.Add(node);
                 i = span.End;
+                if (!span.IsDoubled) closed = i;
                 continue;
             }
 
@@ -788,11 +789,12 @@ internal static class InlineParser
     /// Finds the formatted text that opens at <paramref name="i"/>, by the rules of Asciidoctor's patterns: a doubled
     /// mark can stand anywhere, a single one has to stand free of words, and attributes can come before both.
     /// <paramref name="single"/> is where a backslash was taken out before a doubled mark, so that only a single one
-    /// can open there; <paramref name="quoted"/> says that a curly quote stands right before <paramref name="i"/>.
+    /// can open there; <paramref name="quoted"/> says that a curly quote stands right before <paramref name="i"/>,
+    /// <paramref name="closed"/> that formatted text with single marks ends there, whose mark cannot stand before another of its kind.
     /// Marks without another end are kept in <paramref name="unclosed"/>, and not looked for again in the same range.
     /// </summary>
     private static bool FindSpan(string text, int i, int startIndex, int endIndex, ActiveMarkers active,
-        int single, bool quoted, ref int unclosed, out Span span)
+        int single, bool quoted, bool closed, ref int unclosed, out Span span)
     {
         span = default;
         int mark = i;
@@ -849,7 +851,7 @@ internal static class InlineParser
         int first = mark == single && text[i - 1] == '\\' ? i - 2 : i - 1;
         char before = first < 0 || i == startIndex && c == '#' ? '\0' : text[first];
         if (IsWordChar(before) || before is ';' or ':' or '}' || !scan.Raw && before is '<' or '>' or '&' || scan.ValueEndsAt(first + 1)
-            || quoted && c != '*'
+            || quoted && c != '*' || closed && before == c
             || c is '`' or '\'' && before == '`' || c == '`' && before is '"' or '\'')
             return false;
 
@@ -922,50 +924,6 @@ internal static class InlineParser
     /// and cannot close when followed by a word char.
     /// </summary>
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
-
-    /// <summary>
-    /// Checks whether position <paramref name="pos"/> is a valid location for a
-    /// constrained opening marker. The marker must not be preceded by a word character,
-    /// and the character immediately after must not be whitespace.
-    /// </summary>
-    private static bool IsConstrainedOpenValid(string text, int pos, int endIndex)
-    {
-        if (pos > 0 && IsWordChar(text[pos - 1]))
-            return false;
-        if (pos + 1 >= endIndex || char.IsWhiteSpace(text[pos + 1]))
-            return false;
-        return true;
-    }
-
-    /// <summary>
-    /// Checks whether position <paramref name="pos"/> is a valid location for a
-    /// constrained closing marker. The character before the marker must not be whitespace,
-    /// and the marker must not be followed by a word character.
-    /// </summary>
-    private static bool IsConstrainedCloseValid(string text, int pos, int endIndex)
-    {
-        if (pos > 0 && char.IsWhiteSpace(text[pos - 1]))
-            return false;
-        if (pos + 1 < endIndex && IsWordChar(text[pos + 1]))
-            return false;
-        return true;
-    }
-
-    /// <summary>
-    /// Finds the first valid constrained closing marker for <paramref name="ch"/>
-    /// in the range [<paramref name="startIndex"/>, <paramref name="endIndex"/>).
-    /// A valid closing position must satisfy <see cref="IsConstrainedCloseValid"/>.
-    /// Returns -1 if no valid closing marker is found.
-    /// </summary>
-    private static int FindConstrainedClose(string text, char ch, int startIndex, int endIndex)
-    {
-        for (int i = startIndex; i < endIndex; i++)
-        {
-            if (text[i] == ch && IsConstrainedCloseValid(text, i, endIndex))
-                return i;
-        }
-        return -1;
-    }
 
     /// <summary>
     /// Expands <c>{name}</c> attribute references in <paramref name="text"/>

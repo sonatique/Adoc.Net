@@ -500,4 +500,8 @@ public class AsciidoctorCompatTests
     [TestCase("[%header,cols=\"1h,1\"]\n|===\ns|a |*b*\ns|c |d\n|===",
         "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 50%;'><col style='width: 50%;'></colgroup><thead><tr><th class='tableblock halign-left valign-top'>a</th><th class='tableblock halign-left valign-top'><strong>b</strong></th></tr></thead><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'><strong>c</strong></p></td><td class='tableblock halign-left valign-top'><p class='tableblock'>d</p></td></tr></tbody></table>")]
     public void Table_header_has_no_cell_styles(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("*a**b* #a##b# *a*[.x]*b* _a__b_ `a``b`",
+        "<div class='paragraph'><p><strong>a</strong>*b* <mark>a</mark>#b# <strong>a</strong>[.x]<strong>b</strong> <em>a__b</em> <code>a``b</code></p></div>")]
+    public void Single_marks_do_not_share_a_mark(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }
