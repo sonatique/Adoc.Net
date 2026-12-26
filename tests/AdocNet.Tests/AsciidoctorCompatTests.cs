@@ -171,4 +171,22 @@ public class AsciidoctorCompatTests
     [TestCase("'''\n<<<",
         "<hr><div style='page-break-after: always;'></div>")]
     public void Markdown_quote_and_breaks(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("* one\n== Not a section\n* two",
+        "<div class='ulist'><ul><li><p>one\n== Not a section</p></li><li><p>two</p></li></ul></div>")]
+    [TestCase("* one\n[.lead]\ntwo",
+        "<div class='ulist'><ul><li><p>one\ntwo</p></li></ul></div>")]
+    [TestCase("* one\n.Title\n* two",
+        "<div class='ulist'><ul><li><p>one\n.Title</p></li><li><p>two</p></li></ul></div>")]
+    [TestCase("* one\n// comment\n* two\n\n//-\n\n* three",
+        "<div class='ulist'><ul><li><p>one</p></li><li><p>two</p></li></ul></div><div class='ulist'><ul><li><p>three</p></li></ul></div>")]
+    [TestCase("* ",
+        "<div class='paragraph'><p>*</p></div>")]
+    [TestCase("* one\n\n== Section\n\n* two",
+        "<div class='ulist'><ul><li><p>one</p></li></ul></div><div class='sect1'><h2 id='_section'>Section</h2><div class='sectionbody'><div class='ulist'><ul><li><p>two</p></li></ul></div></div></div>")]
+    [TestCase(". one\n.. two\n... three\n.... four\n..... five\n. six",
+        "<div class='olist arabic'><ol class='arabic'><li><p>one</p><div class='olist loweralpha'><ol class='loweralpha' type='a'><li><p>two</p><div class='olist lowerroman'><ol class='lowerroman' type='i'><li><p>three</p><div class='olist upperalpha'><ol class='upperalpha' type='A'><li><p>four</p><div class='olist upperroman'><ol class='upperroman' type='I'><li><p>five</p></li></ol></div></li></ol></div></li></ol></div></li></ol></div></li><li><p>six</p></li></ol></div>")]
+    [TestCase("term:: one\ntwo\n\n  literal\n\nnext:: three",
+        "<div class='dlist'><dl><dt class='hdlist1'>term</dt><dd><p>one\ntwo</p><div class='literalblock'><div class='content'><pre>literal</pre></div></div></dd><dt class='hdlist1'>next</dt><dd><p>three</p></dd></dl></div>")]
+    public void Lines_right_below_an_item_join_its_text(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

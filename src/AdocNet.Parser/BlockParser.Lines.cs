@@ -30,7 +30,7 @@ internal static partial class BlockParser
         {
             var trimmed = new string[lines.Length];
             for (int i = 0; i < lines.Length; i++)
-                trimmed[i] = lines[i] == "* " ? lines[i] : lines[i].TrimEnd(TrailingBlanks);
+                trimmed[i] = lines[i].TrimEnd(TrailingBlanks);
             return new LineReader(trimmed, null, start, lines.Length);
         }
 
@@ -94,7 +94,6 @@ internal static partial class BlockParser
     /// <summary>An item of an unordered or ordered list, however far it is indented.</summary>
     private static ListMarker MatchBullet(string line)
     {
-        if (line == "* ") return new ListMarker(ListType.Unordered, line, ""); // an item without text
         int start = 0;
         while (start < line.Length && IsBlank(line[start])) start++;
         int end = start;

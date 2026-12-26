@@ -196,14 +196,13 @@ public class ListParserTests
     }
 
     [Test]
-    public void Empty_list_item_text_is_accepted()
+    public void Marker_without_text_is_text()
     {
         // "* " — marker + space, nothing after
         var result = BlockParser.Parse("* ");
 
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        var list = (ListNode)result.Document.Children[0];
-        Assert.That(((ListItemNode)list.Children[0]).Text, Is.EqualTo(string.Empty));
+        Assert.That(((ParagraphNode)result.Document.Children[0]).Text, Is.EqualTo("*"));
     }
 
     // ── Ordered list start and style ──────────────────────────────────────────────

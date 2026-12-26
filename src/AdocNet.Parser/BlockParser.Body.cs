@@ -1057,7 +1057,7 @@ internal static partial class BlockParser
             {
                 int index = reader.Position++;
                 var line = reader.Lines[index];
-                if (IsSibling(line) || MatchSectionTitle(line, out _) >= 0) { reader.Position = index; break; }
+                if (IsSibling(line)) { reader.Position = index; break; }
 
                 bool isContinuation = line == "+";
                 ItemLine? previous = buffer.Count > 0 ? buffer[^1] : null;
