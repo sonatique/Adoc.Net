@@ -434,7 +434,7 @@ public class LayoutBuilder
                 // The term begins at the item's source start; the description
                 // begins at DescriptionStart, past the `::` delimiter.
                 var origin = item.Source.Start;
-                var term = BuildInlines(item.TermInlines, origin);
+                var term = item.AllTermInlines is { } terms ? BuildTerms(terms, origin) : BuildInlines(item.TermInlines, origin);
                 if (term.Count == 0 && item.Terms.Count > 0 && !string.IsNullOrEmpty(item.Terms[0]))
                     term = new InlineLayout[] { new TextRun(item.Terms[0]) };
 
@@ -443,10 +443,24 @@ public class LayoutBuilder
                 if (desc.Count == 0 && !string.IsNullOrEmpty(item.Description))
                     desc = new InlineLayout[] { new TextRun(item.Description) };
 
-                items.Add(new DescriptionItemLayout(term, desc));
+                items.Add(new DescriptionItemLayout(term, desc) { Blocks = BuildBlocks(item.Children) });
             }
         }
         return new DescriptionListLayout(items) { Source = descList.Source, Style = descList.Style, Title = descList.Title };
+    }
+
+    private List<InlineLayout> BuildTerms(IReadOnlyList<IReadOnlyList<InlineNode>> terms, SourcePosition origin)
+    {
+        var inlines = new List<InlineLayout>(BuildInlines(terms[0], origin));
+        // ponytail: only the first term knows its line in the source; the others have no place.
+        _unplaced = true;
+        for (int i = 1; i < terms.Count; i++)
+        {
+            inlines.Add(new LineBreakRun());
+            inlines.AddRange(BuildInlines(terms[i], SourcePosition.None));
+        }
+        _unplaced = false;
+        return inlines;
     }
 
     private void BuildToc(TocNode toc, List<BlockLayout> output)

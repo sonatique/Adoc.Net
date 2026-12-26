@@ -38,6 +38,17 @@ public class LayoutBlocksRenderingTests
         Assert.That(shown[0].FontWeight, Is.EqualTo(FontWeight.Bold));
     }
 
+    [AvaloniaTest]
+    [TestCase("")]
+    [TestCase("[horizontal]\n")]
+    public void Blocks_of_a_description_stand_below_its_text(string style)
+    {
+        var list = (Panel)Render(style + "a:: Text.\n+\nMore.\nb::\n* one").Children.Single();
+        Assert.That(list.Children, Has.Count.EqualTo(4), "a term and a description for each item");
+        Assert.That(list.Children.Select(c => string.Join("|", All<TextBlock>(c).Select(t => t.Text ?? t.Inlines!.Text))),
+            Is.EqualTo(new[] { "a", "Text.|More.", "b", "\u2022|one" }));
+    }
+
     /// <summary>Runs posted UI jobs until <paramref name="done"/> holds (images decode on a worker thread).</summary>
     private static void Settle(Func<bool> done)
     {

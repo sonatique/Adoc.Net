@@ -777,13 +777,22 @@ public class AvaloniaRenderer
                 Margin = new Thickness(16, 0, 0, 6),
             };
             AddInlines(descBlock, item.Description);
-            panel.Children.Add(descBlock);
+            Control description = descBlock;
+            if (item.Blocks.Count > 0)
+            {
+                var blocks = RenderBlocks(item.Blocks);
+                blocks.Margin = descBlock.Margin;
+                descBlock.Margin = default;
+                if (item.Description.Count > 0) blocks.Children.Insert(0, descBlock);
+                description = blocks;
+            }
+            panel.Children.Add(description);
 
             if (grid is null) continue;
             termBlock.MaxWidth = HorizontalTermMaxWidth;
             Grid.SetRow(termBlock, grid.RowDefinitions.Count);
-            Grid.SetRow(descBlock, grid.RowDefinitions.Count);
-            Grid.SetColumn(descBlock, 1);
+            Grid.SetRow(description, grid.RowDefinitions.Count);
+            Grid.SetColumn(description, 1);
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         }
 

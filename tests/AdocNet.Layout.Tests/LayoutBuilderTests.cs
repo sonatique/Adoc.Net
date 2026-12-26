@@ -162,6 +162,17 @@ public class LayoutBuilderTests
     }
 
     [Test]
+    public void Description_items_keep_their_terms_and_blocks()
+    {
+        var items = Build("a::\nb:: Text.\n* one\n* two\n\nc::\n+\n----\ncode\n----").Children.OfType<DescriptionListLayout>().Single().Items;
+        Assert.That(items.Select(i => PlainText(i.Term)), Is.EqualTo(new[] { "ab", "c" }));
+        Assert.That(items[0].Term[1], Is.TypeOf<LineBreakRun>());
+        Assert.That(PlainText(items[0].Description), Is.EqualTo("Text."));
+        Assert.That(((ListLayout)items[0].Blocks.Single()).Items.Select(i => PlainText(i.Inlines)), Is.EqualTo(new[] { "one", "two" }));
+        Assert.That(((CodeBlockLayout)items[1].Blocks.Single()).Text, Is.EqualTo("code"));
+    }
+
+    [Test]
     public void Title_of_a_paragraph_or_list_belongs_to_it()
     {
         var blocks = Build(".One\nText.\n\n.Two\n* item\n\n.Three\nterm:: text\n\nPlain.").Children;
