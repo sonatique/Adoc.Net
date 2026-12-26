@@ -236,7 +236,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         if (tocInHeader)
         {
             foreach (var c in document.Children)
-                if (c is TocNode t) { tocNodeForHeader = t; break; }
+                if (c is TocNode { Placement: not (TocPlacement.Macro or TocPlacement.Preamble) } t) { tocNodeForHeader = t; break; }
         }
 
         if (emitTitle)
@@ -256,7 +256,8 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 // TOC inside header for :toc: left|right (asciidoctor's class="toc2").
                 if (tocNodeForHeader is not null)
                 {
-                    RenderTocInHeader(sb, tocNodeForHeader, secCtx, state);
+                    // Class differs by placement: "toc2" for sidebar layouts (left/right).
+                    RenderToc(sb, tocNodeForHeader, footnotes, secCtx, state, tocPosition is "left" or "right" ? "toc2" : "toc");
                     state.SkipInlineToc = true;
                 }
                 sb.Append("</div>\n");
@@ -495,7 +496,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 // RenderDocumentBody when tocInHeader is true.
                 if (state.SkipInlineToc)
                     break;
-                RenderToc(sb, toc, secCtx, state);
+                RenderToc(sb, toc, footnotes, secCtx, state);
                 break;
             case PageBreakNode:
                 sb.Append("<div style=\"page-break-after: always;\"></div>\n");
@@ -727,32 +728,6 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             EscapeTo(sb, revremark!);
             sb.Append("</span>\n");
         }
-        sb.Append("</div>\n");
-    }
-
-    /// <summary>
-    /// Renders the TOC inside &lt;div id="header"&gt; using asciidoctor's
-    /// class="toc2" (used when :toc: left or :toc: right). The body class is
-    /// also augmented with "toc-left toc2" / "toc-right toc2" — that's set in
-    /// HtmlDocumentRenderer.AppendDocumentPrologue.
-    /// </summary>
-    private void RenderTocInHeader(StringBuilder sb, TocNode toc, SectionNumberingContext secCtx, HtmlRenderState state)
-    {
-        if (toc.Entries.Count == 0) return;
-        // Class differs by placement: "toc2" for sidebar layouts (left/right),
-        // "toc" for the default in-header placement.
-        var tocPos = state.DocumentAttributes.TryGetValue("toc", out var t)
-            ? t.Trim().ToLowerInvariant() : null;
-        var tocClass = tocPos is "left" or "right" ? "toc2" : "toc";
-        sb.Append("<div id=\"toc\" class=\"").Append(tocClass).Append("\">\n");
-        var tocTitle = state.DocumentAttributes.TryGetValue("toc-title", out var customTocTitle)
-            ? customTocTitle : "Table of Contents";
-        sb.Append("<div id=\"toctitle\">");
-        EscapeTo(sb, tocTitle);
-        sb.Append("</div>\n");
-        var tocSecCtx = new SectionNumberingContext(secCtx);
-        // RenderTocEntries is in HtmlSectionRenderer (partial class).
-        RenderTocEntries(sb, toc.Entries, tocSecCtx);
         sb.Append("</div>\n");
     }
 }

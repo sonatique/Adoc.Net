@@ -1411,6 +1411,13 @@ public class PdfRendererTests
     }
 
     [Test]
+    public void Toc_macro_inside_a_section_gives_a_table_of_contents()
+    {
+        var doc = AdocParser.Parse("= Doc\n:toc: macro\n\n== One\n\ntoc::[]\n\n== Two").Document;
+        AssertPdfContains(new PdfRenderer().RenderToBytes(doc), "Table of Contents");
+    }
+
+    [Test]
     public void Toc_page_numbers_follow_display_numbering_and_duplicate_titles()
     {
         // Two subsections share a title; each TOC entry must point at its own page.

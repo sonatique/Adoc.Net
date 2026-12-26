@@ -17,6 +17,9 @@ internal static partial class BlockParser
         private bool _inBibliography;
         private int _orderedDepth;
 
+        /// <summary>The entries every <c>toc::[]</c> of the document shows; filled once all sections are known.</summary>
+        public List<TocEntry> TocEntries { get; } = [];
+
         private IReadOnlyDictionary<string, string> Attributes => document.Attributes;
 
         private SubstitutionKind Normal => EffectiveNormalSubs(document.Attributes);
@@ -41,13 +44,9 @@ internal static partial class BlockParser
                 }
                 int added = blocks.Count;
                 ParseBlock(reader, blocks, meta, metadataRead: true);
+                AstNode container = _openSections.Count > 0 ? _openSections[^1] : document;
                 for (; added < blocks.Count; added++)
-                {
-                    var block = blocks[added];
-                    // toc::[] goes to the document, where the entries take its place at the end.
-                    AstNode container = _openSections.Count > 0 && block is not TocNode ? _openSections[^1] : document;
-                    container.AddChild(block);
-                }
+                    container.AddChild(blocks[added]);
                 meta = new BlockAttributes();
             }
         }
@@ -412,7 +411,7 @@ internal static partial class BlockParser
             // The counters of a line that is no macro advance when its text is parsed, not here.
             line = InlineParser.ExpandAttributes(line, Attributes, incrementCounters: false);
             var source = reader.Range(reader.Position, reader.Position);
-            if (!TryParseBlockMacro(line, out var node, out var unknownName, meta))
+            if (!TryParseBlockMacro(line, out var node, out var unknownName, meta, TocEntries))
             {
                 if (unknownName is not null)
                     Warn($"Unknown block macro '{unknownName}'", source);

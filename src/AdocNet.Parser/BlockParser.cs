@@ -251,13 +251,15 @@ internal static partial class BlockParser
         // Generate TOC node when :toc: attribute is set.
         if (document.Attributes.ContainsKey("toc"))
         {
+            // :toc-placement: is the older way to say what :toc: says now; unset it means macro.
             var tocValue = document.Attributes["toc"];
+            if (tocValue.Length == 0) tocValue = document.Attributes.GetValueOrDefault("toc-placement", "auto");
             var placement = tocValue switch
             {
                 "left" => TocPlacement.Left,
                 "right" => TocPlacement.Right,
                 "preamble" => TocPlacement.Preamble,
-                "macro" => TocPlacement.Macro,
+                "macro" or "" => TocPlacement.Macro,
                 _ => TocPlacement.Auto,
             };
 
@@ -275,31 +277,11 @@ internal static partial class BlockParser
                 Entries = entries,
             };
 
+            // toc::[] shows it where it stands, and only then: with :toc: macro and no macro there is none.
             if (placement == TocPlacement.Macro)
-            {
-                // Find the toc::[] placeholder and replace it with the populated TocNode.
-                bool replaced = false;
-                for (int ci = 0; ci < document.Children.Count; ci++)
-                {
-                    if (document.Children[ci] is TocNode placeholder
-                        && placeholder.Placement == TocPlacement.Macro
-                        && placeholder.Entries.Count == 0)
-                    {
-                        document.RemoveChildAt(ci);
-                        document.InsertChild(ci, tocNode);
-                        replaced = true;
-                        break;
-                    }
-                }
-                // If no placeholder found, fall back to position 0.
-                if (!replaced)
-                    document.InsertChild(0, tocNode);
-            }
+                bodyParser.TocEntries.AddRange(entries);
             else
-            {
-                // Insert TOC as first child of document (before section content).
                 document.InsertChild(0, tocNode);
-            }
         }
 
         // Populate IndexNode entries by collecting all index terms from the document.
@@ -426,6 +408,7 @@ internal static partial class BlockParser
                 Level = section.Level,
                 Id = section.Id ?? GenerateSectionId(section.Title, attributes),
                 Title = section.Title,
+                TitleInlines = section.TitleInlines,
                 Children = children,
             };
 
@@ -1393,7 +1376,7 @@ internal static partial class BlockParser
     /// When the line matches the macro pattern but the name is unrecognized,
     /// returns false and sets <paramref name="unknownMacroName"/>.
     /// </summary>
-    private static bool TryParseBlockMacro(string line, out AstNode? node, out string? unknownMacroName, BlockAttributes meta)
+    private static bool TryParseBlockMacro(string line, out AstNode? node, out string? unknownMacroName, BlockAttributes meta, IReadOnlyList<TocEntry> tocEntries)
     {
         node = null;
         unknownMacroName = null;
@@ -1419,7 +1402,7 @@ internal static partial class BlockParser
         if (macroName == "toc")
         {
             // toc::[] is a placement marker for the TOC when :toc: macro is set.
-            node = new TocNode { Placement = TocPlacement.Macro };
+            node = new TocNode { Placement = TocPlacement.Macro, Entries = tocEntries };
             return true;
         }
 
@@ -2269,7 +2252,7 @@ internal static partial class BlockParser
     private static void UnsetAttribute(DocumentNode document, string name)
     {
         // These have a value that no one sets, so unset they stay, empty: a caption without text is none.
-        if (name is "table-caption" or "figure-caption" or "example-caption")
+        if (name is "toc-placement" or "table-caption" or "figure-caption" or "example-caption")
             document.SetAttribute(name, "");
         else
             document.RemoveAttribute(name);

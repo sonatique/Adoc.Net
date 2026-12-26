@@ -19,6 +19,7 @@ public class AsciidoctorCompatTests
     private static string Flat(string source)
     {
         var html = Regex.Replace(Html(source).Trim().Replace('"', '\''), @">\n+<", "><");
+        html = Regex.Replace(html, @"<(\w+) id='([^']*)' class='([^']*)'", "<$1 class='$3' id='$2'");
         return Regex.Replace(html, "&#([0-9]+);", m => int.Parse(m.Groups[1].Value) is >= 160 and var code ? char.ConvertFromUtf32(code) : m.Value);
     }
 
@@ -271,4 +272,22 @@ public class AsciidoctorCompatTests
     [TestCase("----\na <1> <2>\nb <1>\n----\n<1> One\n<2> Two",
         "<div class='listingblock'><div class='content'><pre>a <b class='conum'>(1)</b> <b class='conum'>(2)</b>\nb <b class='conum'>(1)</b></pre></div></div><div class='colist arabic'><ol><li><p>One</p></li><li><p>Two</p></li></ol></div>")]
     public void Callout_list_keeps_its_blocks_and_attributes(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Contents ──────────────────────────────────────────────────────────────
+
+    [TestCase(":toc: macro\n\n== One\n\ntoc::[]\n\n== Two",
+        "<div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'><div class='toc' id='toc'><div class='title' id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li><li><a href='#_two'>Two</a></li></ul></div></div></div><div class='sect1'><h2 id='_two'>Two</h2><div class='sectionbody'></div></div>")]
+    [TestCase(":toc: macro\n\n== One",
+        "<div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
+    [TestCase("== One\n\ntoc::[]",
+        "<div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'><!-- toc disabled --></div></div>")]
+    [TestCase(":toc:\n:toc-placement: macro\n\n== One\n\ntoc::[]",
+        "<div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'><div class='toc' id='toc'><div class='title' id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li></ul></div></div></div>")]
+    [TestCase(":toc:\n:toc-placement!:\n\n== One\n\ntoc::[]",
+        "<div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'><div class='toc' id='toc'><div class='title' id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li></ul></div></div></div>")]
+    [TestCase(":toc:\n\n[#one]\n== *One* https://example.org[link]\n\n[#two]\n=== Two `code`",
+        "<div class='toc' id='toc'><div id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#one'><strong>One</strong> link</a><ul class='sectlevel2'><li><a href='#two'>Two <code>code</code></a></li></ul></li></ul></div><div class='sect1'><h2 id='one'><strong>One</strong> <a href='https://example.org'>link</a></h2><div class='sectionbody'><div class='sect2'><h3 id='two'>Two <code>code</code></h3></div></div></div>")]
+    [TestCase(":toc: macro\n\n[#contents.role]\ntoc::[]\n\n== One",
+        "<div class='role' id='contents'><div class='title' id='contentstitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li></ul></div><div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
+    public void Contents_stand_where_the_document_says(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

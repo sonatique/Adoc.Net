@@ -189,13 +189,8 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // page numbers into a discarded MemoryStream, pass 2 renders to the
         // real output stream with destinations pre-seeded so the TOC renderer
         // can emit "Title ............ N" with correct page numbers.
-        bool hasToc = false;
-        foreach (var c in context.Document.Children)
-        {
-            if (c is TocNode) { hasToc = true; break; }
-        }
         Dictionary<string, int>? seededPages = null;
-        if (hasToc)
+        if (FindToc(context.Document) is not null)
             RenderToStreamCore(context, output: null, seedDestinations: null, capturedPages: out seededPages);
         RenderToStreamCore(context, output, seededPages, capturedPages: out _);
         } // lock
@@ -527,15 +522,10 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         }
 
         // Find TocNode if present — render it after content to get page numbers
-        TocNode? tocNode = null;
-        foreach (var child in document.Children)
-        {
-            if (child is TocNode toc)
-                tocNode = toc;
-        }
+        var tocNode = FindToc(document);
 
         // Render TOC placeholder or actual TOC
-        if (tocNode is not null && tocNode.Entries.Count > 0)
+        if (tocNode is not null)
         {
             if (w.Recorder is { } r) { r.TocSource = tocNode.Source; r.BeginBlock(tocNode.Source); r.Capturing = true; }
             RenderToc(w, tocNode, footnotes);
@@ -545,7 +535,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // If running-content starts after-toc, suppress headers/footers until now
         // (on the page after the TOC: asciidoctor-pdf never puts running content on a TOC page)
         if (_runningContentStartAt == "after-toc")
-            w.RunningContentStartPage = tocNode is not null && tocNode.Entries.Count > 0
+            w.RunningContentStartPage = tocNode is not null
                 ? w.CurrentPageNumber + 1
                 : w.CurrentPageNumber;
 
@@ -590,6 +580,20 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     }
 
     // ── TOC rendering ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// The first table of contents with entries, wherever a <c>toc::[]</c> stands.
+    /// ponytail: it is written in front of the content, not in place; asciidoctor-pdf puts it where the macro is.
+    /// </summary>
+    private static TocNode? FindToc(AstNode node)
+    {
+        foreach (var child in node.Children)
+        {
+            if (child is TocNode { Entries.Count: > 0 } toc) return toc;
+            if (FindToc(child) is { } nested) return nested;
+        }
+        return null;
+    }
 
     private void RenderToc(PdfWriter w, TocNode toc, FootnoteState footnotes)
     {
