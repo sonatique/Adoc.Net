@@ -8,7 +8,7 @@ namespace AdocNet.Converters.Html;
 
 public sealed partial class HtmlRenderer
 {
-    private void RenderList(StringBuilder sb, ListNode list, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
+    private void RenderList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, int orderedListDepth)
     {
         var tag = list.ListKind == ListKind.Unordered ? "ul" : "ol";
         int nextDepth = orderedListDepth;
@@ -102,7 +102,7 @@ public sealed partial class HtmlRenderer
         foreach (var child in list.Children)
         {
             if (child is ListItemNode item)
-                RenderListItem(sb, item, footnotes, state, nextDepth);
+                RenderListItem(sb, item, useIconFont, footnotes, secCtx, state, nextDepth);
         }
 
         sb.Append("</");
@@ -111,7 +111,7 @@ public sealed partial class HtmlRenderer
         sb.Append("</div>\n");
     }
 
-    private void RenderListItem(StringBuilder sb, ListItemNode item, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
+    private void RenderListItem(StringBuilder sb, ListItemNode item, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, int orderedListDepth)
     {
         sb.Append("<li>\n");
         // Asciidoctor always wraps list item text in <p>
@@ -124,46 +124,35 @@ public sealed partial class HtmlRenderer
                 : "&#10063; ");
         }
         RenderInlines(sb, item.Inlines, item.Text, footnotes, state);
-        sb.Append("</p>");
+        sb.Append("</p>\n");
 
         // Nested lists and continuation blocks are children of the list item.
-        bool firstChild = true;
+        RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state, orderedListDepth);
+        sb.Append("</li>\n");
+    }
+
+    private void RenderItemBlocks(StringBuilder sb, AstNode item, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, int orderedListDepth = 0)
+    {
         foreach (var child in item.Children)
         {
-            // First child needs \n to separate from </p>; subsequent children
-            // follow the previous child's trailing \n, so no extra separator needed.
-            if (firstChild)
-            {
-                sb.Append('\n');
-                firstChild = false;
-            }
-
-            if (child is ListNode nestedList)
-                RenderList(sb, nestedList, footnotes, state, orderedListDepth);
-            else if (child is DelimitedBlockNode block)
-                RenderDelimitedBlock(sb, block, footnotes, new SectionNumberingContext(), state);
-            else if (child is AdmonitionNode admonition)
-                RenderAdmonition(sb, admonition, false, footnotes, new SectionNumberingContext(), state);
-            else if (child is ParagraphNode para)
-                RenderParagraph(sb, para, footnotes, state);
+            // RenderBlock starts at depth 0; a nested list goes on from the depth of this one.
+            if (child is not ListNode nestedList)
+                RenderBlock(sb, child, useIconFont, footnotes, secCtx, state);
+            else if (!TryRenderTemplate(sb, child, state))
+                RenderList(sb, nestedList, useIconFont, footnotes, secCtx, state, orderedListDepth);
         }
-
-        // Nested blocks already emit a trailing \n, so only add one if no children rendered
-        if (item.Children.Count == 0)
-            sb.Append('\n');
-        sb.Append("</li>\n");
     }
 
     private void RenderDescriptionList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
     {
         if (list.Style == "qanda")
         {
-            RenderQandaList(sb, list, footnotes, state);
+            RenderQandaList(sb, list, useIconFont, footnotes, secCtx, state);
             return;
         }
         if (list.Style == "horizontal")
         {
-            RenderHorizontalList(sb, list, footnotes, state);
+            RenderHorizontalList(sb, list, useIconFont, footnotes, secCtx, state);
             return;
         }
 
@@ -209,19 +198,7 @@ public sealed partial class HtmlRenderer
                 // Each child block already starts with `<` and the previous content
                 // ends in `\n`, so don't add an extra `\n` (it produces blank lines
                 // that asciidoctor doesn't emit).
-                foreach (var itemChild in item.Children)
-                {
-                    if (itemChild is DescriptionListNode nestedDl)
-                        RenderDescriptionList(sb, nestedDl, useIconFont, footnotes, secCtx, state);
-                    else if (itemChild is AdmonitionNode admon)
-                        RenderAdmonition(sb, admon, useIconFont, footnotes, secCtx, state);
-                    else if (itemChild is ParagraphNode para)
-                        RenderParagraph(sb, para, footnotes, state);
-                    else if (itemChild is DelimitedBlockNode block)
-                        RenderDelimitedBlock(sb, block, footnotes, secCtx, state);
-                    else if (itemChild is ListNode nestedList)
-                        RenderList(sb, nestedList, footnotes, state, orderedListDepth: 0);
-                }
+                RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state);
                 // Inner content always ends with `\n`, so don't double-up.
                 sb.Append("</dd>\n");
             }
@@ -230,7 +207,7 @@ public sealed partial class HtmlRenderer
         sb.Append("</div>\n");
     }
 
-    private void RenderQandaList(StringBuilder sb, DescriptionListNode list, FootnoteState footnotes, HtmlRenderState state)
+    private void RenderQandaList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
     {
         sb.Append("<div class=\"qlist qanda\">\n<ol>\n");
         foreach (var child in list.Children)
@@ -246,13 +223,14 @@ public sealed partial class HtmlRenderer
                     RenderInlines(sb, item.DescriptionInlines, item.Description, footnotes, state);
                     sb.Append("</p>\n");
                 }
+                RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state);
                 sb.Append("</li>\n");
             }
         }
         sb.Append("</ol>\n</div>\n");
     }
 
-    private void RenderHorizontalList(StringBuilder sb, DescriptionListNode list, FootnoteState footnotes, HtmlRenderState state)
+    private void RenderHorizontalList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
     {
         sb.Append("<div class=\"hdlist\">\n<table>\n");
         foreach (var child in list.Children)
@@ -268,7 +246,9 @@ public sealed partial class HtmlRenderer
                     RenderInlines(sb, item.DescriptionInlines, item.Description, footnotes, state);
                     sb.Append("</p>");
                 }
-                sb.Append("\n</td>\n</tr>\n");
+                sb.Append('\n');
+                RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state);
+                sb.Append("</td>\n</tr>\n");
             }
         }
         sb.Append("</table>\n</div>\n");

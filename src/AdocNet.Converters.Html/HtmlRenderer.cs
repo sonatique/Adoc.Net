@@ -456,7 +456,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 }
                 break;
             case ListNode list:
-                RenderList(sb, list, footnotes, state, orderedListDepth: 0);
+                RenderList(sb, list, useIconFont, footnotes, secCtx, state, orderedListDepth: 0);
                 break;
             case DelimitedBlockNode block:
                 RenderDelimitedBlock(sb, block, footnotes, secCtx, state);
