@@ -191,17 +191,27 @@ internal static class InlineParser
     {
         for (int i = start; i < end; i++)
             if (buffer[i] != '\n') buffer[i] = Filling;
+        int high = PastLineFeeds(buffer, start + 1), low = PastLineFeeds(buffer, high + 1);
         buffer[start] = PassthroughMark;
-        buffer[start + 1] = (char)('\uE000' + taken.Count / NumberBase);
-        buffer[start + 2] = (char)('\uE000' + taken.Count % NumberBase);
+        buffer[high] = (char)('\uE000' + taken.Count / NumberBase);
+        buffer[low] = (char)('\uE000' + taken.Count % NumberBase);
         taken.Add(new Passthrough(written, content, substitutions, attributes, end - start));
+    }
+
+    // Line feeds stay where they are, for the positions of what follows.
+    private static int PastLineFeeds(ReadOnlySpan<char> text, int i)
+    {
+        while (i < text.Length && text[i] == '\n') i++;
+        return i;
     }
 
     private static bool TryGetPassthrough(string text, int i, int end, out Passthrough passthrough)
     {
         passthrough = default;
-        if (text[i] != PassthroughMark || i + 2 >= end || _scan?.Passthroughs is not { } taken) return false;
-        int number = (text[i + 1] - '\uE000') * NumberBase + text[i + 2] - '\uE000';
+        if (text[i] != PassthroughMark || _scan?.Passthroughs is not { } taken) return false;
+        int high = PastLineFeeds(text.AsSpan(), i + 1), low = PastLineFeeds(text.AsSpan(), high + 1);
+        if (low >= end) return false;
+        int number = (text[high] - '\uE000') * NumberBase + text[low] - '\uE000';
         if (number < 0 || number >= taken.Count) return false;
         passthrough = taken[number];
         return true;
@@ -270,7 +280,9 @@ internal static class InlineParser
                 if (c != 'p')
                 {
                     // the macro stays, with its formula out of reach
-                    if (content.Length > 2) Cover(buffer, open + 1, close, taken, content, content, SubstitutionKind.None, null);
+                    var covered = content.TrimStart('\n');
+                    if (covered.Count(ch => ch != '\n') > 2)
+                        Cover(buffer, close - covered.Length, close, taken, covered, covered, SubstitutionKind.None, null);
                 }
                 else if (i > done && text[i - 1] == '\\')
                     buffer[i - 1] = DroppedBackslash;
