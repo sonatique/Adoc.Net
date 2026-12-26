@@ -611,6 +611,8 @@ internal sealed partial class PdfWriter
         _sectionTitleSetThisPage = false;
         if (_latestSectionTitle is not null)
             CurrentSectionTitle = _latestSectionTitle;
+        // Running content is drawn when the pages are written: its fonts must be known before the first one is.
+        if (_currentPageNumber == 1 && FooterImage is { } footer) RegisterSvgFonts(footer);
     }
 
     /// <summary>
@@ -719,7 +721,7 @@ internal sealed partial class PdfWriter
             $"<< /Type /Page /MediaBox [0 0 {Fmt(_pageWidth)} {Fmt(_pageHeight)}] " +
             $"/Contents [{streamObjId} 0 R {runningObjId} 0 R] " +
             $"{annotsEntry}{taggingEntries}" +
-            $"/Resources << /Font << {fontResources} >> {xobjectEntry}>> " +
+            $"/Resources << /Font << {fontResources} >> {xobjectEntry}{{SVG}}>> " +
             $"/Parent {{PAGES}} >>"));
 
         _pageObjectIds.Add(pageId);

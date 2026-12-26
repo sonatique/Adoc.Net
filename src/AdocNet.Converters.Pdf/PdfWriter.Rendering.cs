@@ -304,46 +304,6 @@ internal sealed partial class PdfWriter
         EndDecoration();
     }
 
-    // ── SVG rendering ────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Draws a parsed SVG document as vector graphics at the given position and size.
-    /// SVG shapes are rendered as filled PDF paths.
-    /// </summary>
-    internal void DrawSvg(SvgParser.SvgDocument svg, float x, float y, float width, float height)
-    {
-        float scaleX = width / svg.ViewBoxWidth;
-        float scaleY = height / svg.ViewBoxHeight;
-        Ink(y + height);
-        if (Recorder is { Capturing: true } recorder)
-            recorder.Add(_currentPageNumber, new PdfPageImage(null,
-                svg.Shapes.Select(s => new PdfPageShape(s.Fill, s.PathData)).ToList(),
-                svg.ViewBoxWidth, svg.ViewBoxHeight, x, _pageHeight - y - height, width, height));
-        var savedFill = _fill;
-
-        BeginDecoration();
-        _currentStream!.Append("q\n"); // Save graphics state
-
-        foreach (var shape in svg.Shapes)
-        {
-
-            // Set fill color
-            if (shape.Fill is { } fill)
-                SetFillColor(fill.R, fill.G, fill.B);
-            else
-                SetFillColor(0, 0, 0); // Default to black
-
-            var pathOps = SvgParser.ToPdfPathOps(shape.PathData, scaleX, scaleY,
-                x, y, svg.ViewBoxHeight);
-            _currentStream.Append(pathOps);
-            _currentStream.Append("f\n"); // Fill the path
-        }
-
-        _currentStream.Append("Q\n"); // Restore graphics state
-        EndDecoration();
-        _fill = savedFill;
-    }
-
     // ── Text measurement ────────────────────────────────────────────────
 
     internal float MeasureText(string text, string font, float fontSize)
@@ -408,11 +368,12 @@ internal sealed partial class PdfWriter
         int pagesId = AllocObject(new PdfObject(
             $"<< /Type /Pages /Kids [{kidsStr}] /Count {_pageObjectIds.Count} >>"));
 
-        // Patch page parent references
+        // Patch page parent references, and the resources of the drawings
+        string svgResources = SvgResources();
         foreach (var pageId in _pageObjectIds)
         {
             var obj = _objects[pageId - 1];
-            SetObject(pageId, new PdfObject(obj.Content.Replace("{PAGES}", $"{pagesId} 0 R"), obj.BinaryStream));
+            SetObject(pageId, new PdfObject(obj.Content.Replace("{PAGES}", $"{pagesId} 0 R").Replace("{SVG}", svgResources), obj.BinaryStream));
         }
 
         // Build outline/bookmark tree

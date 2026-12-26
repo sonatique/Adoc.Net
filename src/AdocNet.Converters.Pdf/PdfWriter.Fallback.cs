@@ -90,7 +90,8 @@ internal sealed partial class PdfWriter
     /// <summary>
     /// Resolves the font key that should render <paramref name="codePoint"/>: the
     /// primary font when it can show it, otherwise the first fallback font that has
-    /// the glyph (registered on first use), otherwise the primary font (renders '?').
+    /// the glyph (registered on first use), otherwise the body font when that has it,
+    /// otherwise the primary font (renders '?').
     /// </summary>
     private string FontForCodePoint(int codePoint, string primaryFont)
     {
@@ -103,7 +104,9 @@ internal sealed partial class PdfWriter
                 return cand.Key;
             }
         }
-        return primaryFont;
+        // Code or the text of a drawing in a script that only the document's own font has.
+        string body = ResolveFontKey("F1");
+        return GetEmbeddedFont(body)?.GetGlyphId(codePoint) > 0 ? body : primaryFont;
     }
 
     /// <summary>
