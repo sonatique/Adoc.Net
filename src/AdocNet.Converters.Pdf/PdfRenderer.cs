@@ -1037,7 +1037,13 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 // Asciidoctor-pdf uses different bullets per nesting level:
                 // level 0: filled disc (•), level 1: hollow circle (◦), level 2+: filled square (▪)
                 string prefix;
-                if (list.ListKind == ListKind.Unordered)
+                var (prefixFont, prefixColor) = (_fontRegular, (PdfColor?)null);
+                if (list.ListKind == ListKind.Callout)
+                {
+                    prefix = Conum(itemNumber) + " ";
+                    (prefixFont, prefixColor) = (_fontMono, ConumColor);
+                }
+                else if (list.ListKind == ListKind.Unordered)
                 {
                     if (_hasTrueTypeBodyFont)
                     {
@@ -1075,10 +1081,12 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                     float itemIndent = w.PushIndent(w.MarginLeftValue - w.MarginLeftBase + _listIndent);
                     var marker = prefix.TrimEnd();
                     // + 0.5: asciidoctor-pdf's character-spacing correction for the marker.
-                    float markerX = w.MarginLeftValue + 0.5f - w.MeasureText(marker, _fontRegular, _bodyFontSize)
+                    float markerX = w.MarginLeftValue + 0.5f - w.MeasureText(marker, prefixFont, _bodyFontSize)
                         - w.MeasureText("x", _fontRegular, _bodyFontSize);
                     w.EnsurePage();
-                    w.Tag("Lbl", () => w.WriteText(marker, _fontRegular, _bodyFontSize, markerX, w.CursorY));
+                    if (prefixColor is { } c) w.SetFillColor(c.R, c.G, c.B);
+                    w.Tag("Lbl", () => w.WriteText(marker, prefixFont, _bodyFontSize, markerX, w.CursorY));
+                    if (prefixColor is not null) RestoreBodyFill(w);
                     itemBody = w.BeginTag("LBody");
                     w.WriteWrappedSegments(segments, _bodyLeading);
                     w.PopIndent(itemIndent);
@@ -1087,7 +1095,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 {
                     if (segments.Count > 0)
                     {
-                        segments.Insert(0, new TextSegment(prefix, _fontRegular, _bodyFontSize));
+                        segments.Insert(0, new TextSegment(prefix, prefixFont, _bodyFontSize, Color: prefixColor));
                     }
 
                     itemBody = w.BeginTag("LBody");
@@ -1240,7 +1248,15 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private void RenderVerbatimBlockCore(PdfWriter w, DelimitedBlockNode block)
     {
         // A PDF has no tab stops: a raw tab drew as a narrow glyph and broke the column alignment.
-        var content = ExpandTabs(block.ShownContent, _tabSize);
+        var lines = ExpandTabs(block.ShownContent, _tabSize).Split('\n');
+        var conums = new string?[lines.Length];
+        var callouts = block.CalloutsByLine();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (callouts[i].FirstOrDefault() is not { } first) continue;
+            (lines[i], var space) = first.WithoutCommentSign(lines[i]);
+            conums[i] = string.Concat(callouts[i].Select(c => (c == first ? space : c.Space).Replace('\t', ' ') + Conum(c.Number)));
+        }
         w.EnsurePage();
 
         LineMetrics code = default;
@@ -1277,17 +1293,10 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // Render content: highlighted if supported, plain monospace otherwise
         var language = block.Language;
         if (language is null) _documentAttributes.TryGetValue("source-language", out language);
-        if (_syntaxColors is not null && block.BlockKind == DelimitedBlockKind.Source
+        bool highlighted = _syntaxColors is not null && block.BlockKind == DelimitedBlockKind.Source
             && language is not null
-            && Highlighting.SyntaxTokenizer.IsLanguageSupported(language))
-        {
-            RenderHighlightedVerbatim(w, content, language);
-        }
-        else
-        {
-            foreach (var line in content.Split('\n'))
-                w.WriteWrappedVerbatimText(line, _fontMono, _codeFontSize, _codeLeading);
-        }
+            && Highlighting.SyntaxTokenizer.IsLanguageSupported(language);
+        RenderVerbatimLines(w, lines, conums, highlighted ? language : null);
 
         float lastCodeBaseline = w.CursorY + _codeLeading; // before End*, which steps down by the padding
         w.ContentRightIndent = savedRightIndent;
@@ -1301,10 +1310,6 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             w.MoveCursor(_bodyLeading);
         }
 
-        // Render callout list — asciidoctor-pdf renders the conum (callout
-        // number) as a circled-number glyph (U+2460 ① for 1, U+2461 ② for 2,
-        // etc.) in the codespan (mono) font with the codespan accent color
-        // (#B12146). Numbers >20 fall back to "(N)".
         if (block.Callouts is { Count: > 0 })
         {
             int num = 1;
@@ -1312,13 +1317,9 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             {
                 if (entry.Text.Length == 0) continue; // a marker without an explanation
                 w.EnsurePage();
-                var conumGlyph = num <= 20
-                    ? char.ConvertFromUtf32(0x245F + num) // U+2460 = ①, +1 each
-                    : $"({num})";
-                var conumColor = _codespanColor ?? new PdfColor(0.694f, 0.129f, 0.275f); // #B12146
                 var segments = new List<TextSegment>
                 {
-                    new(conumGlyph, _fontMono, _bodyFontSize, Color: conumColor),
+                    new(Conum(num), _fontMono, _bodyFontSize, Color: ConumColor),
                     new(" " + entry.Text, _fontRegular, _bodyFontSize),
                 };
                 w.WriteWrappedSegments(segments, _bodyLeading, justify: false);
@@ -1327,6 +1328,17 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             w.MoveCursor(_paragraphSpacingAfter);
         }
     }
+
+    // asciidoctor-pdf renders a callout number as a circled-number glyph (U+2460 ① for 1, U+2461 ②
+    // for 2, etc.) in the codespan (mono) font with the codespan accent color (#B12146).
+    private static string Conum(int number) =>
+        number is >= 1 and <= 20 ? char.ConvertFromUtf32(0x245F + number) : $"({number})";
+
+    private PdfColor ConumColor => _codespanColor ?? new PdfColor(0.694f, 0.129f, 0.275f);
+
+    /// <summary>The top of the letters on the first line of a page.</summary>
+    private float FirstLineTop(PdfWriter w) =>
+        w.PageHeight - w.MarginTopValue - (w.FirstLineOffset ?? _bodyLeading) + _bodyFontSize * 0.75f;
 
     private void RenderStructuralBlock(PdfWriter w, DelimitedBlockNode block, int indentLevel, FootnoteState footnotes)
     {
@@ -1339,9 +1351,25 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
         float ascent = _bodyFontSize * 0.75f;
         float descent = _bodyFontSize * 0.25f;
-        float lineTop = w.CursorY + ascent;
-        w.SetStrokeColor(0.7f, 0.7f, 0.7f);
+        RenderBeside(w, w.CursorY + ascent, FirstLineTop(w), (top, bottom) =>
+        {
+            w.SetStrokeColor(0.7f, 0.7f, 0.7f);
+            w.DrawLine(borderX, top, borderX, bottom, _admonitionBorderWidth);
+            w.SetStrokeColor(0, 0, 0);
+        }, () =>
+        {
+            RenderStructuralContent(w, block, indentLevel, footnotes);
+            // Cursor is _bodyLeading + ParagraphSpacing below the last text baseline.
+            // Line bottom = last baseline - descent.
+            return w.CursorY + _bodyLeading + _paragraphSpacingAfter - descent;
+        });
 
+        w.PopIndent(savedIndent);
+        w.MoveCursor(_paragraphSpacingAfter);
+    }
+
+    private void RenderStructuralContent(PdfWriter w, DelimitedBlockNode block, int indentLevel, FootnoteState footnotes)
+    {
         // A verse, and a quote written as a paragraph, hold their text themselves.
         if (block is { Content: { Length: > 0 } text, Children.Count: 0 })
         {
@@ -1380,15 +1408,6 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // Not through RenderBlock, which would record it as a block of its own.
         void RenderOwnText(ParagraphNode paragraph) =>
             w.Tag("P", () => RenderParagraph(w, paragraph, indentLevel + 1, footnotes));
-
-        // Cursor is _bodyLeading + ParagraphSpacing below the last text baseline.
-        // Line bottom = last baseline - descent.
-        float lineBottom = w.CursorY + _bodyLeading + _paragraphSpacingAfter - descent;
-        w.DrawLine(borderX, lineTop, borderX, lineBottom, _admonitionBorderWidth);
-        w.SetStrokeColor(0, 0, 0);
-
-        w.PopIndent(savedIndent);
-        w.MoveCursor(_paragraphSpacingAfter);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

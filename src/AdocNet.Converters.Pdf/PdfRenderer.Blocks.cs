@@ -4,23 +4,37 @@ namespace AdocNet.Converters.Pdf;
 public sealed partial class PdfRenderer
 {
     /// <summary>
-    /// Renders source content with syntax highlighting, wrapped as plain code is.
+    /// Renders the lines of a code block, each with its callout numbers at its end. With a language, highlighted.
     /// </summary>
-    private void RenderHighlightedVerbatim(PdfWriter w, string content, string language)
+    private void RenderVerbatimLines(PdfWriter w, string[] lines, string?[] conums, string? language)
     {
         // The whole text at once: a comment or a string can go on over several lines.
-        var tokens = Highlighting.SyntaxTokenizer.Tokenize(content, language);
-        int token = 0, tokenEnd = tokens[0].Text.Length, lineStart = 0;
-        foreach (var line in content.Split('\n'))
+        var tokens = language is null ? null : Highlighting.SyntaxTokenizer.Tokenize(string.Join("\n", lines), language);
+        int token = 0, tokenEnd = tokens?[0].Text.Length ?? 0, lineStart = 0;
+        for (int i = 0; i < lines.Length; i++)
         {
-            int start = lineStart;
-            w.WriteWrappedVerbatimText(line, _fontMono, _codeFontSize, _codeLeading, (piece, at) => Draw(piece, start + at));
-            lineStart += line.Length + 1;
+            int start = lineStart, length = lines[i].Length;
+            w.WriteWrappedVerbatimText(lines[i] + conums[i], _fontMono, _codeFontSize, _codeLeading, (piece, at) =>
+            {
+                int code = Math.Max(0, Math.Min(piece.Length, length - at));
+                Draw(piece[..code], start + at);
+                if (code == piece.Length) return;
+                w.SetFillColor(ConumColor.R, ConumColor.G, ConumColor.B);
+                w.WriteText(piece[code..], _fontMono, _codeFontSize,
+                    w.MarginLeftValue + w.MeasureText(piece[..code], _fontMono, _codeFontSize), w.CursorY);
+                RestoreBodyFill(w);
+            });
+            lineStart += length + 1;
         }
 
         void Draw(string piece, int start)
         {
             float x = w.MarginLeftValue;
+            if (tokens is null)
+            {
+                if (piece.Length > 0) w.WriteText(piece, _fontMono, _codeFontSize, x, w.CursorY);
+                return;
+            }
             for (int done = 0; done < piece.Length;)
             {
                 while (tokenEnd <= start + done) tokenEnd += tokens[++token].Text.Length;
@@ -742,6 +756,32 @@ public sealed partial class PdfRenderer
         return label;
     }
 
+    /// <summary>
+    /// Renders <paramref name="content"/>, which returns where it ends, with something beside it: <paramref name="drawPart"/>
+    /// gets the top and the bottom of the part on each page that shows some of the content.
+    /// </summary>
+    private static float RenderBeside(PdfWriter w, float top, float topOfNextPages, Action<float, float> drawPart, Func<float> content)
+    {
+        float? start = w.CursorY; // null once the page it was on is finished
+        var outerHook = w.BeforeFinishPage;
+        w.BeforeFinishPage = () =>
+        {
+            outerHook?.Invoke();
+            ClosePart(w.MarginBottomValue);
+            start = null;
+            top = topOfNextPages;
+        };
+        float bottom = content();
+        w.BeforeFinishPage = outerHook;
+        ClosePart(bottom);
+        return bottom;
+
+        void ClosePart(float partBottom)
+        {
+            if (start is { } y ? w.CursorY < y : w.PageHasContent) drawPart(top, partBottom);
+        }
+    }
+
     private void RenderAdmonition(PdfWriter w, AdmonitionNode admonition, int indentLevel, FootnoteState footnotes)
     {
         w.EnsurePage();
@@ -774,6 +814,7 @@ public sealed partial class PdfRenderer
         // Body content starts to the right of the rule + padding
         float labelWidth = AdmonPaddingLeft + IconColumnWidth + LabelPaddingRight + RuleWidth + ContentLeftPadding;
 
+        w.EnsureSpaceForLine(2 * _bodyLeading); // the label or the icon stays with the first line
         float startY = w.CursorY;
         float startX = w.MarginLeftValue;
 
@@ -837,44 +878,48 @@ public sealed partial class PdfRenderer
         w.SetFillColor(0, 0, 0);
 
         // Indent body content to the position right of the column rule.
-        float savedIndent = w.PushIndent(labelWidth);
-        if (admonition.Children.Count > 0)
+        // Asciidoctor-pdf draws a thin grey vertical "column rule"
+        // (base.border_color = #EEEEEE, base.border_width = 0.5pt)
+        // between the icon column and the content column. The rule is
+        // VERTICALLY CENTERED ON THE ICON (REF measurement: rule center
+        // y = icon center y to within rounding), which stands beside the first
+        // line: shift the rule so that beside one line their centers align.
+        float firstLine = _bodyLeading + (admonition.Children.Count > 0 ? _paragraphSpacingAfter : 0);
+        float ruleShift = _useIconAdmonitions ? (firstLine - bodyAscent) / 2f : 0;
+
+        float savedIndent = w.PushIndent(w.MarginLeftValue - w.MarginLeftBase + labelWidth);
+        RenderBeside(w, startY + ruleShift, FirstLineTop(w), DrawPart, () =>
         {
-            foreach (var child in admonition.Children)
-                RenderBlock(w, child, indentLevel, footnotes);
-        }
-        else
-        {
-            var segments = BuildInlineSegments(admonition.Inlines, admonition.Text ?? string.Empty,
-                _fontRegular, _bodyFontSize, footnotes);
-            w.WriteWrappedSegments(segments, _bodyLeading);
-        }
+            if (admonition.Children.Count > 0)
+            {
+                foreach (var child in admonition.Children)
+                    RenderBlock(w, child, indentLevel, footnotes);
+            }
+            else
+            {
+                var segments = BuildInlineSegments(admonition.Inlines, admonition.Text ?? string.Empty,
+                    _fontRegular, _bodyFontSize, footnotes);
+                w.WriteWrappedSegments(segments, _bodyLeading);
+            }
+            return w.CursorY + ruleShift;
+        });
         w.PopIndent(savedIndent);
 
-        float endY = w.CursorY;
-        if (_useIconAdmonitions)
+        void DrawPart(float top, float bottom)
         {
-            // Asciidoctor-pdf draws a thin grey vertical "column rule"
-            // (base.border_color = #EEEEEE, base.border_width = 0.5pt)
-            // between the icon column and the content column. The rule is
-            // VERTICALLY CENTERED ON THE ICON (REF measurement: rule center
-            // y = icon center y to within rounding). Shift the rule so its
-            // center aligns with iconCenterY while preserving its height.
-            float ruleHeight = startY - endY;
-            float ruleCenterCurrent = (startY + endY) / 2f;
-            float ruleShift = iconCenterY - ruleCenterCurrent;
-            float shiftedBottom = endY + ruleShift;
-            w.SetFillColor(0xEE / 255f, 0xEE / 255f, 0xEE / 255f);
-            w.DrawRect(ruleX, shiftedBottom, RuleWidth, ruleHeight, fill: true);
-            w.SetFillColor(0, 0, 0);
-        }
-        else
-        {
-            // Text-label mode: thick colored accent bar in the indent gutter
-            // (asciidoctor-pdf's behavior when :icons: is unset).
-            float barX = startX + labelWidth - BarThickness - BarPadding;
-            w.SetFillColor(color.R, color.G, color.B);
-            w.DrawRect(barX, endY, BarThickness, startY - endY, fill: true);
+            if (_useIconAdmonitions)
+            {
+                w.SetFillColor(0xEE / 255f, 0xEE / 255f, 0xEE / 255f);
+                w.DrawRect(ruleX, bottom, RuleWidth, top - bottom, fill: true);
+            }
+            else
+            {
+                // Text-label mode: thick colored accent bar in the indent gutter
+                // (asciidoctor-pdf's behavior when :icons: is unset).
+                float barX = startX + labelWidth - BarThickness - BarPadding;
+                w.SetFillColor(color.R, color.G, color.B);
+                w.DrawRect(barX, bottom, BarThickness, top - bottom, fill: true);
+            }
             w.SetFillColor(0, 0, 0);
         }
 

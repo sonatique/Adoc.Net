@@ -31,8 +31,8 @@ public class SyntaxHighlightingPdfTests
 
     /// <summary>The code's text per line of the page, as the PDF writes it.</summary>
     private static List<string> Lines(string pdf) =>
-        [.. Regex.Matches(pdf, @"BT\n\S+ \S+ Tf\n(\S+) (\S+) Td\n[(<](.*?)[)>] Tj\n").Cast<Match>()
-            .GroupBy(m => m.Groups[2].Value).Select(line => line.Key + " " + string.Concat(line.Select(m => m.Groups[3].Value)))];
+        [.. pdf.Split("endstream").SelectMany(page => Regex.Matches(page, @"BT\n\S+ \S+ Tf\n(\S+) (\S+) Td\n[(<](.*?)[)>] Tj\n").Cast<Match>()
+            .GroupBy(m => m.Groups[2].Value).Select(line => line.Key + " " + string.Concat(line.Select(m => m.Groups[3].Value))))];
 
     [TestCase(false)]
     [TestCase(true)]

@@ -911,7 +911,9 @@ internal sealed partial class PdfWriter
             {
                 _codeBlockBg = bg;
                 _codeBlockBorderColor = savedBorder;
-                _codeBlockStartY = _cursorY + _codeBlockFontSize * 0.75f;
+                float padding = FirstLineOffset is null ? CodeBlockPadding : 0; // asciidoctor-pdf pads only the first page
+                _cursorY -= padding;
+                _codeBlockStartY = _cursorY + _codeBlockFontSize * 0.75f + padding;
                 _codeBlockStartPage = _currentPageNumber;
                 _codeBlockStreamInsertPos = _currentStream!.Length;
             }

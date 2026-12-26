@@ -80,6 +80,13 @@ What still differs is in item 14 of `docs/DEFERRED-PARITY-ITEMS.md`.
 - **DocBook**: parts, prefaces, glossaries, colophons and dedications have their
   own element; bibliographies are a `bibliodiv`.
 - **EPUB, Reveal.js, Layout**: entries of a bibliography were not shown.
+- **PDF**: the line beside a note, an example, a quote or a sidebar that goes on over
+  several pages is drawn on each of them; it was drawn on the last page only, at a wrong
+  height. The rule beside a tall note with an icon no longer reaches the text above it,
+  the label or the icon stays with the first line, and a note inside another block keeps
+  its text clear of its bar.
+- **PDF**: code shows the numbers of its callouts; code that goes on over a page keeps its
+  padding there.
 
 ## [1.0.61] - 2026-12-24
 

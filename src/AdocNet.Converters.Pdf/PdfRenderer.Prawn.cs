@@ -169,10 +169,9 @@ public sealed partial class PdfRenderer
         // as asciidoctor-pdf does; the label stays centred on the first page's part.
         var (asc, desc, gap) = FontMetrics(w, _fontBold);
         float labelHeight = (asc + desc + gap) * _bodyFontSize;
-        float partTop = top;
         bool labelDrawn = false;
         var labelElem = AdmonitionLabel(w, admonition);
-        void ClosePart(float partBottom)
+        void ClosePart(float partTop, float partBottom)
         {
             w.SetStrokeColor(0xEE / 255f, 0xEE / 255f, 0xEE / 255f);
             w.DrawLine(ruleX, partTop, ruleX, partBottom, ruleWidth);
@@ -183,40 +182,27 @@ public sealed partial class PdfRenderer
             RestoreBodyFill(w);
             w.InElement(labelElem, () => w.WriteText(label, _fontBold, _bodyFontSize, left + padH, labelTop - (gap + asc) * _bodyFontSize));
         }
-        var outerHook = w.BeforeFinishPage;
-        w.BeforeFinishPage = () =>
-        {
-            outerHook?.Invoke();
-            ClosePart(w.MarginBottomValue);
-            partTop = w.PageHeight - w.MarginTopValue;
-        };
 
         SetNextBlockTop(w, top - padV);
         float savedIndent = w.PushIndent(ruleX - w.MarginLeftBase + padH);
         float savedRight = w.ContentRightIndent;
         w.ContentRightIndent = savedRight + padH;
-        float contentBottom;
-        if (admonition.Children.Count > 0)
+        float bottom = RenderBeside(w, top, w.PageHeight - w.MarginTopValue, ClosePart, () =>
         {
-            foreach (var child in admonition.Children)
-                RenderBlock(w, child, indentLevel, footnotes);
-            // The last block's margin-bottom does not apply inside the box.
-            contentBottom = NextBlockTop(w) + _paragraphSpacingAfter;
-        }
-        else
-        {
+            if (admonition.Children.Count > 0)
+            {
+                foreach (var child in admonition.Children)
+                    RenderBlock(w, child, indentLevel, footnotes);
+                // The last block's margin-bottom does not apply inside the box.
+                return NextBlockTop(w) + _paragraphSpacingAfter - padV;
+            }
             var segments = BuildInlineSegments(admonition.Inlines, admonition.Text ?? string.Empty,
                 _fontRegular, _bodyFontSize, footnotes);
             w.Tag("P", () => w.WriteWrappedSegments(segments, _bodyLeading));
-            contentBottom = w.CursorY + _bodyLeading - body.Bottom;
-        }
+            return w.CursorY + _bodyLeading - body.Bottom - padV;
+        });
         w.ContentRightIndent = savedRight;
         w.PopIndent(savedIndent);
-
-        w.BeforeFinishPage = outerHook;
-        float bottom = contentBottom - padV;
-        // Label: one line, centred on its part using the font height (asc + desc + gap).
-        ClosePart(bottom);
 
         SetNextBlockTop(w, bottom - _paragraphSpacingAfter);
     }
