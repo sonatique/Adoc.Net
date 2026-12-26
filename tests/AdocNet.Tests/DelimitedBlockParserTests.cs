@@ -114,13 +114,12 @@ public class DelimitedBlockParserTests
     }
 
     [Test]
-    public void Block_title_separated_by_blank_line_is_not_applied()
+    public void Block_title_separated_by_blank_line_is_applied()
     {
-        // Blank line between .Title and block cancels the title.
         var result = BlockParser.Parse(".Title\n\n----\ncode\n----");
 
         var block = (DelimitedBlockNode)result.Document.Children[0];
-        Assert.That(block.Title, Is.Null);
+        Assert.That(block.Title, Is.EqualTo("Title"));
     }
 
     // ── Example blocks ──────────────────────────────────────────────────────────

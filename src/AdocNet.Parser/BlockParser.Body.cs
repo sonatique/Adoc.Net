@@ -29,7 +29,7 @@ internal static partial class BlockParser
         {
             var meta = new BlockAttributes();
             var blocks = new List<AstNode>();
-            while (ParseMetadata(reader, ref meta))
+            while (ParseMetadata(reader, meta))
             {
                 if (meta.Style is not ("discrete" or "float") && ParseSection(reader, meta, discrete: false) is { } section)
                 {
@@ -136,13 +136,11 @@ internal static partial class BlockParser
         /// <summary>
         /// Reads the lines that describe the next block, and the blank lines between them. False at the end of the lines.
         /// </summary>
-        private bool ParseMetadata(LineReader reader, ref BlockAttributes meta, bool textOnly = false)
+        private bool ParseMetadata(LineReader reader, BlockAttributes meta, bool textOnly = false)
         {
             do
             {
-                int before = reader.Position;
                 if (!reader.SkipBlankLines()) return false;
-                if (reader.Position > before) meta = new BlockAttributes(); // a blank line parts the lines above it from the block
             }
             while (ParseMetadataLine(reader, meta, textOnly));
             return true;
@@ -285,7 +283,7 @@ internal static partial class BlockParser
                     textOnly = false;
                     list = ListType.None;
                 }
-                if (!ParseMetadata(reader, ref meta, textOnly)) return;
+                if (!ParseMetadata(reader, meta, textOnly)) return;
             }
 
             var line = reader.Line;

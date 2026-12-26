@@ -149,4 +149,14 @@ public class AsciidoctorCompatTests
     [TestCase(":source-language: java\n\n[source]\n----\na\n----\n\n----\nb\n----",
         "<div class='listingblock'><div class='content'><pre class='highlight'><code class='language-java' data-lang='java'>a</code></pre></div></div><div class='listingblock'><div class='content'><pre class='highlight'><code class='language-java' data-lang='java'>b</code></pre></div></div>")]
     public void Attribute_line_above_a_block_is_read_as_asciidoctor_does(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Paragraphs and lists ──────────────────────────────────────────────────
+
+    [TestCase(".Title\n\n----\ncode\n----",
+        "<div class='listingblock'><div class='title'>Title</div><div class='content'><pre>code</pre></div></div>")]
+    [TestCase("[NOTE]\n\nText.",
+        "<div class='admonitionblock note'><table><tr><td class='icon'><div class='title'>Note</div></td><td class='content'>\nText.\n</td></tr></table></div>")]
+    [TestCase("[#id.role]\n\n* one",
+        "<div class='ulist role' id='id'><ul><li><p>one</p></li></ul></div>")]
+    public void Blank_line_keeps_the_lines_above_a_block(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }
