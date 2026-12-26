@@ -338,4 +338,20 @@ public class AsciidoctorCompatTests
     [TestCase("C{pp} and {cpp}.",
         "<div class='paragraph'><p>C++ and C++.</p></div>")]
     public void Predefined_attributes_have_their_value(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Inline ────────────────────────────────────────────────────────────────
+
+    [TestCase("\\(C) \\(R) \\(TM) a\\...b \\-> \\=> \\<- \\<= a \\-- b, a\\--b, a\\'b, x\\`'y \\&copy; \\\\...",
+        "<div class='paragraph'><p>(C) (R) (TM) a...b -&gt; =&gt; &lt;- &lt;= a -- b, a--b, a'b, x`'y &amp;copy; \\...</p></div>")]
+    [TestCase("(C) (R) (TM) a...b -> => <- <= a -- b, a--b, a'b, x`'y",
+        "<div class='paragraph'><p>© ® ™ a…​b → ⇒ ← ⇐ a — b, a—​b, a’b, x’y</p></div>")]
+    [TestCase("https://example.org/v1\\...v2[changes] link:v1\\...v2[] https://example.org/a\\--b",
+        "<div class='paragraph'><p><a href='https://example.org/v1...v2'>changes</a> <a href='v1...v2' class='bare'>v1...v2</a> <a href='https://example.org/a--b' class='bare'>https://example.org/a--b</a></p></div>")]
+    public void A_backslash_keeps_a_replacement_as_written(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("one --\ntwo, three --- four, a_--_b, 90's, &#9731;",
+        "<div class='paragraph'><p>one — two, three --- four, a_—​_b, 90’s, ☃</p></div>")]
+    [TestCase("-- *one* -- two --*three*-- four --",
+        "<div class='paragraph'><p> — <strong>one</strong> — two --<strong>three</strong>-- four — </p></div>")]
+    public void Dashes_apostrophes_and_character_references_are_replaced(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

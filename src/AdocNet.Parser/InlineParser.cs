@@ -222,7 +222,7 @@ internal static class InlineParser
                         continue;
                     }
                 }
-                if (doFormatting && (next == '<' || next == '+'))
+                if (doFormatting && (next == '+' || next == '<' && i + 2 < endIndex && text[i + 2] == '<'))
                 {
                     plain.Append(next);
                     dropped++;
@@ -522,6 +522,7 @@ internal static class InlineParser
                     var url = text[start..i].TrimEnd('.', ',', ';', ':', '!', ')', '?');
                     // Rewind so stripped trailing punctuation re-enters the loop as plain text.
                     i = start + url.Length;
+                    url = LinkTarget(url);
 
                     // Check for [label] suffix
                     if (i < endIndex && text[i] == '[')
@@ -1353,6 +1354,7 @@ internal static class InlineParser
 
         if (macroName == "link")
         {
+            target = LinkTarget(target);
             bool linkattrs = attributes is not null && attributes.ContainsKey("linkattrs");
             if (linkattrs && bracketContent.Contains(','))
             {
@@ -1689,9 +1691,6 @@ internal static class InlineParser
         return result;
     }
 
-    private static void FlushPlain(List<InlineNode> nodes, StringBuilder sb, bool doReplacements, bool doPostReplacements)
-        => FlushPlain(nodes, sb, doReplacements, doPostReplacements, SourceRange.None);
-
     private static void FlushPlain(
         List<InlineNode> nodes, StringBuilder sb, bool doReplacements, bool doPostReplacements,
         string sourceText, int currentIndex, ref int dropped)
@@ -1701,21 +1700,20 @@ internal static class InlineParser
         // the input length.
         int startIdx = Math.Max(0, currentIndex - sb.Length - dropped);
         dropped = 0;
-        var range = RangeWithin(sourceText, startIdx, currentIndex);
-        FlushPlain(nodes, sb, doReplacements, doPostReplacements, range);
-    }
-
-    private static void FlushPlain(List<InlineNode> nodes, StringBuilder sb, bool doReplacements, bool doPostReplacements, SourceRange range)
-    {
         if (sb.Length == 0) return;
         var text = sb.ToString();
-        if (doReplacements)
-            text = ReplacementsProcessor.Apply(text);
-        if (doPostReplacements)
-            text = SmartPunctuationProcessor.Apply(text);
-        nodes.Add(new TextInlineNode { Value = text, Source = range });
+        if (doReplacements || doPostReplacements)
+            text = ReplacementsProcessor.Apply(text, doReplacements, doPostReplacements,
+                startsText: startIdx == 0, endsText: currentIndex == sourceText.Length);
+        nodes.Add(new TextInlineNode { Value = text, Source = RangeWithin(sourceText, startIdx, currentIndex) });
         sb.Clear();
     }
+
+    /// <summary>
+    /// The target of a link, without the backslashes that protect it from the replacements (<c>v1\...v2</c>).
+    /// Asciidoctor also replaces what is not protected, which breaks the link; here the target stays as written.
+    /// </summary>
+    private static string LinkTarget(string target) => ReplacementsProcessor.Apply(target, typography: true, escapesOnly: true);
 
     // Memoized newline-offset index for the most recently queried text. Every
     // inline node calls PositionWithin twice (range start + end), and the whole
