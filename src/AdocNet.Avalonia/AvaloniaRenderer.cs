@@ -398,6 +398,7 @@ public class AvaloniaRenderer
         withList.Children.Add(code);
         foreach (var callout in codeBlock.Callouts)
         {
+            if (callout.Inlines.Count == 0) continue; // a marker that shares its number
             var item = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) };
             item.Inlines!.Add(new Bold { Inlines = { new Run(Conum(callout.Number)) } });
             item.Inlines.Add(new Run(" "));

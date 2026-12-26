@@ -274,7 +274,7 @@ internal sealed class EpubChapterRenderer
 
     private void RenderList(StringBuilder sb, ListNode list)
     {
-        bool isOrdered = list.ListKind == ListKind.Ordered;
+        bool isOrdered = list.ListKind != ListKind.Unordered;
         string wrapperClass;
         string innerTag;
         string? olStyle = null;

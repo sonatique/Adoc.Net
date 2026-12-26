@@ -233,7 +233,7 @@ public sealed partial class ManRenderer : IDocumentRenderer
         {
             if (child is ListItemNode item)
             {
-                if (list.ListKind == ListKind.Ordered)
+                if (list.ListKind != ListKind.Unordered)
                 {
                     sb.Append(".IP \"");
                     sb.Append(itemNumber);

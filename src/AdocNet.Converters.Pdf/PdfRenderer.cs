@@ -1373,6 +1373,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             int num = 1;
             foreach (var entry in block.Callouts)
             {
+                if (entry.Text.Length == 0) continue; // a marker without an explanation
                 w.EnsurePage();
                 var conumGlyph = num <= 20
                     ? char.ConvertFromUtf32(0x245F + num) // U+2460 = ①, +1 each

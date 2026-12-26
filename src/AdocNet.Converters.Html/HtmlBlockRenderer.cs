@@ -112,7 +112,7 @@ public sealed partial class HtmlRenderer
                 }
                 sb.Append("</div>\n</div>\n");
                 // The callout list is a sibling of the outer div (Asciidoctor behavior).
-                RenderCalloutList(sb, block, footnotes, state);
+                RenderCallouts(sb, block, useIconFont, footnotes, state);
                 break;
 
             case DelimitedBlockKind.Example:
@@ -276,19 +276,22 @@ public sealed partial class HtmlRenderer
         sb.Append("</code></pre>\n");
     }
 
-    private void RenderCalloutList(StringBuilder sb, DelimitedBlockNode block, FootnoteState footnotes, HtmlRenderState state)
+    /// <summary>Renders the callout list that explains the markers of a listing, when one stands below it.</summary>
+    private void RenderCallouts(StringBuilder sb, DelimitedBlockNode block, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
-        if (block.Callouts is not { Count: > 0 }) return;
-        // Skip the callout list if all entries are synthetic (no explanation text).
-        if (block.Callouts.All(e => e.Text.Length == 0)) return;
-        sb.Append("<div class=\"colist arabic\">\n<ol>\n");
+        // An entry without text is a marker that no list explains.
+        if (block.Callouts is null || block.Callouts.All(e => e.Text.Length == 0)) return;
+        sb.Append(useIconFont ? "<div class=\"colist arabic\">\n<table>\n" : "<div class=\"colist arabic\">\n<ol>\n");
+        int number = 0;
         foreach (var entry in block.Callouts)
         {
-            sb.Append("<li>\n<p>");
+            if (entry.Text.Length == 0) continue;
+            OpenCallout(sb, ++number, useIconFont);
             RenderInlines(sb, entry.Inlines, entry.Text, footnotes, state);
-            sb.Append("</p>\n</li>\n");
+            if (!useIconFont) sb.Append("</p>\n");
+            CloseCallout(sb, useIconFont);
         }
-        sb.Append("</ol>\n</div>\n");
+        sb.Append(useIconFont ? "</table>\n</div>\n" : "</ol>\n</div>\n");
     }
 
     private void RenderAdmonition(StringBuilder sb, AdmonitionNode admonition, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)

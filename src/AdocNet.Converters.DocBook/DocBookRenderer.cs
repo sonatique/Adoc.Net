@@ -14,10 +14,13 @@ public sealed class DocBookRenderer : DocumentRendererBase
     private const string XLinkNs = "http://www.w3.org/1999/xlink";
     private const string XmlNs = "http://www.w3.org/XML/1998/namespace";
 
-    private int _calloutGroupCounter;
+    // The callout markers since the last callout list: Asciidoctor numbers them in one row, and the list names them all.
+    private int _calloutGroup;
+    private int _calloutCount;
+    private readonly Dictionary<int, string> _calloutIds = new();
 
     // Serializes concurrent renders on the same instance: per-render state
-    // (_calloutGroupCounter) would otherwise be clobbered. Use an instance per
+    // (_calloutIds) would otherwise be clobbered. Use an instance per
     // render for parallelism.
     private readonly object _renderLock = new();
 
@@ -44,7 +47,9 @@ public sealed class DocBookRenderer : DocumentRendererBase
             NewLineChars = "\n",
         };
 
-        _calloutGroupCounter = 0;
+        _calloutGroup = 1;
+        _calloutCount = 0;
+        _calloutIds.Clear();
 
         using var writer = new XmlTextFilter(XmlWriter.Create(output, settings));
 
@@ -349,7 +354,12 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
     private void RenderList(XmlWriter writer, ListNode node, RenderContext context, int orderedDepth = 0)
     {
-        var elementName = node.ListKind == ListKind.Ordered ? "orderedlist" : "itemizedlist";
+        var elementName = node.ListKind switch
+        {
+            ListKind.Ordered => "orderedlist",
+            ListKind.Callout => "calloutlist",
+            _ => "itemizedlist",
+        };
         writer.WriteStartElement(elementName, DocBookNs);
 
         if (node.Id is not null)
@@ -393,11 +403,20 @@ public sealed class DocBookRenderer : DocumentRendererBase
         // Pass the next ordered depth for children: increment only if THIS list is ordered
         var childOrderedDepth = node.ListKind == ListKind.Ordered ? orderedDepth + 1 : orderedDepth;
 
+        int number = 0;
         foreach (var child in node.Children)
         {
-            if (child is ListItemNode item)
+            if (child is not ListItemNode item) continue;
+            if (node.ListKind != ListKind.Callout)
+            {
                 RenderListItem(writer, item, context, childOrderedDepth);
+                continue;
+            }
+            WriteCallout(writer, ++number, item.Inlines, item.Text, context);
+            RenderItemBlocks(writer, item, context, orderedDepth);
+            writer.WriteEndElement(); // callout
         }
+        if (node.ListKind == ListKind.Callout) EndCalloutList();
 
         writer.WriteEndElement();
     }
@@ -424,6 +443,12 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteEndElement(); // simpara
         }
 
+        RenderItemBlocks(writer, node, context, orderedDepth);
+        writer.WriteEndElement(); // listitem
+    }
+
+    private void RenderItemBlocks(XmlWriter writer, ListItemNode node, RenderContext context, int orderedDepth)
+    {
         foreach (var child in node.Children)
         {
             if (child is ListNode nestedList)
@@ -431,8 +456,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
             else if (child is BlockNode block)
                 RenderBlock(writer, block, context);
         }
-
-        writer.WriteEndElement(); // listitem
     }
 
     private void RenderTable(XmlWriter writer, TableNode node, RenderContext context)
@@ -1569,8 +1592,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
     /// </summary>
     private void RenderSourceBlockWithCallouts(XmlWriter writer, DelimitedBlockNode node, RenderContext context)
     {
-        _calloutGroupCounter++;
-        var groupId = _calloutGroupCounter;
         var callouts = node.Callouts!;
 
         // Build a map: lineNumber → list of callout entries for that line
@@ -1633,7 +1654,9 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 foreach (var entry in entries)
                 {
                     writer.WriteStartElement("co", DocBookNs);
-                    writer.WriteAttributeString("xml", "id", XmlNs, $"CO{groupId}-{entry.Number}");
+                    var id = $"CO{_calloutGroup}-{++_calloutCount}";
+                    _calloutIds[entry.Number] = _calloutIds.TryGetValue(entry.Number, out var ids) ? ids + " " + id : id;
+                    writer.WriteAttributeString("xml", "id", XmlNs, id);
                     writer.WriteEndElement();
                 }
             }
@@ -1661,22 +1684,32 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteStartElement("calloutlist", DocBookNs);
             foreach (var entry in entriesWithText)
             {
-                writer.WriteStartElement("callout", DocBookNs);
-                // arearefs only refers to <co> ids that were actually emitted in the
-                // listing. When the source has no callout markers (e.g. include macro
-                // was stripped), arearefs stays empty — Asciidoctor's behaviour.
-                writer.WriteAttributeString("arearefs",
-                    hasCalloutMarkers ? $"CO{groupId}-{entry.Number}" : "");
-                writer.WriteStartElement("para", DocBookNs);
-                if (entry.Inlines.Count > 0)
-                    RenderInlines(writer, entry.Inlines, context);
-                else
-                    writer.WriteString(entry.Text);
-                writer.WriteEndElement(); // para
+                WriteCallout(writer, entry.Number, entry.Inlines, entry.Text, context);
                 writer.WriteEndElement(); // callout
             }
+            EndCalloutList();
             writer.WriteEndElement(); // calloutlist
         }
+    }
+
+    /// <summary>Opens a <c>&lt;callout&gt;</c> and writes its text. It names the markers of its number, if there are any.</summary>
+    private void WriteCallout(XmlWriter writer, int number, IReadOnlyList<InlineNode> inlines, string text, RenderContext context)
+    {
+        writer.WriteStartElement("callout", DocBookNs);
+        writer.WriteAttributeString("arearefs", _calloutIds.GetValueOrDefault(number, ""));
+        writer.WriteStartElement("para", DocBookNs);
+        if (inlines.Count > 0)
+            RenderInlines(writer, inlines, context);
+        else
+            writer.WriteString(text);
+        writer.WriteEndElement(); // para
+    }
+
+    private void EndCalloutList()
+    {
+        _calloutGroup++;
+        _calloutCount = 0;
+        _calloutIds.Clear();
     }
 
     /// <summary>

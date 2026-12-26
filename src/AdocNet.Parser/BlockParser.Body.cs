@@ -28,24 +28,26 @@ internal static partial class BlockParser
         public void ParseDocument(LineReader reader)
         {
             var meta = new BlockAttributes();
-            var blocks = new List<AstNode>();
+            var blocks = new List<AstNode>(); // of the section that is open
             while (ParseMetadata(reader, meta))
             {
                 if (meta.Style is not ("discrete" or "float") && ParseSection(reader, meta, discrete: false) is { } section)
                 {
                     OpenSection(section);
+                    blocks.Clear();
                     // A title above a section belongs to its first block.
                     meta = new BlockAttributes { Title = meta.Title };
                     continue;
                 }
+                int added = blocks.Count;
                 ParseBlock(reader, blocks, meta, metadataRead: true);
-                foreach (var block in blocks)
+                for (; added < blocks.Count; added++)
                 {
+                    var block = blocks[added];
                     // toc::[] goes to the document, where the entries take its place at the end.
                     AstNode container = _openSections.Count > 0 && block is not TocNode ? _openSections[^1] : document;
                     container.AddChild(block);
                 }
-                blocks.Clear();
                 meta = new BlockAttributes();
             }
         }
@@ -321,6 +323,9 @@ internal static partial class BlockParser
             var marker = MatchListMarker(line);
             switch (marker.Type)
             {
+                case ListType.Callout:
+                    ParseCalloutList(reader, into, meta);
+                    return;
                 case ListType.Unordered or ListType.Ordered:
                     ParseList(reader, into, meta, marker);
                     return;
@@ -765,14 +770,6 @@ internal static partial class BlockParser
 
             var callouts = ReadCallouts(lines);
             PreprocessorDirectiveEscapes.Strip(lines);
-            if (kind != DelimitedBlockKind.Literal)
-            {
-                int next = reader.Position;
-                if (reader.SkipBlankLines() && MatchCallout(reader.Line).Type != ListType.None)
-                    ParseCalloutList(reader, callouts ??= []);
-                else
-                    reader.Position = next;
-            }
             into.Add(Describe(new DelimitedBlockNode
             {
                 BlockKind = kind,
@@ -813,29 +810,49 @@ internal static partial class BlockParser
         }
 
         /// <summary>
-        /// Reads the callout list below a listing. Its entries take the place of the marker entries of their number;
-        /// where a number marks several lines, the others stay as entries without text.
+        /// Reads a callout list. Right below a listing its entries take the place of the marker entries of their number
+        /// (where a number marks several lines, the others stay as entries without text); elsewhere, or with blocks or
+        /// attributes that a <see cref="CalloutEntry"/> cannot hold, it is a list of its own.
         /// </summary>
-        private void ParseCalloutList(LineReader reader, List<CalloutEntry> callouts)
+        private void ParseCalloutList(LineReader reader, List<AstNode> into, BlockAttributes meta)
         {
-            var list = new List<CalloutEntry>();
+            int start = reader.Position;
+            var items = new List<ListItemNode>();
+            var numbers = new List<int>();
             while (reader.HasMore && MatchCallout(reader.Line) is { Type: ListType.Callout } marker)
             {
-                // ponytail: an entry holds text only; blocks attached to it with + are dropped until CalloutEntry can hold them.
-                var item = ParseListItem(reader, marker);
-                int number = int.TryParse(marker.Term, out var given) ? given : list.Count + 1;
-                int marked = callouts.FindIndex(c => c.Number == number);
-                list.Add(new CalloutEntry
-                {
-                    Number = number,
-                    Text = item.Text,
-                    Inlines = item.Inlines,
-                    LineNumber = marked < 0 ? -1 : callouts[marked].LineNumber,
-                });
-                if (marked >= 0) callouts.RemoveAt(marked);
+                items.Add(ParseListItem(reader, marker));
+                numbers.Add(int.TryParse(marker.Term, out var given) ? given : items.Count);
                 if (!reader.SkipBlankLines()) break;
             }
-            callouts.InsertRange(0, list);
+
+            if (into.Count > 0 && into[^1] is DelimitedBlockNode { Callouts: List<CalloutEntry> callouts }
+                && !callouts.Exists(c => c.Text.Length > 0) && !items.Exists(i => i.Children.Count > 0)
+                && meta is { Id: null, Title: null, Style: null, Roles.Count: 0 })
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    int marked = callouts.FindIndex(i, c => c.Number == numbers[i]);
+                    int line = marked < 0 ? -1 : callouts[marked].LineNumber;
+                    if (marked >= 0) callouts.RemoveAt(marked);
+                    callouts.Insert(i, new CalloutEntry { Number = numbers[i], Text = items[i].Text, Inlines = items[i].Inlines, LineNumber = line });
+                }
+                return;
+            }
+
+            var list = Describe(new ListNode
+            {
+                ListKind = ListKind.Callout,
+                ListStyle = meta.Style,
+                Title = meta.Title,
+                Source = reader.Range(start, start),
+            }, meta);
+            foreach (var item in items)
+            {
+                list.AddChild(item);
+                EndAt(list, item.Source.End);
+            }
+            into.Add(list);
         }
 
         // ── Lists ──────────────────────────────────────────────────────────────

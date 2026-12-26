@@ -42,6 +42,11 @@ public class BasicEmitterTests
             "Source-anchored emit must reproduce the original source byte-for-byte for any node with a populated SourceRange.");
     }
 
+    [TestCase("----\na // <1>\nb <1> <2>\n----\n<1> One\n<2> Two")]
+    [TestCase("----\na <1>\n----\n<1> One\n+\nMore.")]
+    [TestCase("Text.\n\n[.role]\n<.> One\n<.> Two")]
+    public void Callouts_round_trip(string source) => AssertRoundTrip(source);
+
     [TestCase(".Title\nText.")]
     [TestCase(".Title\n* one\n.Nested title\n[square]\n** two")]
     [TestCase(".Title\n[qanda]\nQuestion:: Answer")]

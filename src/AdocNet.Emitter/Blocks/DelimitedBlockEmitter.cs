@@ -47,7 +47,7 @@ internal static class DelimitedBlockEmitter
         // for round-trip safety.
         if (block.Content is not null)
         {
-            AppendVerbatim(block.Content, ctx);
+            AppendVerbatim(WithMarkers(block), ctx);
             if (block.Content.Length == 0 || block.Content[^1] != '\n')
                 ctx.Output.Append('\n');
         }
@@ -64,12 +64,12 @@ internal static class DelimitedBlockEmitter
         // Callout explanations follow the closing fence:
         //   <1> Explanation for callout 1
         //   <2> Explanation for callout 2
-        // Each one occupies its own block-level line. The numbered markers
-        // (e.g. `<1>`) are already embedded in the verbatim source content.
+        // Each one occupies its own block-level line.
         if (block.Callouts is { Count: > 0 } callouts)
         {
             foreach (var co in callouts)
             {
+                if (co.Text.Length == 0) continue; // a marker without an explanation
                 ctx.Output.Append('<');
                 ctx.Output.Append(co.Number);
                 ctx.Output.Append("> ");
@@ -78,6 +78,17 @@ internal static class DelimitedBlockEmitter
                     ctx.Output.Append('\n');
             }
         }
+    }
+
+    /// <summary>The content with the callout markers that the parser took off its lines.</summary>
+    private static string WithMarkers(DelimitedBlockNode block)
+    {
+        if (block.Callouts is not { Count: > 0 } callouts) return block.Content!;
+        var lines = block.Content!.Split('\n');
+        foreach (var co in callouts)
+            if (co.LineNumber >= 0 && co.LineNumber < lines.Length)
+                lines[co.LineNumber] += " <" + co.Number + ">";
+        return string.Join("\n", lines);
     }
 
     private static (string Open, string Close) DelimiterFor(DelimitedBlockKind kind) => kind switch

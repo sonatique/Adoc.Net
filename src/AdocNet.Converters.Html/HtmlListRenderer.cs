@@ -8,6 +8,12 @@ public sealed partial class HtmlRenderer
 {
     private void RenderList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, int orderedListDepth)
     {
+        if (list.ListKind == ListKind.Callout)
+        {
+            RenderCalloutList(sb, list, useIconFont, footnotes, secCtx, state);
+            return;
+        }
+
         bool ordered = list.ListKind == ListKind.Ordered;
         bool isChecklist = !ordered && list.Children.OfType<ListItemNode>().Any(i => i.Checked is not null);
 
@@ -89,6 +95,39 @@ public sealed partial class HtmlRenderer
                 RenderList(sb, nestedList, useIconFont, footnotes, secCtx, state, orderedListDepth);
         }
     }
+
+    /// <summary>
+    /// Renders a callout list. With icons Asciidoctor writes a table, whose first column holds the numbers.
+    /// </summary>
+    private void RenderCalloutList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    {
+        OpenBlock(sb, list, "colist " + (list.ListStyle ?? "arabic"));
+        AppendTitle(sb, list.Title, footnotes, state);
+        sb.Append(useIconFont ? "<table>\n" : "<ol>\n");
+        int number = 0;
+        foreach (var child in list.Children)
+        {
+            if (child is not ListItemNode item) continue;
+            OpenCallout(sb, ++number, useIconFont);
+            RenderInlines(sb, item.Inlines, item.Text, footnotes, state);
+            if (!useIconFont) sb.Append("</p>\n");
+            else if (item.Children.Count > 0) sb.Append('\n');
+            RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state);
+            CloseCallout(sb, useIconFont);
+        }
+        sb.Append(useIconFont ? "</table>\n</div>\n" : "</ol>\n</div>\n");
+    }
+
+    private static void OpenCallout(StringBuilder sb, int number, bool useIconFont)
+    {
+        if (useIconFont)
+            sb.Append("<tr>\n<td><i class=\"conum\" data-value=\"").Append(number).Append("\"></i><b>").Append(number).Append("</b></td>\n<td>");
+        else
+            sb.Append("<li>\n<p>");
+    }
+
+    private static void CloseCallout(StringBuilder sb, bool useIconFont)
+        => sb.Append(useIconFont ? "</td>\n</tr>\n" : "</li>\n");
 
     private void RenderDescriptionList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
     {

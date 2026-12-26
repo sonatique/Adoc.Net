@@ -578,7 +578,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         bool isChecklist = list.ListKind == ListKind.Unordered
             && list.Children.Any(c => c is ListItemNode it && it.Checked is not null);
 
-        var tag = list.ListKind == ListKind.Ordered ? "ol" : "ul";
+        var tag = list.ListKind == ListKind.Unordered ? "ul" : "ol";
         sb.Append("<div class=\"");
         if (list.ListKind == ListKind.Ordered)
         {
@@ -588,7 +588,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         }
         else
         {
-            sb.Append(isChecklist ? "checklist ulist" : "ulist");
+            sb.Append(list.ListKind == ListKind.Callout ? "arabic colist" : isChecklist ? "checklist ulist" : "ulist");
         }
         sb.Append("\">\n");
         AppendOptionalTitle(sb, list.Title);
@@ -855,6 +855,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             sb.Append("<div class=\"arabic colist\">\n<ol>\n");
             foreach (var entry in block.Callouts)
             {
+                if (entry.Text.Length == 0) continue; // a marker that shares its number
                 sb.Append("<li>\n<p>");
                 if (entry.Inlines.Count > 0)
                     RenderInlines(sb, entry.Inlines);

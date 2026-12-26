@@ -257,4 +257,18 @@ public class AsciidoctorCompatTests
     [TestCase(".More\n[%collapsible%open]\n====\nText.\n====",
         "<details open><summary class='title'>More</summary><div class='content'><div class='paragraph'><p>Text.</p></div></div></details>")]
     public void Collapsible_block_can_stand_open(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Callouts ──────────────────────────────────────────────────────────────
+
+    [TestCase("----\na <1>\nb <2>\n----\n<1> One\n+\nMore.\n<2> Two",
+        "<div class='listingblock'><div class='content'><pre>a <b class='conum'>(1)</b>\nb <b class='conum'>(2)</b></pre></div></div><div class='colist arabic'><ol><li><p>One</p><div class='paragraph'><p>More.</p></div></li><li><p>Two</p></li></ol></div>")]
+    [TestCase("<1> One\n<2> Two",
+        "<div class='colist arabic'><ol><li><p>One</p></li><li><p>Two</p></li></ol></div>")]
+    [TestCase(":icons: font\n\n----\na <1>\n----\n<1> One",
+        "<div class='listingblock'><div class='content'><pre>a <i class='conum' data-value='1'></i><b>(1)</b></pre></div></div><div class='colist arabic'><table><tr><td><i class='conum' data-value='1'></i><b>1</b></td><td>One</td></tr></table></div>")]
+    [TestCase("----\na <1>\n----\n\nText between.\n\n.Title\n[#id.role]\n<.> One\n<.> Two",
+        "<div class='listingblock'><div class='content'><pre>a <b class='conum'>(1)</b></pre></div></div><div class='paragraph'><p>Text between.</p></div><div class='colist arabic role' id='id'><div class='title'>Title</div><ol><li><p>One</p></li><li><p>Two</p></li></ol></div>")]
+    [TestCase("----\na <1> <2>\nb <1>\n----\n<1> One\n<2> Two",
+        "<div class='listingblock'><div class='content'><pre>a <b class='conum'>(1)</b> <b class='conum'>(2)</b>\nb <b class='conum'>(1)</b></pre></div></div><div class='colist arabic'><ol><li><p>One</p></li><li><p>Two</p></li></ol></div>")]
+    public void Callout_list_keeps_its_blocks_and_attributes(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

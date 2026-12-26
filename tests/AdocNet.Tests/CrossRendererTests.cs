@@ -73,6 +73,19 @@ public class CrossRendererTests
         }
     }
 
+    [Test]
+    public void Callout_lists_reach_every_format()
+    {
+        var doc = ParseDoc("----\na <1>\nb <2>\nc <1>\n----\n<1> One\n<2> Two\n\nText.\n\n<.> Own\n+\nMore.");
+
+        var docBook = new DocBookRenderer().RenderToString(doc);
+        Assert.That(docBook, Does.Contain("<callout arearefs=\"CO1-1 CO1-3\">").And.Contain("<callout arearefs=\"CO1-2\">")
+            .And.Match(@"<callout arearefs="""">\s*<para>Own</para>\s*<simpara>More\.</simpara>"));
+        var slides = new RevealjsRenderer().RenderToString(doc);
+        Assert.That(slides, Does.Contain("<div class=\"arabic colist\">\n<ol>\n<li>\n<p>Own</p>").And.Not.Contain("<p></p>"));
+        Assert.That(new ManRenderer().RenderToString(doc), Does.Contain(".IP \"1.\" 3\nOwn"));
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

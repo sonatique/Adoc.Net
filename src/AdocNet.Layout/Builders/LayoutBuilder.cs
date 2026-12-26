@@ -344,7 +344,7 @@ public class LayoutBuilder
 
     private ListLayout BuildList(ListNode list)
     {
-        bool ordered = list.ListKind == ListKind.Ordered;
+        bool ordered = list.ListKind != ListKind.Unordered;
         var items = new List<ListItemLayout>();
         foreach (var child in list.Children)
         {

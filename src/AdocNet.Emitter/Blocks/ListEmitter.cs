@@ -40,8 +40,11 @@ internal static class ListEmitter
             : '.';
 
         // Marker line: marker × depth + space + item text.
-        for (int i = 0; i < depth; i++)
-            ctx.Output.Append(marker);
+        if (kind == ListKind.Callout)
+            ctx.Output.Append("<.>");
+        else
+            for (int i = 0; i < depth; i++)
+                ctx.Output.Append(marker);
         ctx.Output.Append(' ');
 
         // Optional checklist prefix.
