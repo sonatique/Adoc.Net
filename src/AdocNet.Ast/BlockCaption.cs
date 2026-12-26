@@ -1,7 +1,7 @@
 namespace AdocNet.Ast;
 
 /// <summary>The captions in front of block titles ("Table 1. ", "Figure 2. "), as Asciidoctor numbers them.</summary>
-public static class BlockCaption
+internal static class BlockCaption
 {
     /// <summary>
     /// The caption of a titled block: its own, else the one of the <c>:caption:</c> attribute, else the text of
