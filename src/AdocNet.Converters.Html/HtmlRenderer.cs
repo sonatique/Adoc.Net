@@ -538,11 +538,11 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     {
         if (node.Roles.Count == 0 && existingClass is null) return;
         sb.Append(" class=\"");
-        if (existingClass is not null) sb.Append(existingClass);
+        if (existingClass is not null) EscapeAttributeTo(sb, existingClass);
         for (int i = 0; i < node.Roles.Count; i++)
         {
             if (i > 0 || existingClass is not null) sb.Append(' ');
-            EscapeTo(sb, node.Roles[i]);
+            EscapeAttributeTo(sb, node.Roles[i]);
         }
         sb.Append('"');
     }

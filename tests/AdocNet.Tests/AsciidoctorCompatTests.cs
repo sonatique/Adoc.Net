@@ -526,4 +526,9 @@ public class AsciidoctorCompatTests
     [TestCase("*a**b* #a##b# *a*[.x]*b* _a__b_ `a``b`",
         "<div class='paragraph'><p><strong>a</strong>*b* <mark>a</mark>#b# <strong>a</strong>[.x]<strong>b</strong> <em>a__b</em> <code>a``b</code></p></div>")]
     public void Single_marks_do_not_share_a_mark(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [Test]
+    public void A_quote_in_a_role_or_frame_stays_in_the_class()
+        => Assert.That(Html("[role=\"r\\\" x=\\\"\",frame=\"f\\\" y=\\\"\"]\n|===\n|a\n|===\n\n[role=\"r\\\" x=\\\"\"]\ntext"),
+            Does.Contain("frame-f&quot; y=&quot; ").And.Contain("<div class=\"paragraph r&quot; x=&quot;\">"));
 }
