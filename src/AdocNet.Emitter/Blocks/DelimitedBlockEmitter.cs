@@ -137,7 +137,7 @@ internal static class DelimitedBlockEmitter
         }
 
         // [%collapsible] is conventionally appended after the style.
-        string? collapsibleOption = block.IsCollapsible ? "%collapsible" : null;
+        string? collapsibleOption = !block.IsCollapsible ? null : block.IsOpen ? "%collapsible%open" : "%collapsible";
         if (!string.IsNullOrEmpty(block.Highlight))
             parts.Add($"highlight=\"{block.Highlight}\"");
 

@@ -46,8 +46,9 @@ public class BasicEmitterTests
     [TestCase(".Title\n* one\n.Nested title\n[square]\n** two")]
     [TestCase(".Title\n[qanda]\nQuestion:: Answer")]
     [TestCase("* one\n+\n.Title\nText.")]
+    [TestCase(".Title\n[%collapsible%open]\n====\nText.\n====")]
     [TestCase("[caption=\"Plate \\\"A\\\". \"]\n.Title\n|===\n|a\n|===")]
-    public void Titles_of_paragraphs_and_lists_round_trip(string source)
+    public void Titles_round_trip(string source)
     {
         AssertRoundTrip(source);
         AssertSourceAnchoredByteIdentical(source);

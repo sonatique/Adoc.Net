@@ -45,6 +45,9 @@ public sealed class DelimitedBlockNode : BlockNode
     /// </summary>
     public bool IsCollapsible { get; init; }
 
+    /// <summary>A collapsible block that is shown open, from <c>[%collapsible%open]</c>.</summary>
+    public bool IsOpen { get; init; }
+
     /// <summary>Callout explanations associated with source/listing blocks. Null when no callouts present.</summary>
     public IReadOnlyList<CalloutEntry>? Callouts { get; init; }
 
@@ -58,6 +61,7 @@ public sealed class DelimitedBlockNode : BlockNode
     {
         yield return new("BlockKind", BlockKind.ToString());
         if (IsCollapsible)              yield return new("IsCollapsible", "true");
+        if (IsOpen)                     yield return new("IsOpen", "true");
         if (Style is not null)          yield return new("Style", Style);
         if (Title is not null)          yield return new("Title", Title);
         if (Language is not null)       yield return new("Language", Language);

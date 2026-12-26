@@ -82,7 +82,8 @@ public sealed partial class HtmlRenderer
             sb.Append("<details");
             AppendRoleClasses(sb, block);
             AppendId(sb, block.Id);
-            sb.Append(">\n<summary class=\"title\">");
+            sb.Append(block.IsOpen ? " open>\n" : ">\n");
+            sb.Append("<summary class=\"title\">");
             AppendTitleText(sb, block.Title ?? "Details", footnotes, state);
             sb.Append("</summary>\n<div class=\"content\">\n");
             RenderChildBlocks(sb, block.Children, useIconFont, footnotes, secCtx, state);

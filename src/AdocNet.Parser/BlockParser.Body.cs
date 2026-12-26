@@ -709,6 +709,7 @@ internal static partial class BlockParser
                 Attribution = credited ? meta.Value("attribution", 2) : null,
                 CitationSource = credited ? meta.Value("citetitle", 3) : null,
                 IsCollapsible = kind == DelimitedBlockKind.Example && meta.HasOption("collapsible"),
+                IsOpen = kind == DelimitedBlockKind.Example && meta.HasOption("open"),
                 Substitutions = meta.ResolveSubs(kind == DelimitedBlockKind.Passthrough ? SubstitutionKind.None : Normal),
                 Source = source,
             }, meta);

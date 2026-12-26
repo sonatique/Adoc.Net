@@ -253,4 +253,8 @@ public class AsciidoctorCompatTests
     [TestCase("[NOTE]\n.Title\n====\nText.\n====\n\n====\n.Title\n=====\nText.\n=====\n====",
         "<div class='admonitionblock note'><table><tr><td class='icon'><div class='title'>Note</div></td><td class='content'><div class='title'>Title</div><div class='paragraph'><p>Text.</p></div></td></tr></table></div><div class='exampleblock'><div class='content'><div class='exampleblock'><div class='title'>Example 1. Title</div><div class='content'><div class='paragraph'><p>Text.</p></div></div></div></div></div>")]
     public void Captions_follow_the_document_and_the_block(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase(".More\n[%collapsible%open]\n====\nText.\n====",
+        "<details open><summary class='title'>More</summary><div class='content'><div class='paragraph'><p>Text.</p></div></div></details>")]
+    public void Collapsible_block_can_stand_open(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }
