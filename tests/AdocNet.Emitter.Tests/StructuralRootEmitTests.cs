@@ -87,4 +87,17 @@ public class StructuralRootEmitTests
         => Assert.That(
             Emit(new TableCellNode { Text = "x", Alignment = TableAlignment.Center, VerticalAlignment = TableVerticalAlignment.Bottom }),
             Is.EqualTo("^.>|x"));
+
+    [TestCase("[%autowidth]\n|===\n|a |b\n|===")]
+    [TestCase("[%header%footer%autowidth,cols=\"1,>.^2a,~\",width=50%,frame=ends,grid=rows,stripes=odd]\n|===\n|a |b |c\n|d |* e |f\n|g 2+|h\n|===")]
+    [TestCase("|===\n|a \\| b |c\n|d\n\n* e |`f`\n|===")]
+    [TestCase("[cols=\"1l,1a\"]\n|===\n|  a\n  b\n|\n  c\n\nd\n|===")]
+    [TestCase("[float=left,role=r]\n|===\n.2+|a |b\n|c\n|===")]
+    [TestCase(",===\n\"a|b\",\"c \"\"d\"\"\"\n,===")]
+    public void A_parsed_table_comes_back(string source)
+    {
+        static TableNode Parse(string text) => AdocNet.Parser.AdocParser.Parse(text).Document.Children.OfType<TableNode>().Single();
+        var table = Parse(source);
+        Assert.That(Parse(Emit(table)).StructuralHash, Is.EqualTo(table.StructuralHash), Emit(table));
+    }
 }

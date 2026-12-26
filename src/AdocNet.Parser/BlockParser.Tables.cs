@@ -14,7 +14,7 @@ internal static partial class BlockParser
     /// <summary>The copies <c>N*|</c> may add to one table; beyond that a cell is there once.</summary>
     private const int MaxRepeatedCells = 100_000;
 
-    // What Asciidoctor strips around a cell. Not Trim(): a no-break space is content.
+    // What Asciidoctor strips around a cell. Not char.IsWhiteSpace: a no-break space is content.
     private static readonly char[] CellSpace = [' ', '\t', '\n', '\v', '\f', '\r', '\0'];
 
     private static readonly Dictionary<char, TableCellStyle> CellStyleLetters = new()
@@ -306,7 +306,7 @@ internal static partial class BlockParser
         {
             while (true)
             {
-                while (column > 0 && char.IsWhiteSpace(lines[line][column - 1])) column--;
+                while (column > 0 && Array.IndexOf(CellSpace, lines[line][column - 1]) >= 0) column--;
                 if (column > 0 || line == 0) return new SourcePosition(line + 1, Math.Max(1, column));
                 column = lines[--line].Length;
             }
@@ -357,6 +357,7 @@ internal static partial class BlockParser
             Stripes = Setting("stripes"),
             Grid = Setting("grid"),
             Frame = Setting("frame"),
+            Width = ParseWidth(meta.Named.GetValueOrDefault("width")),
         };
         for (int r = 0; r < reader.Rows.Count; r++)
         {
@@ -382,6 +383,15 @@ internal static partial class BlockParser
         return table;
 
         string? Setting(string name) => meta.Named.GetValueOrDefault(name) ?? attributes.GetValueOrDefault("table-" + name);
+    }
+
+    // The number the text starts with, in percent. What is no width of a table is the whole width.
+    private static int? ParseWidth(string? text)
+    {
+        if (text is null) return null;
+        int pos = 0;
+        int width = ReadNumber(text.TrimStart(), ref pos, text.TrimStart().Length);
+        return width is >= 1 and <= 100 || text is "0" or "0%" ? width : 100;
     }
 
     private static TableCellNode CreateTableCell(TableCell cell, TableCellStyle style, IReadOnlyDictionary<string, string> attributes)

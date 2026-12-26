@@ -466,95 +466,25 @@ public sealed class DocBookRenderer : DocumentRendererBase
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
 
-        // Asciidoctor always emits frame, rowsep, colsep on the table element.
-        // Defaults: frame="all", rowsep="1", colsep="1" (full grid).
-        writer.WriteAttributeString("frame", "all");
-        writer.WriteAttributeString("rowsep", "1");
-        writer.WriteAttributeString("colsep", "1");
+        WriteRoles(writer, node);
+        writer.WriteAttributeString("frame", node.Frame is "ends" ? "topbot" : node.Frame ?? "all");
+        writer.WriteAttributeString("rowsep", node.Grid is "none" or "cols" ? "0" : "1");
+        writer.WriteAttributeString("colsep", node.Grid is "none" or "rows" ? "0" : "1");
 
-        if (hasTitle)
-            writer.WriteElementString("title", DocBookNs, node.Title);
+        WriteTitle(writer, node.Title, context);
 
-        // Determine actual column count from column specs or first row
         var rows = node.Children.OfType<TableRowNode>().ToList();
-        int colCount;
-        if (node.Columns is not null)
-        {
-            colCount = node.Columns.Count;
-        }
-        else
-        {
-            // Count actual columns considering colspan
-            colCount = rows.Count > 0
-                ? rows[0].Children.OfType<TableCellNode>().Sum(c => c.ColSpan)
-                : 0;
-        }
+        var widths = node.ColumnWidths();
 
         writer.WriteStartElement("tgroup", DocBookNs);
-        writer.WriteAttributeString("cols", colCount.ToString());
+        writer.WriteAttributeString("cols", widths.Length.ToString());
 
-        // Write colspec elements with proportional widths
-        // Asciidoctor scales colspec widths so they sum to 100 (effective
-        // percentage). E.g. [cols="2"] (two equal cols) produces colwidth="50*"
-        // each; [cols="1,2,1"] produces "25*", "50*", "25*". Compute by summing
-        // the parsed proportional widths and rescaling.
-        if (node.Columns is not null)
+        for (int i = 0; i < widths.Length; i++)
         {
-            int totalWidth = 0;
-            for (int i = 0; i < node.Columns.Count; i++)
-                totalWidth += node.Columns[i].Width;
-            if (totalWidth <= 0) totalWidth = node.Columns.Count;
-
-            // Asciidoctor sums to ~100 by:
-            //   1. Truncating each column's percentage to 4 decimals
-            //   2. Adding the rounding residual onto the LAST column so the
-            //      total comes out as exactly 100.0001 (not 99.9999)
-            // We mirror that rather than letting Math.Round drift.
-            var widths = new double[node.Columns.Count];
-            double sum = 0;
-            for (int i = 0; i < node.Columns.Count; i++)
-            {
-                double exact = (node.Columns[i].Width * 100.0) / totalWidth;
-                // Truncate to 4 decimal places (asciidoctor's effective precision)
-                widths[i] = Math.Truncate(exact * 10000) / 10000;
-                sum += widths[i];
-            }
-            // Asciidoctor's last-column rule: width[last] = 100 - sum(others)
-            // when truncation shaved off something, capped at 4-decimal
-            // precision. This produces the exact "50.0001*" form rather than
-            // the 0.0002 residual our naive sum would give. When the columns
-            // already sum to exactly 100, no adjustment is needed.
-            if (widths.Length > 0 && sum < 100)
-            {
-                double prefixSum = 0;
-                for (int i = 0; i < widths.Length - 1; i++)
-                    prefixSum += widths[i];
-                double lastTarget = 100 - prefixSum;
-                widths[^1] = Math.Truncate(lastTarget * 10000) / 10000;
-                // Ensure minimum 0.0001 over 100 — matches asciidoctor's tendency
-                // to round just past 100 rather than just under.
-                double newSum = prefixSum + widths[^1];
-                if (newSum < 100)
-                    widths[^1] = Math.Truncate((widths[^1] + (100.0001 - newSum)) * 10000) / 10000;
-            }
-            for (int i = 0; i < node.Columns.Count; i++)
-            {
-                writer.WriteStartElement("colspec", DocBookNs);
-                writer.WriteAttributeString("colname", $"col_{i + 1}");
-                writer.WriteAttributeString("colwidth", FormatColspecWidth(widths[i]));
-                writer.WriteEndElement(); // colspec
-            }
-        }
-        else
-        {
-            double defaultWidth = colCount > 0 ? 100.0 / colCount : 1;
-            for (var i = 0; i < colCount; i++)
-            {
-                writer.WriteStartElement("colspec", DocBookNs);
-                writer.WriteAttributeString("colname", $"col_{i + 1}");
-                writer.WriteAttributeString("colwidth", FormatColspecWidth(defaultWidth));
-                writer.WriteEndElement(); // colspec
-            }
+            writer.WriteStartElement("colspec", DocBookNs);
+            writer.WriteAttributeString("colname", $"col_{i + 1}");
+            writer.WriteAttributeString("colwidth", widths[i].ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + "*");
+            writer.WriteEndElement(); // colspec
         }
 
         // Header row
@@ -575,12 +505,15 @@ public sealed class DocBookRenderer : DocumentRendererBase
         }
 
         // Body rows
-        writer.WriteStartElement("tbody", DocBookNs);
-        foreach (var row in rows)
+        if (rows.Count > 0)
         {
-            RenderTableRow(writer, row, node, context);
+            writer.WriteStartElement("tbody", DocBookNs);
+            foreach (var row in rows)
+            {
+                RenderTableRow(writer, row, node, context);
+            }
+            writer.WriteEndElement(); // tbody
         }
-        writer.WriteEndElement(); // tbody
 
         // Footer
         if (footerRow is not null)
@@ -598,20 +531,17 @@ public sealed class DocBookRenderer : DocumentRendererBase
     {
         writer.WriteStartElement("row", DocBookNs);
 
-        int colIndex = 0;
+        int colIndex = 0, cellIndex = 0;
         foreach (var child in row.Children)
         {
             if (child is TableCellNode cell)
             {
                 writer.WriteStartElement("entry", DocBookNs);
 
-                // Resolve alignment from cell or column spec
-                var hAlign = cell.Alignment;
-                var vAlign = cell.VerticalAlignment;
-                if (hAlign is null && table.Columns is not null && colIndex < table.Columns.Count)
-                    hAlign = table.Columns[colIndex].Alignment;
-                if (vAlign is null && table.Columns is not null && colIndex < table.Columns.Count)
-                    vAlign = table.Columns[colIndex].VerticalAlignment;
+                // The cell's own alignment, then that of its column.
+                var column = table.ColumnOf(cellIndex++);
+                var hAlign = cell.Alignment ?? column?.Alignment;
+                var vAlign = cell.VerticalAlignment ?? column?.VerticalAlignment;
 
                 writer.WriteAttributeString("align", AlignToString(hAlign ?? TableAlignment.Left));
                 writer.WriteAttributeString("valign", VAlignToString(vAlign ?? TableVerticalAlignment.Top));
@@ -648,23 +578,29 @@ public sealed class DocBookRenderer : DocumentRendererBase
                             RenderBlock(writer, block, context);
                     }
                 }
-                else if (cell.Inlines.Count > 0)
+                else if (cell.ContentStyle == TableCellStyle.Literal)
                 {
-                    // Asciidoctor uses <simpara> for inline-only cell content;
-                    // <para> is reserved for cells with nested block content.
-                    writer.WriteStartElement("simpara", DocBookNs);
-                    WriteCellStyleOpen(writer, cell.ContentStyle);
-                    RenderInlines(writer, cell.Inlines, context);
-                    WriteCellStyleClose(writer, cell.ContentStyle);
-                    writer.WriteEndElement(); // simpara
+                    writer.WriteStartElement("literallayout", DocBookNs);
+                    writer.WriteAttributeString("class", "monospaced");
+                    writer.WriteString(cell.Text);
+                    writer.WriteEndElement(); // literallayout
                 }
                 else
                 {
-                    writer.WriteStartElement("simpara", DocBookNs);
-                    WriteCellStyleOpen(writer, cell.ContentStyle);
-                    writer.WriteString(cell.Text);
-                    WriteCellStyleClose(writer, cell.ContentStyle);
-                    writer.WriteEndElement(); // simpara
+                    // Asciidoctor uses <simpara> for inline-only cell content;
+                    // <para> is reserved for cells with nested block content.
+                    foreach (var paragraph in cell.Paragraphs())
+                    {
+                        writer.WriteStartElement("simpara", DocBookNs);
+                        if (cell.ContentStyle == TableCellStyle.Header)
+                        {
+                            writer.WriteStartElement("emphasis", DocBookNs);
+                            writer.WriteAttributeString("role", "strong");
+                        }
+                        RenderInlines(writer, paragraph, context);
+                        if (cell.ContentStyle == TableCellStyle.Header) writer.WriteEndElement();
+                        writer.WriteEndElement(); // simpara
+                    }
                 }
 
                 writer.WriteEndElement(); // entry
@@ -687,36 +623,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
         TableVerticalAlignment.Bottom => "bottom",
         _ => "top",
     };
-
-    private static void WriteCellStyleOpen(XmlWriter writer, TableCellStyle style)
-    {
-        switch (style)
-        {
-            case TableCellStyle.Emphasis:
-                writer.WriteStartElement("emphasis", DocBookNs);
-                break;
-            case TableCellStyle.Header:
-                writer.WriteStartElement("emphasis", DocBookNs);
-                writer.WriteAttributeString("role", "strong");
-                break;
-            case TableCellStyle.Monospace:
-                writer.WriteStartElement("literal", DocBookNs);
-                break;
-            case TableCellStyle.Literal:
-                writer.WriteStartElement("literal", DocBookNs);
-                break;
-            case TableCellStyle.Strong:
-                writer.WriteStartElement("emphasis", DocBookNs);
-                writer.WriteAttributeString("role", "strong");
-                break;
-        }
-    }
-
-    private static void WriteCellStyleClose(XmlWriter writer, TableCellStyle style)
-    {
-        if (style is TableCellStyle.Emphasis or TableCellStyle.Header or TableCellStyle.Monospace or TableCellStyle.Literal or TableCellStyle.Strong)
-            writer.WriteEndElement();
-    }
 
     private void RenderDelimitedBlock(XmlWriter writer, DelimitedBlockNode node, RenderContext context)
     {
@@ -1408,19 +1314,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
     {
         if (node.Roles is { Count: > 0 })
             writer.WriteAttributeString("role", string.Join(" ", node.Roles));
-    }
-
-    /// <summary>
-    /// Formats a colspec width to match asciidoctor's "N.NNNN*" output.
-    /// Whole-number widths render as "N*" with no decimal portion.
-    /// Fractional widths render with up to 4 decimal places (trailing zeros stripped).
-    /// </summary>
-    private static string FormatColspecWidth(double width)
-    {
-        if (width == Math.Floor(width))
-            return $"{(int)width}*";
-        // Use invariant culture so the decimal separator is always '.'
-        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.####}*", width);
     }
 
     /// <summary>

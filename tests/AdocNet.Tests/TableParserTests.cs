@@ -187,6 +187,7 @@ public class TableParserTests
     [TestCase(",===\n\"a\nb\",c\n,===", "a\nb@2:2-3:1/c@3:4-3:4")]
     [TestCase("[cols=\"1l,1a\"]\n|===\n|  a\n  b\n|\n  c\n\n|===", "  a\n  b@3:2-4:3/  c@6:1-6:3")]
     [TestCase("|===\n|\n  a\n\n2*| b\n|===", "a@3:3-3:3/b@5:5-5:5/b@5:5-5:5")]
+    [TestCase(",===\na\n\u00a0\n,===", "a@2:1-2:1/\u00a0@3:1-3:1")]
     public void A_cell_knows_the_place_of_its_text(string source, string expected)
     {
         var cells = ((TableNode)BlockParser.Parse(source).Document.Children[0]).Children.SelectMany(r => r.Children).Cast<TableCellNode>();
@@ -478,12 +479,12 @@ public class TableParserTests
     }
 
     [Test]
-    public void Frame_topbot_rendered_as_class()
+    public void Frame_topbot_rendered_as_ends()
     {
         var adoc = "[frame=topbot]\n|===\n|A |B\n|===";
         var result = BlockParser.Parse(adoc);
         var html = new HtmlRenderer().RenderToString(result.Document);
-        Assert.That(html, Does.Contain("frame-topbot"));
+        Assert.That(html, Does.Contain("frame-ends"));
     }
 
     [Test]

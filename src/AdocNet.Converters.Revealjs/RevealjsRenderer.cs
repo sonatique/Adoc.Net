@@ -1093,16 +1093,8 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             sb.Append("</caption>\n");
         }
 
-        // <colgroup> with one <col> per column. Use TableColumnSpec count when
-        // available, else infer from the first row.
-        int colCount = table.Columns?.Count ?? 0;
-        if (colCount == 0)
-        {
-            foreach (var c in table.Children)
-            {
-                if (c is TableRowNode r0) { colCount = r0.Children.Sum(x => x is TableCellNode cell ? cell.ColSpan : 1); break; }
-            }
-        }
+        // <colgroup> with one <col> per column.
+        int colCount = table.ColumnCount;
         if (colCount > 0)
         {
             sb.Append("<colgroup>\n");
@@ -1122,7 +1114,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         if (table.HasHeader && rows.Count > 0)
         {
             sb.Append("<thead>\n");
-            AppendTableRow(sb, rows[0], isHeader: true);
+            AppendTableRow(sb, table, rows[0], isHeader: true);
             sb.Append("</thead>\n");
             bodyStart = 1;
         }
@@ -1133,34 +1125,36 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         {
             sb.Append("<tbody>\n");
             for (int i = bodyStart; i < bodyEnd; i++)
-                AppendTableRow(sb, rows[i], isHeader: false);
+                AppendTableRow(sb, table, rows[i], isHeader: false);
             sb.Append("</tbody>\n");
         }
 
         if (table.HasFooter && rows.Count > 0)
         {
             sb.Append("<tfoot>\n");
-            AppendTableRow(sb, rows[rows.Count - 1], isHeader: false);
+            AppendTableRow(sb, table, rows[rows.Count - 1], isHeader: false);
             sb.Append("</tfoot>\n");
         }
 
         sb.Append("</table>\n");
     }
 
-    private void AppendTableRow(StringBuilder sb, TableRowNode row, bool isHeader)
+    private void AppendTableRow(StringBuilder sb, TableNode table, TableRowNode row, bool isHeader)
     {
         sb.Append("<tr>\n");
+        int cellIndex = 0;
         foreach (var cell in row.Children)
         {
             if (cell is TableCellNode cellNode)
             {
-                var halign = cellNode.Alignment switch
+                var column = table.ColumnOf(cellIndex++);
+                var halign = (cellNode.Alignment ?? column?.Alignment) switch
                 {
                     TableAlignment.Right => "right",
                     TableAlignment.Center => "center",
                     _ => "left",
                 };
-                var valign = cellNode.VerticalAlignment switch
+                var valign = (cellNode.VerticalAlignment ?? column?.VerticalAlignment) switch
                 {
                     TableVerticalAlignment.Bottom => "bottom",
                     TableVerticalAlignment.Middle => "middle",
@@ -1195,12 +1189,16 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 }
                 else
                 {
-                    sb.Append("<p class=\"tableblock\">");
-                    if (cellNode.Inlines.Count > 0)
-                        RenderInlines(sb, cellNode.Inlines);
-                    else
-                        EscapeTo(sb, cellNode.Text);
-                    sb.Append("</p>\n</td>\n");
+                    foreach (var block in cellNode.Children)
+                        if (block is BlockNode b) RenderBlock(sb, b);
+                    bool literal = cellNode.ContentStyle == TableCellStyle.Literal;
+                    foreach (var paragraph in cellNode.Children.Count > 0 ? [] : cellNode.Paragraphs())
+                    {
+                        sb.Append(literal ? "<div class=\"literal\"><pre>" : "<p class=\"tableblock\">");
+                        RenderInlines(sb, paragraph);
+                        sb.Append(literal ? "</pre></div>\n" : "</p>\n");
+                    }
+                    sb.Append("</td>\n");
                 }
             }
         }

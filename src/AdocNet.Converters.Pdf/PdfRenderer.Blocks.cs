@@ -113,38 +113,17 @@ public sealed partial class PdfRenderer
         // covers rather than pinning one column (#50).
         var (naturalWidths, minWidths) = ComputeSpanAwareColumnWidths(w, grid, colCount, cellPadding);
 
-        // Check if column specs have varying weights (user explicitly set different sizes)
-        bool hasVaryingWeights = false;
-        if (table.Columns is { Count: > 0 })
-        {
-            int firstWeight = table.Columns[0].Width;
-            foreach (var col in table.Columns)
-            {
-                if (col.Width != firstWeight)
-                {
-                    hasVaryingWeights = true;
-                    break;
-                }
-            }
-        }
-
-        if (hasVaryingWeights && table.Columns is { Count: > 0 })
+        if (table.Columns is { Count: > 0 } columns
+            && columns.Any(col => !col.IsAutoWidth && (col.Width != columns[0].Width || columns[0].IsAutoWidth)))
         {
             // User explicitly set different column widths — honour the weights, but
             // never starve a column below the width its content needs. Without this
             // floor a weight-1 column on a wide table is sized purely by its share
             // of the page and any wider word spills into the next column (#48/#50).
-            int totalWeight = 0;
-            foreach (var col in table.Columns)
-                totalWeight += col.Width;
-            if (totalWeight <= 0) totalWeight = 1;
-
+            var widths = table.ColumnWidths();
             float[] desired = new float[colCount];
-            for (int c = 0; c < colCount; c++)
-            {
-                int weight = c < table.Columns.Count ? table.Columns[c].Width : 1;
-                desired[c] = w.ContentWidth * weight / totalWeight;
-            }
+            for (int c = 0; c < widths.Length && c < colCount; c++)
+                desired[c] = w.ContentWidth * (float)widths[c] / 100f;
 
             colWidths = FitWidthsToMinimums(desired, minWidths, w.ContentWidth);
         }
@@ -219,7 +198,7 @@ public sealed partial class PdfRenderer
         // full cell borders (horizontal AND vertical), honouring grid=/frame= (#59).
         var gridOpts = ParseTableGrid(table);
 
-        var rows = LayOutRows(w, grid, colWidths, cellPadding, effFontSize, table.Columns, footnotes);
+        var rows = LayOutRows(w, grid, colWidths, cellPadding, effFontSize, footnotes);
         RenderTableTitle(w, table, rows[0].Height + (table.HasHeader && rows.Count > 1 ? rows[1].Height : 0));
         RenderTableRows(w, rows, table.HasHeader, colWidths, cellPadding, effFontSize, gridOpts);
 
@@ -234,7 +213,7 @@ public sealed partial class PdfRenderer
     /// left; one for a cell of the header row, which is repeated alone on each page), and the display
     /// text used for measuring. <see cref="IsHeader"/>: in the header row, or an <c>h|</c> cell.
     /// </summary>
-    private sealed record PlacedCell(TableCellNode Cell, int Col, int ColSpan, int RowSpan, bool IsHeader, string Text)
+    private sealed record PlacedCell(TableCellNode Cell, TableColumnSpec? Column, int Col, int ColSpan, int RowSpan, bool IsHeader, string Text)
     {
         /// <summary>Tagged output: the row span clipped to the table's remaining rows (0 = not computed).</summary>
         public int TagRowSpan { get; set; }
@@ -292,12 +271,15 @@ public sealed partial class PdfRenderer
 
                 // Registers the cell's footnotes and shows their [n] marker (#57).
                 // An AsciiDoc ("a") cell holds blocks: its text is their lines, one per "\n".
-                // Source line breaks inside any other cell are whitespace, as in paragraphs.
-                string text = cell.ContentStyle == TableCellStyle.AsciiDoc && cell.Children.Count > 0
-                    ? string.Join("\n", CellBlockLines(cell.Children, footnotes))
-                    : GetPlainText(cell.Inlines, cell.Text ?? string.Empty, footnotes).Replace('\n', ' ');
+                // Source line breaks inside any other cell are whitespace, as in paragraphs, but a literal cell keeps them.
+                string text = cell.ContentStyle switch
+                {
+                    TableCellStyle.AsciiDoc when cell.Children.Count > 0 => string.Join("\n", CellBlockLines(cell.Children, footnotes)),
+                    TableCellStyle.Literal => GetPlainText(cell.Inlines, cell.Text, footnotes),
+                    _ => string.Join("\n\n", cell.Paragraphs().Select(p => GetPlainText(p, "", footnotes).Replace('\n', ' '))),
+                };
                 bool headerRow = table.HasHeader && grid.Count == 0;
-                placed.Add(new PlacedCell(cell, col, span, headerRow ? 1 : Math.Min(rowSpan, rowCount - grid.Count),
+                placed.Add(new PlacedCell(cell, table.ColumnOf(placed.Count), col, span, headerRow ? 1 : Math.Min(rowSpan, rowCount - grid.Count),
                     headerRow || cell.ContentStyle == TableCellStyle.Header, text));
 
                 if (rowSpan > 1)
@@ -315,7 +297,7 @@ public sealed partial class PdfRenderer
         return grid;
     }
 
-    /// <summary>Wraps cell text; a "\n" (only in an AsciiDoc cell's block lines) always starts a new line.</summary>
+    /// <summary>Wraps cell text; a "\n" (block lines of an AsciiDoc cell, paragraphs, a literal cell) always starts a new line.</summary>
     private static List<string> WrapCellText(PdfWriter w, string text, string font, float fontSize, float maxWidth) =>
         text.IndexOf('\n') < 0
             ? w.WrapText(text, font, fontSize, maxWidth)

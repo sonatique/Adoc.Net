@@ -126,6 +126,9 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     private sealed class FootnoteState
     {
         public List<(int Number, string? Id, FootnoteInlineNode Node)> Footnotes { get; } = [];
+
+        /// <summary>The numbers of the footnotes that are already written out.</summary>
+        public HashSet<int> Shown { get; } = [];
         private int _nextNumber = 1;
 
         /// <summary>
@@ -346,20 +349,22 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     }
 
     /// <summary>
-    /// Renders the footnotes section at the bottom of the document, if any footnotes were collected.
+    /// Renders the footnotes from index <paramref name="first"/> on that no table cell has shown, if there are any.
     /// </summary>
-    private void RenderFootnotesSection(StringBuilder sb, FootnoteState footnotes, HtmlRenderState state)
+    private void RenderFootnotesSection(StringBuilder sb, FootnoteState footnotes, HtmlRenderState state, int first = 0)
     {
-        if (footnotes.Footnotes.Count == 0) return;
+        while (first < footnotes.Footnotes.Count && footnotes.Shown.Contains(footnotes.Footnotes[first].Number)) first++;
+        if (first == footnotes.Footnotes.Count) return;
         if (state.DocumentAttributes.ContainsKey("nofootnotes")) return;
 
         sb.Append("<div id=\"footnotes\">\n");
         sb.Append("<hr>\n");
 
         // By index: a footnote inside a footnote joins the list while its parent is rendered.
-        for (int f = 0; f < footnotes.Footnotes.Count; f++)
+        for (int f = first; f < footnotes.Footnotes.Count; f++)
         {
             var (number, _, node) = footnotes.Footnotes[f];
+            if (!footnotes.Shown.Add(number)) continue;
             sb.Append("<div class=\"footnote\" id=\"_footnotedef_");
             sb.Append(number);
             sb.Append("\">\n");
@@ -549,8 +554,6 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     /// avoiding an intermediate string allocation.
     /// Uses bulk span copies for runs of characters that don't need escaping.
     /// </summary>
-    private static double TruncateTo4(double value) => Math.Truncate(value * 10000) / 10000;
-
     private static void EscapeTo(StringBuilder sb, string value) => EscapeCore(sb, value, escapeQuotes: false);
 
     /// <summary>

@@ -1365,7 +1365,7 @@ public class LayoutBuilderTests
 
         var spanned = Build("[cols=\"<,^,>\"]\n|===\n2+|wide |r\n|===\n").Children.OfType<TableLayout>().Single();
         Assert.That(spanned.Rows.Single().Cells.Select(c => c.Alignment),
-            Is.EqualTo(new[] { Ast.TableAlignment.Left, Ast.TableAlignment.Right }), "a cell after a column span takes the column it lands in");
+            Is.EqualTo(new[] { Ast.TableAlignment.Left, Ast.TableAlignment.Center }), "as in Asciidoctor, the second cell of a row takes the second column, also after a column span");
     }
 
     [Test]

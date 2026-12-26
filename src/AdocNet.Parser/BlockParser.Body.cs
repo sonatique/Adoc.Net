@@ -1279,7 +1279,10 @@ internal static partial class BlockParser
                 diagnostics.Add(diagnostic with { Range = ShiftRangeByOrigin(diagnostic.Range, origin) });
             table.Source = source;
             table.Title = meta.Title;
-            into.Add(Describe(table, meta));
+            Describe(table, meta);
+            if (meta.Named.GetValueOrDefault("float") is { Length: > 0 } side)
+                table.Roles = [side, .. table.Roles]; // as for images
+            into.Add(table);
         }
     }
 }

@@ -109,6 +109,44 @@ public class CrossRendererTests
         Assert.That(new ManRenderer().RenderToString(doc), Does.Contain(".IP \"1.\" 3\nOwn"));
     }
 
+    [Test]
+    public void Paragraphs_and_widths_of_table_cells_reach_every_format()
+    {
+        var doc = ParseDoc("[cols=\"1m,>3,1l\",frame=ends]\n|===\n|one\n\ntwo |three\n\nfour\n|a\n  *b*\n|===");
+
+        var docBook = new DocBookRenderer().RenderToString(doc);
+        Assert.That(docBook, Does.Contain("<informaltable frame=\"topbot\" rowsep=\"1\" colsep=\"1\">").And.Contain("colname=\"col_2\" colwidth=\"60*\"")
+            .And.Match(@"<simpara>\s*<literal>one</literal>\s*</simpara>\s*<simpara>\s*<literal>two</literal>\s*</simpara>")
+            .And.Contain("<literallayout class=\"monospaced\">a\n  *b*</literallayout>"));
+
+        Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain(
+            "<p class=\"tableblock\"><code>one</code></p>\n<p class=\"tableblock\"><code>two</code></p>")
+            .And.Contain("<p class=\"tableblock\">three</p>\n<p class=\"tableblock\">four</p>")
+            .And.Match("halign-right [^>]*><p class=\"tableblock\">three").And.Contain("<div class=\"literal\"><pre>a\n  *b*</pre></div>"));
+
+        // Each paragraph, and each line of the literal cell, starts a line of its own.
+        var drawn = string.Concat(Converters.Pdf.PdfTextExtractor.ExtractText(new PdfRenderer().RenderToBytes(doc)));
+        Assert.That(drawn, Does.Not.Contain("one two").And.Not.Contain("three four").And.Not.Contain("a *b*").And.Contain("*b*"));
+    }
+
+    [Test]
+    public void An_AsciiDoc_cell_without_blocks_shows_only_a_text_given_in_code()
+    {
+        var row = new TableRowNode();
+        row.AddChild(new TableCellNode { Text = "given", ContentStyle = TableCellStyle.AsciiDoc });
+        var table = new TableNode();
+        table.AddChild(row);
+        var given = new DocumentNode();
+        given.AddChild(table);
+        var parsed = ParseDoc("|===\na|// given\n|===");
+
+        foreach (IDocumentRenderer renderer in new IDocumentRenderer[] { new HtmlRenderer(), new RevealjsRenderer(), new DocBookRenderer() })
+        {
+            Assert.That(renderer.RenderToString(given), Does.Contain("given"), renderer.GetType().Name);
+            Assert.That(renderer.RenderToString(parsed), Does.Not.Contain("given"), renderer.GetType().Name);
+        }
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

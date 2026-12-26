@@ -357,4 +357,10 @@ public class EpubChapterRendererTests
         var html = RenderChapter("= T\n\n|===\n| a 2+| b\n| c | d | e\n|===\n");
         Assert.That(html, Does.Contain("<colgroup>\n<col/>\n<col/>\n<col/>\n</colgroup>"));
     }
+
+    [Test]
+    public void Table_cells_show_their_paragraphs_blocks_and_style()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\n[cols=\"1m,>1a,1l\"]\n|===\n|one\n\ntwo |* item |a\n  b\n|==="),
+            Does.Contain("<p class=\"tableblock\"><code class=\"literal\">one</code></p>\n<p class=\"tableblock\"><code class=\"literal\">two</code></p>")
+                .And.Match("<td class=\"halign-right valign-top\">\\s*<div class=\"itemized-list\">").And.Contain("<div class=\"literal\"><pre>a\n  b</pre></div>"));
 }

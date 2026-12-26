@@ -450,16 +450,15 @@ public class LayoutBuilder
             if (table.Children[i] is TableRowNode rowNode)
             {
                 bool isHeaderRow = table.HasHeader && i == 0;
-                rows.Add(BuildTableRow(rowNode, isHeaderRow, table.Columns));
+                rows.Add(BuildTableRow(rowNode, isHeaderRow, table));
             }
         }
         return new TableLayout(table.Title, table.HasHeader, table.HasFooter, rows) { Source = table.Source };
     }
 
-    private TableRowLayout BuildTableRow(TableRowNode rowNode, bool isHeaderRow, IReadOnlyList<TableColumnSpec>? columns)
+    private TableRowLayout BuildTableRow(TableRowNode rowNode, bool isHeaderRow, TableNode table)
     {
         var cells = new List<TableCellLayout>();
-        int column = 0; // as the HTML converter counts: by column spans, not rows spanned from above
         foreach (var child in rowNode.Children)
         {
             if (child is TableCellNode cellNode)
@@ -479,9 +478,8 @@ public class LayoutBuilder
                 cells.Add(new TableCellLayout(inlines, cellNode.ColSpan, cellNode.RowSpan, isHeader)
                 {
                     Source = cellNode.Source,
-                    Alignment = cellNode.Alignment ?? (columns is not null && column < columns.Count ? columns[column].Alignment : TableAlignment.Left),
+                    Alignment = cellNode.Alignment ?? table.ColumnOf(cells.Count)?.Alignment ?? TableAlignment.Left,
                 });
-                column += Math.Max(1, cellNode.ColSpan);
             }
         }
         return new TableRowLayout(cells) { Source = rowNode.Source };
