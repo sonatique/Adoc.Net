@@ -21,10 +21,7 @@ public sealed partial class RevealjsRenderer
     /// </summary>
     private void RenderTextAsInlines(StringBuilder sb, string text)
     {
-        var subs = SubstitutionKind.Quotes |
-                   SubstitutionKind.Replacements |
-                   SubstitutionKind.PostReplacements;
-        var inlines = AdocNet.Parser.InlineParser.Parse(text, subs, EmptyAttrs);
+        var inlines = AdocNet.Parser.InlineParser.ParseLabel(text, EmptyAttrs);
         RenderInlines(sb, inlines);
     }
 
@@ -51,9 +48,15 @@ public sealed partial class RevealjsRenderer
     /// present. Used by strong/emphasis/monospace to propagate [.role]…[/role]
     /// span roles (e.g. [.term]*target* → &lt;strong class="term"&gt;).
     /// </summary>
-    private static void AppendInlineWithRoles(StringBuilder sb, string tagName, IReadOnlyList<string>? roles)
+    private static void AppendInlineWithRoles(StringBuilder sb, string tagName, string? id, IReadOnlyList<string>? roles)
     {
         sb.Append('<').Append(tagName);
+        if (id is not null)
+        {
+            sb.Append(" id=\"");
+            EscapeTo(sb, id);
+            sb.Append('"');
+        }
         if (roles is { Count: > 0 })
         {
             sb.Append(" class=\"");
@@ -132,26 +135,8 @@ public sealed partial class RevealjsRenderer
     /// </summary>
     private void RenderSectionTitle(StringBuilder sb, SectionNode section)
     {
-        // Discrete headings never receive numbering or appendix prefixes —
-        // they're standalone inline headings with no positional meaning.
-        if (!section.IsDiscrete)
-        {
-            // Appendix sections get an "Appendix A: ", "Appendix B: " prefix
-            // (Asciidoctor parity). The appendix counter is global to the document.
-            if (string.Equals(section.Style, "appendix", StringComparison.OrdinalIgnoreCase))
-            {
-                char letter = (char)('A' + _appendixCounter++);
-                sb.Append("Appendix ");
-                sb.Append(letter);
-                sb.Append(": ");
-            }
-            else if (section.Level <= 2)
-            {
-                var prefix = AdvanceSectionNumber(section.Level);
-                if (prefix is not null)
-                    sb.Append(prefix);
-            }
-        }
+        if (section.Level <= 2 || string.Equals(section.Style, "appendix", StringComparison.OrdinalIgnoreCase))
+            EscapeTo(sb, _sectionNumbers?.Before(section) ?? "");
         if (section.TitleInlines is { Count: > 0 })
             RenderInlines(sb, section.TitleInlines);
         else
@@ -169,17 +154,17 @@ public sealed partial class RevealjsRenderer
                 EscapeTo(sb, n.Value);
                 break;
             case StrongInlineNode n:
-                AppendInlineWithRoles(sb, "strong", n.Roles);
+                AppendInlineWithRoles(sb, "strong", n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
                 sb.Append("</strong>");
                 break;
             case EmphasisInlineNode n:
-                AppendInlineWithRoles(sb, "em", n.Roles);
+                AppendInlineWithRoles(sb, "em", n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
                 sb.Append("</em>");
                 break;
             case MonospaceInlineNode n:
-                AppendInlineWithRoles(sb, "code", n.Roles);
+                AppendInlineWithRoles(sb, "code", n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
                 sb.Append("</code>");
                 break;
@@ -194,10 +179,12 @@ public sealed partial class RevealjsRenderer
                 sb.Append("</a>");
                 break;
             case InlineLinkMacroNode n:
-                bool isBare = n.Label.Length == 0 || n.Label == n.Url;
-                sb.Append("<a");
-                if (isBare)
-                    sb.Append(" class=\"bare\"");
+                bool isBare = n.IsBare || n.Label.Length == 0;
+                var linkRoles = new List<string>();
+                if (isBare) linkRoles.Add("bare");
+                if (n.Role is not null) linkRoles.Add(n.Role);
+                AppendInlineWithRoles(sb, "a", n.Id, linkRoles);
+                sb.Length--; // the end of the tag comes below
                 sb.Append(" href=\"");
                 EscapeTo(sb, n.Url);
                 sb.Append('"');
@@ -211,16 +198,17 @@ public sealed partial class RevealjsRenderer
                     sb.Append('"');
                 }
                 sb.Append('>');
-                if (n.Label.Length > 0)
-                    RenderTextAsInlines(sb, n.Label);
-                else
+                if (isBare)
                     EscapeTo(sb, MaybeHideUriScheme(n.Url));
+                else
+                    RenderTextAsInlines(sb, n.Label);
                 sb.Append("</a>");
                 break;
             case HighlightInlineNode n:
-                sb.Append("<mark>");
+                var tag = n.Id is null && n.Roles is not { Count: > 0 } ? "mark" : "span";
+                AppendInlineWithRoles(sb, tag, n.Id, n.Roles);
                 RenderInlines(sb, n.Children);
-                sb.Append("</mark>");
+                sb.Append("</").Append(tag).Append('>');
                 break;
             case SuperscriptInlineNode n:
                 sb.Append("<sup>");
@@ -231,6 +219,9 @@ public sealed partial class RevealjsRenderer
                 sb.Append("<sub>");
                 EscapeTo(sb, n.Content);
                 sb.Append("</sub>");
+                break;
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n:
+                EscapeTo(sb, n.Content);
                 break;
             case PassthroughInlineNode n:
                 sb.Append(n.Content);
@@ -266,9 +257,7 @@ public sealed partial class RevealjsRenderer
             case InterDocumentXrefNode n:
                 {
                     // .adoc -> .html; append #id when present.
-                    var href = n.Path.EndsWith(".adoc", StringComparison.Ordinal)
-                        ? n.Path.Substring(0, n.Path.Length - 5) + ".html"
-                        : n.Path;
+                    var href = n.OutputPath(".html");
                     if (n.Id is not null)
                         href += "#" + n.Id;
                     sb.Append("<a href=\"");
@@ -295,11 +284,20 @@ public sealed partial class RevealjsRenderer
                     break;
                 }
             case InlineImageNode n:
-                sb.Append("<span class=\"image\"><img src=\"");
+                sb.Append("<span class=\"image");
+                if (n.Role is not null) EscapeTo(sb, " " + n.Role);
+                sb.Append("\">");
+                if (n.Link is not null)
+                {
+                    sb.Append("<a class=\"image\" href=\"");
+                    EscapeTo(sb, n.Link);
+                    sb.Append("\">");
+                }
+                sb.Append("<img src=\"");
                 EscapeTo(sb, n.Target);
                 sb.Append("\" alt=\"");
-                EscapeTo(sb, n.Alt);
-                sb.Append("\"></span>");
+                EscapeTo(sb, AssetPath.ImageAlt(n.Alt, n.Target));
+                sb.Append(n.Link is null ? "\"></span>" : "\"></a></span>");
                 break;
             case InlineMacroNode macro:
                 RenderInlineMacro(sb, macro);

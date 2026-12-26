@@ -14,6 +14,9 @@ internal static class BlockAttributesEmitter
     {
         if (node is not BlockNode block) return;
 
+        if (block.OwnCaption is not null)
+            ctx.Output.Append("[caption=\"").Append(block.OwnCaption.Replace("\"", "\\\"")).Append("\"]\n");
+
         bool hasId = !string.IsNullOrEmpty(block.Id);
         bool hasRoles = block.Roles.Count > 0;
 

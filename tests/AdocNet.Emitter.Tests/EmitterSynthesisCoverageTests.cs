@@ -75,7 +75,8 @@ public class EmitterSynthesisCoverageTests
         var again = AdocParser.Parse(Emitter.Emit(doc)).Document;
 
         var section = again.Children.OfType<SectionNode>().Single();
-        Assert.That(section.Children.OfType<BibliographyEntryNode>().Select(e => e.RefId), Is.EqualTo(new[] { "knuth" }),
+        var list = section.Children.OfType<ListNode>().Single(l => l.ListStyle == "bibliography");
+        Assert.That(((ListItemNode)list.Children[0]).Inlines.OfType<InlineAnchorNode>().Select(e => e.Id), Is.EqualTo(new[] { "knuth" }),
             "the section must keep its [bibliography] line, or its entries re-parse as a plain list");
     }
 }

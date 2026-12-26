@@ -11,9 +11,10 @@ public sealed partial class ManRenderer : IDocumentRenderer
 {
     // Per-render mutable state. Reset in Render() so multiple invocations on
     // the same renderer are deterministic.
-    private int _exampleCounter;
+    private int _nextExample;
+    private IReadOnlyDictionary<string, string> _attributes = new Dictionary<string, string>();
 
-    // Serializes concurrent renders on the same instance: _exampleCounter would
+    // Serializes concurrent renders on the same instance: _nextExample would
     // otherwise be clobbered. Use an instance per render for parallelism.
     private readonly object _renderLock = new();
 
@@ -25,7 +26,8 @@ public sealed partial class ManRenderer : IDocumentRenderer
     {
         lock (_renderLock)
         {
-            _exampleCounter = 0;
+            _nextExample = 1;
+            _attributes = document.Attributes;
             var sb = new StringBuilder();
             RenderDocument(sb, document);
             var bytes = Encoding.UTF8.GetBytes(sb.ToString());
@@ -144,9 +146,9 @@ public sealed partial class ManRenderer : IDocumentRenderer
         switch (node)
         {
             case SectionNode n: RenderSection(sb, n); break;
-            case ParagraphNode n: RenderParagraph(sb, n); break;
-            case ListNode n: RenderList(sb, n); break;
-            case DescriptionListNode n: RenderDescriptionList(sb, n); break;
+            case ParagraphNode n: AppendTitle(sb, n.Title); RenderParagraph(sb, n); break;
+            case ListNode n: AppendTitle(sb, n.Title); RenderList(sb, n); break;
+            case DescriptionListNode n: AppendTitle(sb, n.Title); RenderDescriptionList(sb, n); break;
             case DelimitedBlockNode n: RenderDelimitedBlock(sb, n); break;
             case AdmonitionNode n: RenderAdmonition(sb, n); break;
             case BlockImageNode n: RenderBlockImage(sb, n); break;
@@ -199,6 +201,14 @@ public sealed partial class ManRenderer : IDocumentRenderer
         return section.Title;
     }
 
+    private void AppendTitle(StringBuilder sb, string? title)
+    {
+        if (title is null) return;
+        sb.Append(".PP\n\\fB");
+        RenderTextAsInlines(sb, title);
+        sb.Append("\\fP\n");
+    }
+
     private void RenderParagraph(StringBuilder sb, ParagraphNode paragraph)
     {
         // Asciidoctor uses .sp (single vertical space) between paragraphs in man
@@ -223,7 +233,7 @@ public sealed partial class ManRenderer : IDocumentRenderer
         {
             if (child is ListItemNode item)
             {
-                if (list.ListKind == ListKind.Ordered)
+                if (list.ListKind != ListKind.Unordered)
                 {
                     sb.Append(".IP \"");
                     sb.Append(itemNumber);
@@ -301,17 +311,12 @@ public sealed partial class ManRenderer : IDocumentRenderer
             case DelimitedBlockKind.Source:
             case DelimitedBlockKind.Listing:
             case DelimitedBlockKind.Literal:
-                if (block.Title is not null)
-                {
-                    sb.Append(".PP\n\\fB");
-                    RenderTextAsInlines(sb, block.Title);
-                    sb.Append("\\fP\n");
-                }
+                AppendTitle(sb, block.Title);
                 sb.Append(".nf\n");
                 // Asciidoctor parity: tabs in verbatim content expand to 8 spaces
                 // (default tabsize) so source code aligns the same way in any
                 // man-page viewer regardless of its tab handling.
-                sb.Append(EscapeBodyText(ExpandTabs(block.Content ?? "", 8)));
+                sb.Append(EscapeBodyText(ExpandTabs(block.ShownContent, 8)));
                 sb.Append('\n');
                 sb.Append(".fi\n");
                 break;
@@ -342,10 +347,8 @@ public sealed partial class ManRenderer : IDocumentRenderer
                 if (block.Title is not null)
                 {
                     // Numbered "Example N. <title>" prefix matches Asciidoctor.
-                    _exampleCounter++;
-                    sb.Append(".PP\n\\fBExample ");
-                    sb.Append(_exampleCounter);
-                    sb.Append(". ");
+                    sb.Append(".PP\n\\fB");
+                    sb.Append(EscapeBodyText(BlockCaption.For(block, _attributes, "example-caption", "Example", ref _nextExample)));
                     RenderTextAsInlines(sb, block.Title);
                     sb.Append("\\fP\n");
                 }
@@ -360,12 +363,7 @@ public sealed partial class ManRenderer : IDocumentRenderer
 
             case DelimitedBlockKind.Sidebar:
             case DelimitedBlockKind.Open:
-                if (block.Title is not null)
-                {
-                    sb.Append(".PP\n\\fB");
-                    RenderTextAsInlines(sb, block.Title);
-                    sb.Append("\\fP\n");
-                }
+                AppendTitle(sb, block.Title);
                 sb.Append(".RS\n");
                 foreach (var child in block.Children)
                 {
@@ -377,14 +375,14 @@ public sealed partial class ManRenderer : IDocumentRenderer
 
             case DelimitedBlockKind.Verse:
                 sb.Append(".nf\n");
-                sb.Append(EscapeBodyText(ExpandTabs(block.Content ?? "", 8)));
+                sb.Append(EscapeBodyText(ExpandTabs(block.ShownContent, 8)));
                 sb.Append('\n');
                 sb.Append(".fi\n");
                 break;
 
             case DelimitedBlockKind.Passthrough:
                 if (block.Content is not null)
-                    sb.Append(block.Content);
+                    sb.Append(block.ShownContent);
                 break;
         }
     }

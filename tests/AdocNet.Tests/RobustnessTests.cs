@@ -109,11 +109,11 @@ public class RobustnessTests
     }
 
     [Test]
-    public void Short_dash_line_is_paragraph_not_delimiter()
+    public void Short_dash_line_is_a_break_not_a_delimiter()
     {
         var result = BlockParser.Parse("---");
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        Assert.That(result.Document.Children[0], Is.InstanceOf<ParagraphNode>());
+        Assert.That(result.Document.Children[0], Is.InstanceOf<ThematicBreakNode>());
     }
 
     [Test]
@@ -268,12 +268,11 @@ public class RobustnessTests
     }
 
     [Test]
-    public void Section_immediately_after_list_without_blank_line()
+    public void Section_line_right_below_a_list_item_is_its_text()
     {
         var result = BlockParser.Parse("* item one\n== Section Title");
-        // Both the list and section should be parsed without crashing.
-        Assert.That(result.Document.Children.OfType<ListNode>().Count(), Is.EqualTo(1));
-        Assert.That(result.Document.Children.OfType<SectionNode>().Count(), Is.EqualTo(1));
+        var list = (ListNode)result.Document.Children.Single();
+        Assert.That(((ListItemNode)list.Children.Single()).Text, Is.EqualTo("item one\n== Section Title"));
     }
 
     [Test]

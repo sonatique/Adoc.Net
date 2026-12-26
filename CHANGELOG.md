@@ -5,8 +5,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+Compared with Asciidoctor 2.0.26 on documents outside the conformance corpus.
+What still differs is in item 14 of `docs/DEFERRED-PARITY-ITEMS.md`.
+
 ### Added
 
+- **AST**: `Title` on `ParagraphNode`, `ListNode`, `DescriptionListNode`,
+  `VideoNode`, `AudioNode`, `InlineImageNode` and `InlineLinkMacroNode`;
+  `BlockNode.OwnCaption` (`[caption=]`); `DelimitedBlockNode.IsOpen`
+  (`%collapsible%open`); `ListNode.IsReversed`; `ListKind.Callout` for a callout
+  list apart from a listing; `CalloutEntry.Marker`; `TocEntry.TitleInlines`;
+  `Id` on `StrongInlineNode`, `EmphasisInlineNode`, `MonospaceInlineNode` and
+  `InlineLinkMacroNode`; `InlineLinkMacroNode.IsBare` and `.Options`; `Role` and
+  `Window` on `InterDocumentXrefNode` and `InlineImageNode`;
+  `InlineImageNode.Link`; `BlockImageNode.Window`; `TableNode.Width`;
+  `TableColumnSpec.IsAutoWidth`; `Options` and `Settings` on `VideoNode` and
+  `AudioNode`.
+- **Layout**: `Title` on `ParagraphLayout`, `ListLayout` and
+  `DescriptionListLayout`; `DescriptionItemLayout.Blocks`, the blocks below a
+  description. A renderer of its own has to draw them.
+- **Parser**: the attributes `doctitle`, `pp`, `sectids`, `safe-mode-name`,
+  `safe-mode-level` and `safe-mode-<name>`; document titles underlined with `=`;
+  `footnoteref:[id,text]`; `%noheader`, `separator=` and `3*|` in tables.
+- **HTML**: `:sectnums: all`, `:partnums:`, `:sectanchors: after`,
+  `:xrefstyle:` for sections further down, `reversed` lists, icon sizes and links.
 - **PDF**: SVG images are drawn with their strokes, dashes, lines, ellipses,
   rounded corners, arcs, groups, transforms, markers, `use`, gradients, clip
   paths, opacity and style sheets (element, class and id selectors). Before,
@@ -18,6 +40,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- **HTML**: embedded output has `<div id="preamble">` too. The table of contents
+  has `class="toc"` there, and `toc::[]` keeps its place inside its section.
+  `:toc: macro` without a `toc::[]` shows none (also PDF).
+- **Parser**: `:toc:`, `:toc!:` and `:toclevels:` count in the header only.
+- **Parser**: a bibliography is a `ListNode` with the style `bibliography`.
+  `BibliographyEntryNode` remains for documents made in code.
+- **Parser**: `SectionNode.SectnumsEnabled` is false for a special section
+  (glossary, preface, …) unless `:sectnums: all`; `Style` holds `float` for a
+  `[float]` heading.
+- **Parser**: ids of sections come from the text of the title without its links
+  and markup, so some ids change. `:!sectids:` leaves them out.
+- **Parser**: a table row wider than the table, and an incomplete last row, are
+  dropped with a warning. Comment lines in a table are not shown.
+- **Parser**: `video::x[autoplay]` names the poster, as in Asciidoctor; write
+  `opts=autoplay`. `image:a.png[x = y]` is an attribute, not the alternative
+  text. An alternative text no longer stands in for a missing title in `<<id>>`.
+- **Parser**: ftp, irc and file addresses become links; an address inside a word
+  or in quotes does not.
+- **HTML, PDF, Layout, EPUB, Reveal.js**: numbers of sections come from one
+  place. Parts have a number only with `:partnums:`, sections of an appendix
+  count A.1, and EPUB follows `:sectnumlevels:`.
 - **PDF**: an SVG is cut at its `viewBox` and keeps its proportions when `width`
   and `height` have others. A file that is not well-formed XML is drawn up to
   the error.
@@ -25,6 +68,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
   as Chinese in code or in a diagram, is taken from the body font of the theme.
 - **PDF** (`LayoutPages`): the text of an SVG on the title page is listed as
   `PdfPageText`, and moved shapes are listed where they are drawn.
+
+### Fixed
+
+- **Parser**: titles, ids, roles and options of paragraphs and lists were lost;
+  attribute lines such as `[,ruby,subs=attributes+]`, `[sidebar#id.role]` and
+  `[[id,text]]` were misread, or lost across a blank line.
+- **Parser**: a list ended early at an attached block, and a list with `-` after
+  a term became a literal block. The body has one recursive reader now, so
+  attached and nested blocks follow the same rules as those of the top level.
+- **Parser**: in text, ids and roles before a mark, `\` before a mark, macro or
+  replacement, passthroughs that hold attributes, marks in the values of
+  attributes, and marks next to punctuation follow Asciidoctor's rules.
+- **HTML** and the other converters: the value of `+<u>+` was written as markup;
+  a quote in a role, a table setting or the address of an image could end the
+  HTML attribute.
+- **Parser**: tables without `cols`, quoted CSV cells over several lines, and
+  cells with several paragraphs. The specifier of a cell counts after any
+  separator (item 13).
+- **HTML**: autowidth and `width=` tables, `ends` frames, styles of lists, check
+  marks, captions, callout numbers, images, icons, videos and sounds.
+- **HTML, PDF, Layout**: `<<id>>` shows the title or reference text of every
+  kind of block.
+- **Layout, Avalonia**: blocks below a description, and all terms but the first
+  of several, were not shown.
+- **DocBook**: parts, prefaces, glossaries, colophons and dedications have their
+  own element; bibliographies are a `bibliodiv`.
+- **EPUB, Reveal.js, Layout**: entries of a bibliography were not shown.
+- **PDF**: the line beside a note, an example, a quote or a sidebar that goes on over
+  several pages is drawn on each of them; it was drawn on the last page only, at a wrong
+  height. The rule beside a tall note with an icon no longer reaches the text above it,
+  the label or the icon stays with the first line, and a note inside another block keeps
+  its text clear of its bar.
+- **PDF**: code shows the numbers of its callouts; code that goes on over a page keeps its
+  padding there.
 
 ## [1.0.61] - 2026-12-24
 

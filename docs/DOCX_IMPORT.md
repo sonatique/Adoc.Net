@@ -142,9 +142,8 @@ that would be re-interpreted, and only where a substitution would actually fire
 
 ## Known gaps
 
-- Per-cell alignment specifiers are not emitted: the parser reads a `>` between
-  two cell separators as content, so column-wide alignment goes into the `cols`
-  attribute instead. See `docs/DEFERRED-PARITY-ITEMS.md`.
+- Per-cell alignment specifiers are not emitted: only column-wide alignment is
+  kept, in the `cols` attribute.
 - Multi-paragraph footnotes are joined into one, since a footnote macro is a
   single inline.
 - Super/subscript is dropped when its text needs a passthrough escape — a

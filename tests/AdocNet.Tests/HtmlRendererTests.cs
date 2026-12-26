@@ -756,11 +756,19 @@ public class HtmlRendererTests
     }
 
     [Test]
-    public void Toc_with_left_placement_has_class()
+    public void Embedded_toc_with_left_placement_has_the_plain_class()
     {
         var doc = BlockParser.Parse(":toc: left\n\n== Section");
         var html = new HtmlRenderer().RenderToString(doc.Document);
-        Assert.That(html, Does.Contain("class=\"toc toc-left\""));
+        Assert.That(html, Does.Contain("<div id=\"toc\" class=\"toc\">"));
+    }
+
+    [Test]
+    public void Toc_placed_by_the_older_attribute_stays_out_of_the_header()
+    {
+        var doc = BlockParser.Parse("= Title\n:toc:\n:toc-placement: macro\n\nIntro.\n\ntoc::[]\n\n== Section").Document;
+        var html = new HtmlRenderer().RenderToString(doc, new HtmlRenderOptions { FullDocument = true });
+        Assert.That(html.IndexOf("<div id=\"toc\"", StringComparison.Ordinal), Is.GreaterThan(html.IndexOf("Intro.", StringComparison.Ordinal)));
     }
 
     // ── Inline anchors ────────────────────────────────────────────────────
@@ -1004,7 +1012,7 @@ public class HtmlRendererTests
         var html = new HtmlRenderer().RenderToString(doc.Document);
         Assert.That(html, Is.EqualTo(
             "<div class=\"quoteblock abstract\">\n<blockquote>\n" +
-            "<div class=\"paragraph\">\n<p>This is the abstract.</p>\n</div>\n" +
+            "This is the abstract.\n" +
             "</blockquote>\n</div>\n"));
     }
 
@@ -1204,12 +1212,11 @@ public class HtmlRendererTests
     }
 
     [Test]
-    public void Preamble_wrapper_omitted_in_embedded_mode()
+    public void Preamble_wrapper_emitted_in_embedded_mode()
     {
-        // Asciidoctor's -s (embedded) mode also omits the preamble wrapper.
         var doc = BlockParser.Parse("= Title\n\nIntro.\n\n== Section\n\nText").Document;
         var html = new HtmlRenderer().RenderToString(doc, new HtmlRenderOptions { FullDocument = false });
-        Assert.That(html, Does.Not.Contain("<div id=\"preamble\">"));
+        Assert.That(html, Does.StartWith("<div id=\"preamble\">"));
     }
 
     [Test]

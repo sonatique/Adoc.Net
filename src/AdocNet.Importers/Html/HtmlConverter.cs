@@ -822,7 +822,7 @@ internal sealed class HtmlConverter
             return;
         }
         var plain = Normalize(a.TextContent).Trim();
-        var labelPart = AsciiDocBuilder.MacroText(label);
+        var labelPart = AsciiDocBuilder.LinkText(label, href);
         if (Regex.IsMatch(href, @"^(https?|ftp|irc)://", RegexOptions.IgnoreCase))
             toks.Add(new Raw(plain == href ? $"{AsciiDocBuilder.Target(href)}[]" : $"{AsciiDocBuilder.Target(href)}[{labelPart}]"));
         else if (href.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))

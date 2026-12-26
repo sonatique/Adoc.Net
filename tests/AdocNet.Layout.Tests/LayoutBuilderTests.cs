@@ -155,10 +155,45 @@ public class LayoutBuilderTests
     }
 
     [Test]
-    public void Source_block_without_language_takes_the_documents()
+    public void Listing_without_language_takes_the_documents()
     {
         var blocks = Build(":source-language: java\n\n[source]\n----\na\n----\n\n----\nb\n----").Children.OfType<CodeBlockLayout>();
-        Assert.That(blocks.Select(b => b.Language), Is.EqualTo(new[] { "java", null }));
+        Assert.That(blocks.Select(b => b.Language), Is.EqualTo(new[] { "java", "java" }));
+    }
+
+    [Test]
+    public void Description_items_keep_their_terms_and_blocks()
+    {
+        var items = Build("a::\nb:: Text.\n* one\n* two\n\nc::\n+\n----\ncode\n----").Children.OfType<DescriptionListLayout>().Single().Items;
+        Assert.That(items.Select(i => PlainText(i.Term)), Is.EqualTo(new[] { "ab", "c" }));
+        Assert.That(items[0].Term[1], Is.TypeOf<LineBreakRun>());
+        Assert.That(PlainText(items[0].Description), Is.EqualTo("Text."));
+        Assert.That(((ListLayout)items[0].Blocks.Single()).Items.Select(i => PlainText(i.Inlines)), Is.EqualTo(new[] { "one", "two" }));
+        Assert.That(((CodeBlockLayout)items[1].Blocks.Single()).Text, Is.EqualTo("code"));
+    }
+
+    [TestCase("example")]
+    [TestCase("sidebar")]
+    [TestCase("quote")]
+    [TestCase("open")]
+    public void A_paragraph_styled_as_a_block_keeps_its_text(string style)
+    {
+        var block = Build($"Above.\n\n[{style}]\nSome *text*.").Children[1];
+        var paragraph = (ParagraphLayout)(block switch
+        {
+            ExampleLayout x => x.Blocks.Single(), SidebarLayout x => x.Blocks.Single(), QuoteLayout x => x.Blocks.Single(), _ => block,
+        });
+        Assert.That(PlainText(paragraph), Is.EqualTo("Some text."));
+        Assert.That(paragraph.Inlines[1].Source.Start, Is.EqualTo(new SourcePosition(4, 6)));
+    }
+
+    [Test]
+    public void Title_of_a_paragraph_or_list_belongs_to_it()
+    {
+        var blocks = Build(".One\nText.\n\n.Two\n* item\n\n.Three\nterm:: text\n\nPlain.").Children;
+        Assert.That(blocks.Select(b => b switch { ParagraphLayout p => p.Title, ListLayout l => l.Title, DescriptionListLayout d => d.Title, _ => "?" }),
+            Is.EqualTo(new[] { "One", "Two", "Three", null }));
+        Assert.That(blocks.Select(b => b.Source.Start.Line), Is.EqualTo(new[] { 2, 5, 8, 10 }));
     }
 
     // ── Admonitions ─────────────────────────────────────────────────
@@ -344,6 +379,16 @@ public class LayoutBuilderTests
         var gamma = document.Children.OfType<AdocNet.Ast.SectionNode>().Last();
         Assert.That(PlainText(_builder.Build(document, new[] { gamma }).Children.OfType<HeadingLayout>().Single().Inlines),
             Is.EqualTo("2. Gamma"));
+    }
+
+    [Test]
+    public void Special_sections_and_appendixes_are_numbered_as_Asciidoctor_does()
+    {
+        var layout = Build("= Doc\n:sectnums:\n:toc: macro\n\ntoc::[]\n\n== One\n\n[glossary]\n== Two\n\n[appendix]\n== Three\n\n=== Four\n");
+        var titles = new[] { "1. One", "Two", "Appendix A: Three", "A.1. Four" };
+
+        Assert.That(layout.Children.OfType<HeadingLayout>().Skip(1).Select(h => PlainText(h.Inlines)), Is.EqualTo(titles));
+        Assert.That(TocEntries(layout.Children.OfType<ListLayout>().First()).Select(e => PlainText(e.Children)), Is.EqualTo(titles));
     }
 
     [Test]
@@ -1358,7 +1403,7 @@ public class LayoutBuilderTests
 
         var spanned = Build("[cols=\"<,^,>\"]\n|===\n2+|wide |r\n|===\n").Children.OfType<TableLayout>().Single();
         Assert.That(spanned.Rows.Single().Cells.Select(c => c.Alignment),
-            Is.EqualTo(new[] { Ast.TableAlignment.Left, Ast.TableAlignment.Right }), "a cell after a column span takes the column it lands in");
+            Is.EqualTo(new[] { Ast.TableAlignment.Left, Ast.TableAlignment.Center }), "as in Asciidoctor, the second cell of a row takes the second column, also after a column span");
     }
 
     [Test]
@@ -1448,9 +1493,9 @@ public class LayoutBuilderTests
         _ => Array.Empty<BlockLayout>(),
     }).Prepend(block));
 
-    [TestCase("[format=csv]\n|===\na, bb *c*,\"d,e\",,a\n|===", "a@1-1 bb c@4-9 d,e@12-14 @1-18 a@18-18")]
+    [TestCase("[format=csv]\n|===\na, bb *c*,\"d,e\",,a\n|===", "a@1-1 bb c@4-9 d,e@12-14 @17-17 a@18-18")]
     [TestCase("[format=dsv]\n|===\na:b c\n|===", "a@1-1 b c@3-5")]
-    [TestCase("[format=csv]\n|===\n\"a \"\"b\"\"\",b\n|===", "a \"b\"@1-11 b@1-11")]
+    [TestCase("[format=csv]\n|===\n\"a \"\"b\"\"\",b\n|===", "a \"b\"@2-8 b@11-11")]
     public void Separated_cells_are_placed_where_their_text_is(string text, string cells)
     {
         var row = Build(text).Children.OfType<TableLayout>().Single().Rows.Single();

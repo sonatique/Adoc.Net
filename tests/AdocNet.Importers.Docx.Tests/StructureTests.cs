@@ -262,6 +262,16 @@ public class StructureTests
     }
 
     [Test]
+    public void HyperlinkTextWithAnEqualsSignIsQuoted()
+    {
+        var adoc = ImportHarness.ToAsciiDoc(new DocxBuilder()
+            .Hyperlink("rId5", "https://example.com/docs")
+            .Body("<w:p><w:hyperlink r:id=\"rId5\"><w:r><w:t>a = \"b\"</w:t></w:r></w:hyperlink></w:p>"));
+
+        Assert.That(adoc, Does.Contain("link:https://example.com/docs[\"a = \\\"b\\\"\"]"));
+    }
+
+    [Test]
     public void InternalHyperlinkBecomesCrossReference()
     {
         var adoc = ImportHarness.ToAsciiDoc(new DocxBuilder().Body(

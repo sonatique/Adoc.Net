@@ -1,87 +1,48 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using AdocNet;
 using AdocNet.Ast;
-using AdocNet.Parser;
 
 namespace AdocNet.Converters.Html;
 
 public sealed partial class HtmlRenderer
 {
-    private void RenderList(StringBuilder sb, ListNode list, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
+    private void RenderList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
     {
-        var tag = list.ListKind == ListKind.Unordered ? "ul" : "ol";
-        int nextDepth = orderedListDepth;
-
-        // Detect checklist: any item with Checked set
-        bool isChecklist = list.ListKind == ListKind.Unordered
-            && list.Children.OfType<ListItemNode>().Any(i => i.Checked is not null);
-
-        // Compute effective style before emitting any HTML — needed for both the outer
-        // wrapper div class and the inner <ol> class.
-        // Asciidoctor emits a list style class (e.g. "arabic" for default ordered lists).
-        // When no explicit style is set, auto-assign by nesting depth:
-        //   depth 0 → arabic, 1 → loweralpha, 2 → lowerroman, 3+ → cycle
-        string? effectiveStyle = null;
-        if (list.ListKind == ListKind.Ordered)
+        if (list.ListKind == ListKind.Callout)
         {
-            effectiveStyle = list.ListStyle ?? orderedListDepth switch
-            {
-                0 => "arabic",
-                1 => "loweralpha",
-                2 => "lowerroman",
-                _ => "arabic",
-            };
-            nextDepth = orderedListDepth + 1;
+            RenderCalloutList(sb, list, useIconFont, footnotes, state);
+            return;
         }
 
-        // Outer wrapper div: Asciidoctor always emits <div class="ulist"> or <div class="olist arabic">.
-        // IDs and roles go on this outer div, not on the inner <ul>/<ol>.
-        sb.Append("<div class=\"");
-        if (list.ListKind == ListKind.Unordered)
-        {
-            sb.Append(isChecklist ? "ulist checklist" : "ulist");
-        }
-        else
-        {
-            sb.Append("olist ");
-            sb.Append(effectiveStyle);
-        }
-        for (int i = 0; i < list.Roles.Count; i++)
-        {
-            sb.Append(' ');
-            EscapeTo(sb, list.Roles[i]);
-        }
-        sb.Append('"');
-        if (list.Id is not null)
-        {
-            sb.Append(" id=\"");
-            EscapeTo(sb, list.Id);
-            sb.Append('"');
-        }
-        sb.Append(">\n");
+        bool ordered = list.ListKind == ListKind.Ordered;
+        bool isChecklist = !ordered && list.Children.OfType<ListItemNode>().Any(i => i.Checked is not null);
 
-        // Inner <ul> or <ol>
-        sb.Append('<');
-        sb.Append(tag);
+        // An ordered list without a style takes the one of its depth.
+        var style = ordered ? list.ListStyle ?? orderedListDepth switch
+        {
+            1 => "loweralpha",
+            2 => "lowerroman",
+            _ => "arabic",
+        } : list.ListStyle;
+        int nextDepth = ordered ? orderedListDepth + 1 : orderedListDepth;
 
-        if (isChecklist)
-            sb.Append(" class=\"checklist\"");
+        // IDs and roles go on the outer div, not on the inner <ul>/<ol>.
+        var cssClass = ordered ? "olist" : isChecklist ? "ulist checklist" : "ulist";
+        OpenBlock(sb, list, style is null ? cssClass : cssClass + " " + style);
+        AppendTitle(sb, list.Title, footnotes, state);
 
-        if (list.ListKind == ListKind.Ordered)
+        sb.Append(ordered ? "<ol" : "<ul");
+        if (isChecklist || style is not null)
         {
             sb.Append(" class=\"");
-            sb.Append(effectiveStyle);
+            EscapeTo(sb, isChecklist ? "checklist" : style!);
             sb.Append('"');
-
+        }
+        if (ordered)
+        {
             if (list.Start is not null)
-            {
-                sb.Append(" start=\"");
-                sb.Append(list.Start.Value);
-                sb.Append('"');
-            }
-
-            var typeValue = effectiveStyle switch
+                sb.Append(" start=\"").Append(list.Start.Value).Append('"');
+            var typeValue = style switch
             {
                 "loweralpha" => "a",
                 "upperalpha" => "A",
@@ -90,187 +51,122 @@ public sealed partial class HtmlRenderer
                 _ => null,
             };
             if (typeValue is not null)
-            {
-                sb.Append(" type=\"");
-                sb.Append(typeValue);
-                sb.Append('"');
-            }
+                sb.Append(" type=\"").Append(typeValue).Append('"');
+            if (list.IsReversed)
+                sb.Append(" reversed");
         }
-
         sb.Append(">\n");
 
         foreach (var child in list.Children)
         {
             if (child is ListItemNode item)
-                RenderListItem(sb, item, footnotes, state, nextDepth);
+                RenderListItem(sb, item, useIconFont, footnotes, state, nextDepth);
         }
 
-        sb.Append("</");
-        sb.Append(tag);
-        sb.Append(">\n");
+        sb.Append(ordered ? "</ol>\n" : "</ul>\n");
         sb.Append("</div>\n");
     }
 
-    private void RenderListItem(StringBuilder sb, ListItemNode item, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
+    private void RenderListItem(StringBuilder sb, ListItemNode item, bool useIconFont, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
     {
-        sb.Append("<li>\n");
         // Asciidoctor always wraps list item text in <p>
-        sb.Append("<p>");
-        if (item.Checked is not null)
+        sb.Append("<li>\n<p>");
+        if (item.Checked is { } isChecked)
         {
             // Asciidoctor uses Unicode check/cross marks, not <input> checkboxes
-            sb.Append(item.Checked.Value
-                ? "&#10003; "
-                : "&#10063; ");
+            sb.Append(useIconFont
+                ? isChecked ? "<i class=\"fa fa-check-square-o\"></i> " : "<i class=\"fa fa-square-o\"></i> "
+                : isChecked ? "&#10003; " : "&#10063; ");
         }
         RenderInlines(sb, item.Inlines, item.Text, footnotes, state);
-        sb.Append("</p>");
+        sb.Append("</p>\n");
 
         // Nested lists and continuation blocks are children of the list item.
-        bool firstChild = true;
-        foreach (var child in item.Children)
-        {
-            // First child needs \n to separate from </p>; subsequent children
-            // follow the previous child's trailing \n, so no extra separator needed.
-            if (firstChild)
-            {
-                sb.Append('\n');
-                firstChild = false;
-            }
-
-            if (child is ListNode nestedList)
-                RenderList(sb, nestedList, footnotes, state, orderedListDepth);
-            else if (child is DelimitedBlockNode block)
-                RenderDelimitedBlock(sb, block, footnotes, new SectionNumberingContext(), state);
-            else if (child is AdmonitionNode admonition)
-                RenderAdmonition(sb, admonition, false, footnotes, new SectionNumberingContext(), state);
-            else if (child is ParagraphNode para)
-                RenderParagraph(sb, para, footnotes, state);
-        }
-
-        // Nested blocks already emit a trailing \n, so only add one if no children rendered
-        if (item.Children.Count == 0)
-            sb.Append('\n');
+        RenderItemBlocks(sb, item, useIconFont, footnotes, state, orderedListDepth);
         sb.Append("</li>\n");
     }
 
-    private void RenderDescriptionList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderItemBlocks(StringBuilder sb, AstNode item, bool useIconFont, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth = 0)
     {
-        if (list.Style == "qanda")
+        foreach (var child in item.Children)
         {
-            RenderQandaList(sb, list, footnotes, state);
-            return;
+            // RenderBlock starts at depth 0; a nested list goes on from the depth of this one.
+            if (child is not ListNode nestedList)
+                RenderBlock(sb, child, useIconFont, footnotes, state);
+            else if (!TryRenderTemplate(sb, child, state))
+                RenderList(sb, nestedList, useIconFont, footnotes, state, orderedListDepth);
         }
-        if (list.Style == "horizontal")
-        {
-            RenderHorizontalList(sb, list, footnotes, state);
-            return;
-        }
+    }
 
-        // Outer wrapper div: Asciidoctor always wraps <dl> in <div class="dlist">.
-        sb.Append("<div class=\"dlist\"");
-        if (list.Id is not null)
-        {
-            sb.Append(" id=\"");
-            EscapeTo(sb, list.Id);
-            sb.Append('"');
-        }
-        sb.Append(">\n");
-        sb.Append("<dl>\n");
+    /// <summary>
+    /// Renders a callout list. With icons Asciidoctor writes a table, whose first column holds the numbers.
+    /// </summary>
+    private void RenderCalloutList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
+    {
+        OpenBlock(sb, list, "colist " + (list.ListStyle ?? "arabic"));
+        AppendTitle(sb, list.Title, footnotes, state);
+        sb.Append(useIconFont ? "<table>\n" : "<ol>\n");
+        int number = 0;
         foreach (var child in list.Children)
         {
-            if (child is DescriptionItemNode item)
+            if (child is not ListItemNode item) continue;
+            OpenCallout(sb, ++number, useIconFont);
+            RenderInlines(sb, item.Inlines, item.Text, footnotes, state);
+            if (!useIconFont) sb.Append("</p>\n");
+            else if (item.Children.Count > 0) sb.Append('\n');
+            RenderItemBlocks(sb, item, useIconFont, footnotes, state);
+            CloseCallout(sb, useIconFont);
+        }
+        sb.Append(useIconFont ? "</table>\n</div>\n" : "</ol>\n</div>\n");
+    }
+
+    private static void OpenCallout(StringBuilder sb, int number, bool useIconFont)
+    {
+        if (useIconFont)
+            sb.Append("<tr>\n<td><i class=\"conum\" data-value=\"").Append(number).Append("\"></i><b>").Append(number).Append("</b></td>\n<td>");
+        else
+            sb.Append("<li>\n<p>");
+    }
+
+    private static void CloseCallout(StringBuilder sb, bool useIconFont)
+        => sb.Append(useIconFont ? "</td>\n</tr>\n" : "</li>\n");
+
+    private void RenderDescriptionList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
+    {
+        bool qanda = list.Style == "qanda", horizontal = list.Style == "horizontal";
+        OpenBlock(sb, list, qanda ? "qlist qanda" : horizontal ? "hdlist" : list.Style is null ? "dlist" : "dlist " + list.Style);
+        AppendTitle(sb, list.Title, footnotes, state);
+        sb.Append(qanda ? "<ol>\n" : horizontal ? "<table>\n" : "<dl>\n");
+        foreach (var child in list.Children)
+        {
+            if (child is not DescriptionItemNode item) continue;
+
+            sb.Append(qanda ? "<li>\n" : horizontal ? "<tr>\n<td class=\"hdlist1\">\n" : "");
+            for (int t = 0; t < item.Terms.Count; t++)
             {
-                // Render all terms as separate <dt> elements
-                if (item.AllTermInlines is { Count: > 0 })
-                {
-                    for (int t = 0; t < item.AllTermInlines.Count; t++)
-                    {
-                        sb.Append("<dt class=\"hdlist1\">");
-                        RenderInlines(sb, item.AllTermInlines[t], item.Terms[t], footnotes, state);
-                        sb.Append("</dt>\n");
-                    }
-                }
+                if (horizontal)
+                    sb.Append(t > 0 ? "<br>\n" : "");
                 else
-                {
-                    sb.Append("<dt class=\"hdlist1\">");
-                    RenderInlines(sb, item.TermInlines, item.Terms[0], footnotes, state);
-                    sb.Append("</dt>\n");
-                }
-                sb.Append("<dd>\n");
-                bool hasDescText = !string.IsNullOrEmpty(item.Description);
-                if (hasDescText)
-                {
-                    sb.Append("<p>");
-                    RenderInlines(sb, item.DescriptionInlines, item.Description, footnotes, state);
-                    sb.Append("</p>\n");
-                }
-                // Render child blocks attached via list continuation (+).
-                // Each child block already starts with `<` and the previous content
-                // ends in `\n`, so don't add an extra `\n` (it produces blank lines
-                // that asciidoctor doesn't emit).
-                foreach (var itemChild in item.Children)
-                {
-                    if (itemChild is DescriptionListNode nestedDl)
-                        RenderDescriptionList(sb, nestedDl, useIconFont, footnotes, secCtx, state);
-                    else if (itemChild is AdmonitionNode admon)
-                        RenderAdmonition(sb, admon, useIconFont, footnotes, secCtx, state);
-                    else if (itemChild is ParagraphNode para)
-                        RenderParagraph(sb, para, footnotes, state);
-                    else if (itemChild is DelimitedBlockNode block)
-                        RenderDelimitedBlock(sb, block, footnotes, secCtx, state);
-                    else if (itemChild is ListNode nestedList)
-                        RenderList(sb, nestedList, footnotes, state, orderedListDepth: 0);
-                }
-                // Inner content always ends with `\n`, so don't double-up.
-                sb.Append("</dd>\n");
+                    sb.Append(qanda ? "<p><em>" : list.Style is null ? "<dt class=\"hdlist1\">" : "<dt>");
+                RenderInlines(sb, item.AllTermInlines is { } all && t < all.Count ? all[t] : t == 0 ? item.TermInlines : [], item.Terms[t], footnotes, state);
+                sb.Append(qanda ? "</em></p>\n" : horizontal ? "\n" : "</dt>\n");
             }
+
+            bool hasText = item.DescriptionInlines.Count > 0 || !string.IsNullOrEmpty(item.Description);
+            // Asciidoctor writes no <dd> for a term without a description.
+            bool hasBody = hasText || item.Children.Count > 0;
+            if (horizontal) sb.Append("</td>\n<td class=\"hdlist2\">\n");
+            else if (!qanda && hasBody) sb.Append("<dd>\n");
+            if (hasText)
+            {
+                sb.Append("<p>");
+                RenderInlines(sb, item.DescriptionInlines, item.Description, footnotes, state);
+                sb.Append("</p>\n");
+            }
+            RenderItemBlocks(sb, item, useIconFont, footnotes, state);
+            sb.Append(qanda ? "</li>\n" : horizontal ? "</td>\n</tr>\n" : hasBody ? "</dd>\n" : "");
         }
-        sb.Append("</dl>\n");
+        sb.Append(qanda ? "</ol>\n" : horizontal ? "</table>\n" : "</dl>\n");
         sb.Append("</div>\n");
-    }
-
-    private void RenderQandaList(StringBuilder sb, DescriptionListNode list, FootnoteState footnotes, HtmlRenderState state)
-    {
-        sb.Append("<div class=\"qlist qanda\">\n<ol>\n");
-        foreach (var child in list.Children)
-        {
-            if (child is DescriptionItemNode item)
-            {
-                sb.Append("<li>\n<p><em>");
-                RenderInlines(sb, item.TermInlines, item.Terms[0], footnotes, state);
-                sb.Append("</em></p>\n");
-                if (!string.IsNullOrEmpty(item.Description))
-                {
-                    sb.Append("<p>");
-                    RenderInlines(sb, item.DescriptionInlines, item.Description, footnotes, state);
-                    sb.Append("</p>\n");
-                }
-                sb.Append("</li>\n");
-            }
-        }
-        sb.Append("</ol>\n</div>\n");
-    }
-
-    private void RenderHorizontalList(StringBuilder sb, DescriptionListNode list, FootnoteState footnotes, HtmlRenderState state)
-    {
-        sb.Append("<div class=\"hdlist\">\n<table>\n");
-        foreach (var child in list.Children)
-        {
-            if (child is DescriptionItemNode item)
-            {
-                sb.Append("<tr>\n<td class=\"hdlist1\">\n");
-                RenderInlines(sb, item.TermInlines, item.Terms[0], footnotes, state);
-                sb.Append("\n</td>\n<td class=\"hdlist2\">\n");
-                if (!string.IsNullOrEmpty(item.Description))
-                {
-                    sb.Append("<p>");
-                    RenderInlines(sb, item.DescriptionInlines, item.Description, footnotes, state);
-                    sb.Append("</p>");
-                }
-                sb.Append("\n</td>\n</tr>\n");
-            }
-        }
-        sb.Append("</table>\n</div>\n");
     }
 }

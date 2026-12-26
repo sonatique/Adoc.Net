@@ -14,22 +14,18 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     // Per-render mutable state. Reset at the start of each Render() call so
     // multiple invocations on the same renderer produce deterministic output.
-    private int _exampleCounter;
-    private int _tableCounter;
-    private int _figureCounter;
-    private int _appendixCounter;
+    private IReadOnlyDictionary<string, string> _attributes = new Dictionary<string, string>();
+    private int _nextExample;
+    private int _nextTable;
+    private int _nextFigure;
     private int _orderedListDepth;
-    private bool _sectnumsEnabled;
+    private SectionNumbers? _sectionNumbers;
     private bool _iconsFont;
     private bool _hideUriScheme;
     // Per-slide footnote state. _slideFootnoteTexts[i] holds the resolved
     // text/inlines for footnote (i+1) in the current slide. Reset before each
     // slide; emitted as <div class="footnotes"> at the end of the slide.
     private readonly List<string> _slideFootnoteTexts = new();
-    // sectnumlevels: which depths get numbered (default 3). Counters indexed
-    // by section level minus one.
-    private int[] _sectionCounters = [];
-    private int _sectnumLevels;
     private bool _highlightJs;
 
     // Serializes concurrent renders on the same instance: the per-render counters and
@@ -51,17 +47,10 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     private void RenderCore(DocumentNode document, Stream output, RenderOptions options)
     {
-        _exampleCounter = 0;
-        _tableCounter = 0;
-        _figureCounter = 0;
-        _appendixCounter = 0;
+        _attributes = document.Attributes;
+        _nextExample = _nextTable = _nextFigure = 1;
         _orderedListDepth = 0;
-        _sectnumsEnabled = document.Attributes.ContainsKey("sectnums");
-        _sectnumLevels = 3;
-        if (document.Attributes.TryGetValue("sectnumlevels", out var lvls)
-            && int.TryParse(lvls, out var parsedLvls) && parsedLvls >= 0)
-            _sectnumLevels = parsedLvls;
-        _sectionCounters = new int[Math.Max(_sectnumLevels, 1)];
+        _sectionNumbers = new SectionNumbers(document);
         _highlightJs = document.Attributes.TryGetValue("source-highlighter", out var sh)
             && (sh == "highlight.js" || sh == "highlightjs");
         _iconsFont = document.Attributes.TryGetValue("icons", out var iconsVal)
@@ -84,29 +73,6 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         var idx = fullTitle.IndexOf(": ", StringComparison.Ordinal);
         if (idx < 0) return (fullTitle, null);
         return (fullTitle.Substring(0, idx), fullTitle.Substring(idx + 2));
-    }
-
-    /// <summary>
-    /// Advances the section counter for <paramref name="level"/> and returns the
-    /// numeric prefix (e.g. "1. " or "1.2. "), or null when numbering is off
-    /// or the level exceeds <c>:sectnumlevels:</c>.
-    /// </summary>
-    private string? AdvanceSectionNumber(int level)
-    {
-        if (!_sectnumsEnabled) return null;
-        if (level < 1 || level > _sectnumLevels) return null;
-        int idx = level - 1;
-        _sectionCounters[idx]++;
-        for (int i = idx + 1; i < _sectionCounters.Length; i++)
-            _sectionCounters[i] = 0;
-        var sb = new StringBuilder();
-        for (int i = 0; i <= idx; i++)
-        {
-            sb.Append(_sectionCounters[i]);
-            sb.Append('.');
-        }
-        sb.Append(' ');
-        return sb.ToString();
     }
 
     private void RenderPresentation(StringBuilder sb, DocumentNode document)
@@ -544,7 +510,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             EscapeTo(sb, paragraph.Id);
             sb.Append('"');
         }
-        sb.Append(">\n<p>");
+        sb.Append(">\n");
+        AppendOptionalTitle(sb, paragraph.Title);
+        sb.Append("<p>");
         if (paragraph.Inlines.Count > 0)
             RenderInlines(sb, paragraph.Inlines);
         else
@@ -576,7 +544,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         bool isChecklist = list.ListKind == ListKind.Unordered
             && list.Children.Any(c => c is ListItemNode it && it.Checked is not null);
 
-        var tag = list.ListKind == ListKind.Ordered ? "ol" : "ul";
+        var tag = list.ListKind == ListKind.Unordered ? "ul" : "ol";
         sb.Append("<div class=\"");
         if (list.ListKind == ListKind.Ordered)
         {
@@ -586,9 +554,10 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         }
         else
         {
-            sb.Append(isChecklist ? "checklist ulist" : "ulist");
+            sb.Append(list.ListKind == ListKind.Callout ? "arabic colist" : isChecklist ? "checklist ulist" : "ulist");
         }
         sb.Append("\">\n");
+        AppendOptionalTitle(sb, list.Title);
 
         sb.Append('<').Append(tag);
         if (olStyle is not null)
@@ -680,7 +649,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 sb.Append("<div class=\"literalblock\">\n");
                 AppendOptionalTitle(sb, block.Title);
                 sb.Append("<div class=\"content\">\n<pre>");
-                EscapeTo(sb, block.Content ?? "");
+                EscapeTo(sb, block.ShownContent);
                 sb.Append("</pre>\n</div>\n</div>\n");
                 break;
 
@@ -727,11 +696,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 {
                     sb.Append("<div class=\"title\">");
                     if (!block.IsCollapsible)
-                    {
-                        sb.Append("Example ");
-                        sb.Append(++_exampleCounter);
-                        sb.Append(". ");
-                    }
+                        EscapeTo(sb, BlockCaption.For(block, _attributes, "example-caption", "Example", ref _nextExample));
                     RenderTextAsInlines(sb, block.Title);
                     sb.Append("</div>\n");
                 }
@@ -767,7 +732,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 // bypass escaping entirely.
                 if (block.Content is not null)
                 {
-                    sb.Append(block.Content);
+                    sb.Append(block.ShownContent);
                     sb.Append('\n');
                 }
                 foreach (var child in block.Children)
@@ -803,23 +768,6 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         AppendOptionalTitle(sb, block.Title);
         sb.Append("<div class=\"content\">\n");
 
-        // Build line-number → callout-numbers map for inline conum markers.
-        Dictionary<int, List<int>>? conumMap = null;
-        if (block.Callouts is { Count: > 0 })
-        {
-            foreach (var entry in block.Callouts)
-            {
-                if (entry.LineNumber < 0) continue;
-                conumMap ??= new();
-                if (!conumMap.TryGetValue(entry.LineNumber, out var nums))
-                {
-                    nums = new();
-                    conumMap[entry.LineNumber] = nums;
-                }
-                nums.Add(entry.Number);
-            }
-        }
-
         if (block.BlockKind == DelimitedBlockKind.Source)
         {
             // :source-highlighter: highlight.js → add 'highlightjs' to <pre>
@@ -837,13 +785,13 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             if (_highlightJs)
                 sb.Append(" data-noescape=\"true\"");
             sb.Append('>');
-            AppendVerbatimWithConums(sb, block.Content ?? "", conumMap);
+            AppendVerbatimWithConums(sb, block);
             sb.Append("</code></pre>\n");
         }
         else
         {
             sb.Append("<pre>");
-            AppendVerbatimWithConums(sb, block.Content ?? "", conumMap);
+            AppendVerbatimWithConums(sb, block);
             sb.Append("</pre>\n");
         }
         sb.Append("</div>\n</div>\n");
@@ -856,6 +804,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             sb.Append("<div class=\"arabic colist\">\n<ol>\n");
             foreach (var entry in block.Callouts)
             {
+                if (entry.Text.Length == 0) continue; // a marker that shares its number
                 sb.Append("<li>\n<p>");
                 if (entry.Inlines.Count > 0)
                     RenderInlines(sb, entry.Inlines);
@@ -871,46 +820,30 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
     /// Writes verbatim content line by line, appending &lt;b&gt;(N)&lt;/b&gt; markers
     /// after each line that has callout markers (matching Asciidoctor's reveal.js
     /// output, which uses bare &lt;b&gt; rather than &lt;b class=\"conum\"&gt;).
-    /// When <paramref name="conumMap"/> is null, falls back to a single
-    /// EscapeTo of the whole content.
+    /// The comment sign before them is left out.
     /// </summary>
-    private static void AppendVerbatimWithConums(StringBuilder sb, string content, Dictionary<int, List<int>>? conumMap)
+    private static void AppendVerbatimWithConums(StringBuilder sb, DelimitedBlockNode block)
     {
-        if (conumMap is null)
+        var callouts = block.CalloutsByLine();
+        if (callouts.Count == 0)
         {
-            EscapeTo(sb, content);
+            EscapeTo(sb, block.ShownContent);
             return;
         }
-        var lines = content.Split('\n');
+        var lines = block.ShownContent.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
-            // Strip trailing comment markers (// or #) when this line carries
-            // a callout marker — Asciidoctor hides the comment that introduced
-            // the marker so only the conum glyph remains.
-            var line = conumMap.ContainsKey(i) ? StripTrailingCommentMarker(lines[i]) : lines[i];
+            if (i > 0) sb.Append('\n');
+            var line = lines[i];
+            string? space = null;
+            if (callouts[i].FirstOrDefault() is { } first) (line, space) = first.WithoutCommentSign(line);
             EscapeTo(sb, line);
-            if (conumMap.TryGetValue(i, out var nums))
+            foreach (var callout in callouts[i])
             {
-                foreach (var num in nums)
-                {
-                    sb.Append(" <b>(");
-                    sb.Append(num);
-                    sb.Append(")</b>");
-                }
+                sb.Append(space ?? callout.Space).Append("<b>(").Append(callout.Number).Append(")</b>");
+                space = null;
             }
-            if (i < lines.Length - 1)
-                sb.Append('\n');
         }
-    }
-
-    private static string StripTrailingCommentMarker(string line)
-    {
-        var trimmed = line.TrimEnd();
-        if (trimmed.EndsWith("//", StringComparison.Ordinal))
-            return trimmed.Substring(0, trimmed.Length - 2);
-        if (trimmed.Length > 0 && trimmed[trimmed.Length - 1] == '#')
-            return trimmed.Substring(0, trimmed.Length - 1);
-        return line;
     }
 
     /// <summary>
@@ -949,10 +882,8 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         sb.Append("\">\n");
         if (image.Title is not null)
         {
-            _figureCounter++;
-            sb.Append("<div class=\"title\">Figure ");
-            sb.Append(_figureCounter);
-            sb.Append(". ");
+            sb.Append("<div class=\"title\">");
+            EscapeTo(sb, BlockCaption.For(image, _attributes, "figure-caption", "Figure", ref _nextFigure));
             RenderTextAsInlines(sb, image.Title);
             sb.Append("</div>\n");
         }
@@ -1007,7 +938,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     private void RenderHorizontalDescriptionList(StringBuilder sb, DescriptionListNode list)
     {
-        sb.Append("<div class=\"hdlist\">\n<table>\n");
+        sb.Append("<div class=\"hdlist\">\n");
+        AppendOptionalTitle(sb, list.Title);
+        sb.Append("<table>\n");
         foreach (var child in list.Children)
         {
             if (child is DescriptionItemNode item)
@@ -1039,7 +972,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     private void RenderQandaDescriptionList(StringBuilder sb, DescriptionListNode list)
     {
-        sb.Append("<div class=\"qanda qlist\">\n<ol>\n");
+        sb.Append("<div class=\"qanda qlist\">\n");
+        AppendOptionalTitle(sb, list.Title);
+        sb.Append("<ol>\n");
         foreach (var child in list.Children)
         {
             if (child is DescriptionItemNode item)
@@ -1085,24 +1020,14 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         // Caption: <caption class="title">Table N. <title></caption>.
         if (table.Title is not null)
         {
-            _tableCounter++;
-            sb.Append("<caption class=\"title\">Table ");
-            sb.Append(_tableCounter);
-            sb.Append(". ");
+            sb.Append("<caption class=\"title\">");
+            EscapeTo(sb, BlockCaption.For(table, _attributes, "table-caption", "Table", ref _nextTable));
             RenderTextAsInlines(sb, table.Title);
             sb.Append("</caption>\n");
         }
 
-        // <colgroup> with one <col> per column. Use TableColumnSpec count when
-        // available, else infer from the first row.
-        int colCount = table.Columns?.Count ?? 0;
-        if (colCount == 0)
-        {
-            foreach (var c in table.Children)
-            {
-                if (c is TableRowNode r0) { colCount = r0.Children.Sum(x => x is TableCellNode cell ? cell.ColSpan : 1); break; }
-            }
-        }
+        // <colgroup> with one <col> per column.
+        int colCount = table.ColumnCount;
         if (colCount > 0)
         {
             sb.Append("<colgroup>\n");
@@ -1122,7 +1047,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         if (table.HasHeader && rows.Count > 0)
         {
             sb.Append("<thead>\n");
-            AppendTableRow(sb, rows[0], isHeader: true);
+            AppendTableRow(sb, table, rows[0], isHeader: true);
             sb.Append("</thead>\n");
             bodyStart = 1;
         }
@@ -1133,34 +1058,36 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         {
             sb.Append("<tbody>\n");
             for (int i = bodyStart; i < bodyEnd; i++)
-                AppendTableRow(sb, rows[i], isHeader: false);
+                AppendTableRow(sb, table, rows[i], isHeader: false);
             sb.Append("</tbody>\n");
         }
 
         if (table.HasFooter && rows.Count > 0)
         {
             sb.Append("<tfoot>\n");
-            AppendTableRow(sb, rows[rows.Count - 1], isHeader: false);
+            AppendTableRow(sb, table, rows[rows.Count - 1], isHeader: false);
             sb.Append("</tfoot>\n");
         }
 
         sb.Append("</table>\n");
     }
 
-    private void AppendTableRow(StringBuilder sb, TableRowNode row, bool isHeader)
+    private void AppendTableRow(StringBuilder sb, TableNode table, TableRowNode row, bool isHeader)
     {
         sb.Append("<tr>\n");
+        int cellIndex = 0;
         foreach (var cell in row.Children)
         {
             if (cell is TableCellNode cellNode)
             {
-                var halign = cellNode.Alignment switch
+                var column = table.ColumnOf(cellIndex++);
+                var halign = (cellNode.Alignment ?? column?.Alignment) switch
                 {
                     TableAlignment.Right => "right",
                     TableAlignment.Center => "center",
                     _ => "left",
                 };
-                var valign = cellNode.VerticalAlignment switch
+                var valign = (cellNode.VerticalAlignment ?? column?.VerticalAlignment) switch
                 {
                     TableVerticalAlignment.Bottom => "bottom",
                     TableVerticalAlignment.Middle => "middle",
@@ -1195,12 +1122,16 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 }
                 else
                 {
-                    sb.Append("<p class=\"tableblock\">");
-                    if (cellNode.Inlines.Count > 0)
-                        RenderInlines(sb, cellNode.Inlines);
-                    else
-                        EscapeTo(sb, cellNode.Text);
-                    sb.Append("</p>\n</td>\n");
+                    foreach (var block in cellNode.Children)
+                        if (block is BlockNode b) RenderBlock(sb, b);
+                    bool literal = cellNode.ContentStyle == TableCellStyle.Literal;
+                    foreach (var paragraph in cellNode.Children.Count > 0 ? [] : cellNode.Paragraphs())
+                    {
+                        sb.Append(literal ? "<div class=\"literal\"><pre>" : "<p class=\"tableblock\">");
+                        RenderInlines(sb, paragraph);
+                        sb.Append(literal ? "</pre></div>\n" : "</p>\n");
+                    }
+                    sb.Append("</td>\n");
                 }
             }
         }
@@ -1213,13 +1144,13 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         if (string.Equals(stem.StemType, "asciimath", StringComparison.OrdinalIgnoreCase))
         {
             sb.Append("\\$");
-            EscapeTo(sb, stem.Content);
+            EscapeTo(sb, stem.ShownContent);
             sb.Append("\\$");
         }
         else
         {
             sb.Append("\\[");
-            EscapeTo(sb, stem.Content);
+            EscapeTo(sb, stem.ShownContent);
             sb.Append("\\]");
         }
         sb.Append("\n</div>\n");
@@ -1246,7 +1177,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         // with the inline text wrapped in <p>. Multi-term entries emit one <dt>
         // per term. Nested block content (continuation paragraphs, sub-lists)
         // renders after the <p>, before </dd>.
-        sb.Append("<div class=\"dlist\">\n<dl>\n");
+        sb.Append("<div class=\"dlist\">\n");
+        AppendOptionalTitle(sb, list.Title);
+        sb.Append("<dl>\n");
         foreach (var child in list.Children)
         {
             if (child is DescriptionItemNode item)

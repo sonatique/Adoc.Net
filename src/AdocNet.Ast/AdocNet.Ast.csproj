@@ -19,6 +19,8 @@
     <InternalsVisibleTo Include="AdocNet.Converters.Pdf" />
     <InternalsVisibleTo Include="AdocNet.Converters.DocBook" />
     <InternalsVisibleTo Include="AdocNet.Converters.Epub" />
+    <InternalsVisibleTo Include="AdocNet.Converters.Revealjs" />
+    <InternalsVisibleTo Include="AdocNet.Converters.Man" />
     <InternalsVisibleTo Include="AdocNet.Emitter" />
     <InternalsVisibleTo Include="AdocNet.Importers.Docx" />
     <InternalsVisibleTo Include="AdocNet.Importers" />

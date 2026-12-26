@@ -32,25 +32,25 @@ internal static class InlineEmitter
                 break;
 
             case TextInlineNode text:
-                ctx.Output.Append(text.Value);
+                ctx.Output.Append(ctx.InFootnote ? text.Value.Replace("\\]", "]").Replace("]", "\\]") : text.Value);
                 break;
 
             case StrongInlineNode strong:
-                EmitInlineRolePrefix(strong.Roles, ctx);
+                EmitInlineIdRolePrefix(strong.Id, strong.Roles, ctx);
                 ctx.Output.Append('*');
                 EmitAll(strong.Children, ctx);
                 ctx.Output.Append('*');
                 break;
 
             case EmphasisInlineNode em:
-                EmitInlineRolePrefix(em.Roles, ctx);
+                EmitInlineIdRolePrefix(em.Id, em.Roles, ctx);
                 ctx.Output.Append('_');
                 EmitAll(em.Children, ctx);
                 ctx.Output.Append('_');
                 break;
 
             case MonospaceInlineNode mono:
-                EmitInlineRolePrefix(mono.Roles, ctx);
+                EmitInlineIdRolePrefix(mono.Id, mono.Roles, ctx);
                 ctx.Output.Append('`');
                 EmitAll(mono.Children, ctx);
                 ctx.Output.Append('`');
@@ -122,6 +122,13 @@ internal static class InlineEmitter
                 ctx.Output.Append(">>");
                 break;
 
+            case InterDocumentXrefNode { IsSource: true } source when !source.Path.EndsWith(".adoc", StringComparison.Ordinal):
+                // Only this form takes a file with another extension for AsciiDoc.
+                ctx.Output.Append("<<").Append(source.Path).Append('#').Append(source.Id);
+                if (source.Label is not null) ctx.Output.Append(',').Append(source.Label);
+                ctx.Output.Append(">>");
+                break;
+
             case InterDocumentXrefNode interXref:
                 ctx.Output.Append("xref:");
                 ctx.Output.Append(interXref.Path);
@@ -132,8 +139,7 @@ internal static class InlineEmitter
                 }
                 ctx.Output.Append('[');
                 start = ctx.Output.Length;
-                if (interXref.Label is not null)
-                    ctx.Output.Append(interXref.Label);
+                EmitLinkText(interXref.Label, ctx, ("window", interXref.Window), ("role", interXref.Role));
                 CloseBracket(start, ctx);
                 break;
 
@@ -142,10 +148,13 @@ internal static class InlineEmitter
                 if (footnote.Id is not null)
                     ctx.Output.Append(footnote.Id);
                 ctx.Output.Append('[');
+                bool nested = ctx.InFootnote;
+                ctx.InFootnote = true;
                 if (footnote.Inlines.Count > 0)
                     EmitAll(footnote.Inlines, ctx);
                 else if (footnote.Text is not null)
-                    ctx.Output.Append(footnote.Text);
+                    Emit(new TextInlineNode { Value = footnote.Text }, ctx);
+                ctx.InFootnote = nested;
                 ctx.Output.Append(']');
                 break;
 
@@ -196,18 +205,6 @@ internal static class InlineEmitter
         ctx.Output.Append(close);
     }
 
-    private static void EmitInlineRolePrefix(IReadOnlyList<string>? roles, EmitContext ctx)
-    {
-        if (roles is null || roles.Count == 0) return;
-        ctx.Output.Append('[');
-        for (int i = 0; i < roles.Count; i++)
-        {
-            ctx.Output.Append('.');
-            ctx.Output.Append(roles[i]);
-        }
-        ctx.Output.Append(']');
-    }
-
     /// <summary>Ends a macro whose text began at <paramref name="start"/>, with the brackets in it escaped.</summary>
     private static void CloseBracket(int start, EmitContext ctx)
     {
@@ -248,6 +245,10 @@ internal static class InlineEmitter
             ctx.Output.Append(pass.Content);
             ctx.Output.Append("+++");
         }
+        else if (pass.Substitutions == SubstitutionKind.SpecialCharacters && !pass.Content.Contains('+'))
+        {
+            ctx.Output.Append("++").Append(pass.Content).Append("++");
+        }
         else
         {
             ctx.Output.Append("pass:");
@@ -260,31 +261,40 @@ internal static class InlineEmitter
 
     private static void EmitLinkMacroAttributes(InlineLinkMacroNode link, EmitContext ctx)
     {
-        // Positional first argument is the label.
-        ctx.Output.Append(link.Label);
-
-        var hasWindow = !string.IsNullOrEmpty(link.Window);
-        var hasRole = !string.IsNullOrEmpty(link.Role);
-        if (hasWindow)
-        {
-            ctx.Output.Append(", window=");
-            ctx.Output.Append(link.Window);
-        }
-        if (hasRole)
-        {
-            ctx.Output.Append(", role=");
-            ctx.Output.Append(link.Role);
-        }
+        EmitLinkText(link.IsBare ? null : link.Label, ctx, ("window", link.Window), ("role", link.Role), ("id", link.Id), ("title", link.Title),
+            ("opts", link.Options is null ? null : string.Join(",", link.Options)));
     }
 
-    private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx) =>
-        EmitImageAttributes(image.Alt, image.Width, image.Height, ctx);
-
-    /// <summary>The positional attributes of an image: alt, width, height. An alt text with a comma in it is quoted.</summary>
-    internal static void EmitImageAttributes(string alt, string? width, string? height, EmitContext ctx)
+    /// <summary>The text of a link and its attributes, between the brackets of its macro.</summary>
+    private static void EmitLinkText(string? label, EmitContext ctx, params (string Name, string? Value)[] attributes)
     {
-        // ponytail: an alt text with both a comma and a double quote gets single ones; the parser knows no escaped quote.
-        ctx.Output.Append(alt.Contains(',') ? "\"" + alt.Replace('"', '\'') + "\"" : alt);
+        var entries = new List<string>();
+        foreach (var (name, value) in attributes)
+        {
+            if (!string.IsNullOrEmpty(value))
+                entries.Add(name + "=" + (value!.IndexOfAny(ListCharacters) >= 0 ? Quote(value) : value));
+        }
+        if (!string.IsNullOrEmpty(label))
+        {
+            // With an equals sign between them the brackets hold an attribute list: quotes keep the text whole.
+            bool isList = entries.Count > 0 || label!.Contains('=');
+            entries.Insert(0, isList && label!.IndexOfAny(ListCharacters) >= 0 ? Quote(label) : label!);
+        }
+        ctx.Output.Append(string.Join(", ", entries));
+    }
+
+    private static readonly char[] ListCharacters = [',', '=', '"', ' '];
+
+    private static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
+
+    private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx) =>
+        EmitImageAttributes(image.Alt, image.Width, image.Height, ctx,
+            ("role", image.Role), ("title", image.Title), ("link", image.Link), ("window", image.Window));
+
+    /// <summary>The positional attributes of an image, alt, width and height, then the named ones. A text that would not stay whole is quoted.</summary>
+    internal static void EmitImageAttributes(string alt, string? width, string? height, EmitContext ctx, params (string Name, string? Value)[] named)
+    {
+        ctx.Output.Append(alt.IndexOfAny([',', '=']) >= 0 || alt.Length > 0 && alt[0] is '"' or '\'' ? Quote(alt) : alt);
         bool hasHeight = !string.IsNullOrEmpty(height);
         if (hasHeight || !string.IsNullOrEmpty(width))
         {
@@ -295,6 +305,11 @@ internal static class InlineEmitter
         {
             ctx.Output.Append(',');
             ctx.Output.Append(height);
+        }
+        foreach (var (name, value) in named)
+        {
+            if (!string.IsNullOrEmpty(value))
+                ctx.Output.Append(',').Append(name).Append('=').Append(value!.IndexOfAny(ListCharacters) >= 0 ? Quote(value) : value);
         }
     }
 

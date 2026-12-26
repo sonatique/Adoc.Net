@@ -776,7 +776,7 @@ internal sealed class PdfStructure
                 R.Links++;
                 R.Mapped();
                 sb.Append(Regex.IsMatch(link, @"^(https?|ftp|mailto):", RegexOptions.IgnoreCase) ? "" : "link:")
-                  .Append(AsciiDocBuilder.Target(link)).Append('[').Append(label == link ? "" : AsciiDocBuilder.MacroText(label)).Append(']');
+                  .Append(AsciiDocBuilder.Target(link)).Append('[').Append(label == link ? "" : AsciiDocBuilder.LinkText(label, link)).Append(']');
                 i = j;
                 continue;
             }

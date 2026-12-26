@@ -20,6 +20,9 @@ public sealed class StemBlockNode : BlockNode
     /// <summary>Optional block title from a preceding <c>.Title</c> line.</summary>
     public string? Title { get; init; }
 
+    /// <summary>The content that output shows, without the blank lines at its start and its end.</summary>
+    internal string ShownContent => DelimitedBlockNode.WithoutOuterBlankLines(Content, null, out _);
+
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()
     {
         yield return new("StemType", StemType);

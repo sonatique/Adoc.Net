@@ -30,12 +30,11 @@ namespace AdocNet.Converters.Epub;
 internal sealed class EpubChapterRenderer
 {
     private readonly DocumentNode _document;
-    private readonly bool _sectnumsEnabled;
-    private readonly int[] _sectionCounters = new int[6];
-    private int _exampleCounter;
+    private readonly SectionNumbers _sectionNumbers;
+    private int _nextExample = 1;
     private int _listingCounter;
-    private int _tableCounter;
-    private int _figureCounter;
+    private int _nextTable = 1;
+    private int _nextFigure = 1;
 
     private readonly IStemRenderer? _stemRenderer;
     private readonly EpubImages? _images;
@@ -46,8 +45,9 @@ internal sealed class EpubChapterRenderer
     private readonly List<FootnoteInlineNode> _footnotes;
     private readonly int _firstFootnote;
 
+    // sectionNumbers: those of the whole book.
     // footnotes: the list the chapters of a book share; a chapter on its own makes one.
-    public EpubChapterRenderer(DocumentNode document, IStemRenderer? stemRenderer = null, EpubImages? images = null,
+    public EpubChapterRenderer(DocumentNode document, SectionNumbers sectionNumbers, IStemRenderer? stemRenderer = null, EpubImages? images = null,
         List<FootnoteInlineNode>? footnotes = null)
     {
         _document = document;
@@ -55,7 +55,7 @@ internal sealed class EpubChapterRenderer
         _images = images;
         _footnotes = footnotes ?? [];
         _firstFootnote = _footnotes.Count;
-        _sectnumsEnabled = document.Attributes.ContainsKey("sectnums");
+        _sectionNumbers = sectionNumbers;
     }
 
     /// <summary>Renders every child of the given container as chapter body content.</summary>
@@ -153,9 +153,9 @@ internal sealed class EpubChapterRenderer
         switch (node)
         {
             case SectionNode n: RenderSection(sb, n); break;
-            case ParagraphNode n: RenderParagraph(sb, n, isLastInContainer); break;
-            case ListNode n: RenderList(sb, n); break;
-            case DescriptionListNode n: RenderDescriptionList(sb, n); break;
+            case ParagraphNode n: AppendTitle(sb, n.Title); RenderParagraph(sb, n, isLastInContainer); break;
+            case ListNode n: AppendTitle(sb, n.Title); RenderList(sb, n); break;
+            case DescriptionListNode n: AppendTitle(sb, n.Title); RenderDescriptionList(sb, n); break;
             case DelimitedBlockNode n: RenderDelimitedBlock(sb, n); break;
             case AdmonitionNode n: RenderAdmonition(sb, n); break;
             case BlockImageNode n: RenderImage(sb, n); break;
@@ -195,26 +195,7 @@ internal sealed class EpubChapterRenderer
     private void RenderSectionInto(StringBuilder sb, SectionNode section)
     {
         int level = section.Level;
-        // Compute the numbered title (e.g. "1. Foo" or "1.2. Bar") when :sectnums:
-        // is enabled. Counter array advances at the section's level; deeper counters
-        // reset.
-        string numberPrefix = "";
-        if (_sectnumsEnabled && !section.IsDiscrete && level >= 1 && level <= _sectionCounters.Length)
-        {
-            int idx = level - 1;
-            _sectionCounters[idx]++;
-            for (int i = idx + 1; i < _sectionCounters.Length; i++) _sectionCounters[i] = 0;
-            var pb = new StringBuilder();
-            for (int i = 0; i <= idx; i++) { pb.Append(_sectionCounters[i]); pb.Append('.'); }
-            pb.Append(' ');
-            numberPrefix = pb.ToString();
-        }
-        // Appendix style overrides numeric prefix with letter prefix.
-        if (string.Equals(section.Style, "appendix", StringComparison.OrdinalIgnoreCase))
-        {
-            numberPrefix = "Appendix A: "; // simple — Appendix counter would need state
-        }
-
+        var numberPrefix = _sectionNumbers.Before(section) ?? "";
         var titleInlines = GetTitleInlines(section);
         var titleText = numberPrefix + InlinesPlainText(titleInlines);
 
@@ -244,6 +225,14 @@ internal sealed class EpubChapterRenderer
 
     // ── Paragraph ────────────────────────────────────────────────────────
 
+    private void AppendTitle(StringBuilder sb, string? title)
+    {
+        if (title is null) return;
+        sb.Append("<p class=\"title\">");
+        RenderTextAsInlines(sb, title);
+        sb.Append("</p>\n");
+    }
+
     private void RenderParagraph(StringBuilder sb, ParagraphNode p, bool isLast)
     {
         sb.Append("<p");
@@ -266,7 +255,7 @@ internal sealed class EpubChapterRenderer
 
     private void RenderList(StringBuilder sb, ListNode list)
     {
-        bool isOrdered = list.ListKind == ListKind.Ordered;
+        bool isOrdered = list.ListKind != ListKind.Unordered;
         string wrapperClass;
         string innerTag;
         string? olStyle = null;
@@ -413,7 +402,7 @@ internal sealed class EpubChapterRenderer
                 sb.Append("<figure class=\"literal\">\n");
                 if (block.Title is not null) { sb.Append("<figcaption>"); RenderTextAsInlines(sb, block.Title); sb.Append("</figcaption>\n"); }
                 sb.Append("<pre>");
-                EscapeXmlTo(sb, block.Content ?? "");
+                EscapeXmlTo(sb, block.ShownContent);
                 sb.Append("</pre>\n</figure>\n");
                 break;
 
@@ -437,13 +426,13 @@ internal sealed class EpubChapterRenderer
                 break;
 
             case DelimitedBlockKind.Example:
-                _exampleCounter++;
                 sb.Append("<div class=\"example\"");
                 if (block.Id is not null) sb.Append(" id=\"").Append(EscapeXmlAttr(block.Id)).Append('"');
                 sb.Append(">\n");
                 if (block.Title is not null && !block.IsCollapsible)
                 {
-                    sb.Append("<div class=\"example-title\">Example ").Append(_exampleCounter).Append(". ");
+                    sb.Append("<div class=\"example-title\">");
+                    EscapeXmlTo(sb, BlockCaption.For(block, _document.Attributes, "example-caption", "Example", ref _nextExample));
                     RenderTextAsInlines(sb, block.Title);
                     sb.Append("</div>");
                 }
@@ -475,7 +464,7 @@ internal sealed class EpubChapterRenderer
                 break;
 
             case DelimitedBlockKind.Passthrough:
-                if (block.Content is not null) { sb.Append(block.Content); sb.Append('\n'); }
+                if (block.Content is not null) { sb.Append(block.ShownContent); sb.Append('\n'); }
                 break;
 
             default:
@@ -510,7 +499,7 @@ internal sealed class EpubChapterRenderer
             sb.Append("\" data-lang=\"").Append(EscapeXmlAttr(block.Language)).Append('"');
         }
         sb.Append('>');
-        EscapeXmlTo(sb, block.Content ?? "");
+        EscapeXmlTo(sb, block.ShownContent);
         sb.Append("</code></pre>\n</figure>\n");
     }
 
@@ -555,8 +544,8 @@ internal sealed class EpubChapterRenderer
         sb.Append("/>\n");
         if (img.Title is not null)
         {
-            _figureCounter++;
-            sb.Append("<figcaption>Figure ").Append(_figureCounter).Append(". ");
+            sb.Append("<figcaption>");
+            EscapeXmlTo(sb, BlockCaption.For(img, _document.Attributes, "figure-caption", "Figure", ref _nextFigure));
             RenderTextAsInlines(sb, img.Title);
             sb.Append("</figcaption>\n");
         }
@@ -594,8 +583,8 @@ internal sealed class EpubChapterRenderer
         sb.Append("<div class=\"table\">\n");
         if (table.Title is not null)
         {
-            _tableCounter++;
-            sb.Append("<div class=\"table-title\">Table ").Append(_tableCounter).Append(". ");
+            sb.Append("<div class=\"table-title\">");
+            EscapeXmlTo(sb, BlockCaption.For(table, _document.Attributes, "table-caption", "Table", ref _nextTable));
             RenderTextAsInlines(sb, table.Title);
             sb.Append("</div>\n");
         }
@@ -606,10 +595,7 @@ internal sealed class EpubChapterRenderer
         sb.Append(" table-grid-").Append(EscapeXmlAttr(grid)).Append("\">\n");
 
         // <colgroup>
-        int colCount = table.Columns?.Count ?? 0;
-        if (colCount == 0)
-            foreach (var c in table.Children)
-                if (c is TableRowNode r0) { colCount = r0.Children.Sum(x => x is TableCellNode cell ? cell.ColSpan : 1); break; }
+        int colCount = table.ColumnCount;
         if (colCount > 0)
         {
             sb.Append("<colgroup>\n");
@@ -622,7 +608,7 @@ internal sealed class EpubChapterRenderer
         if (table.HasHeader && rows.Count > 0)
         {
             sb.Append("<thead>\n");
-            AppendRow(sb, rows[0], isHeader: true);
+            AppendRow(sb, table, rows[0], isHeader: true);
             sb.Append("</thead>\n");
             bodyStart = 1;
         }
@@ -630,30 +616,32 @@ internal sealed class EpubChapterRenderer
         if (bodyEnd > bodyStart)
         {
             sb.Append("<tbody>\n");
-            for (int i = bodyStart; i < bodyEnd; i++) AppendRow(sb, rows[i], isHeader: false);
+            for (int i = bodyStart; i < bodyEnd; i++) AppendRow(sb, table, rows[i], isHeader: false);
             sb.Append("</tbody>\n");
         }
         if (table.HasFooter && rows.Count > 0)
         {
             sb.Append("<tfoot>\n");
-            AppendRow(sb, rows[rows.Count - 1], isHeader: false);
+            AppendRow(sb, table, rows[rows.Count - 1], isHeader: false);
             sb.Append("</tfoot>\n");
         }
         sb.Append("</table>\n</div>\n</div>\n");
     }
 
-    private void AppendRow(StringBuilder sb, TableRowNode row, bool isHeader)
+    private void AppendRow(StringBuilder sb, TableNode table, TableRowNode row, bool isHeader)
     {
         sb.Append("<tr>\n");
+        int cellIndex = 0;
         foreach (var cell in row.Children.OfType<TableCellNode>())
         {
-            var halign = cell.Alignment switch
+            var column = table.ColumnOf(cellIndex++);
+            var halign = (cell.Alignment ?? column?.Alignment) switch
             {
                 TableAlignment.Right => "right",
                 TableAlignment.Center => "center",
                 _ => "left",
             };
-            var valign = cell.VerticalAlignment switch
+            var valign = (cell.VerticalAlignment ?? column?.VerticalAlignment) switch
             {
                 TableVerticalAlignment.Bottom => "bottom",
                 TableVerticalAlignment.Middle => "middle",
@@ -672,10 +660,16 @@ internal sealed class EpubChapterRenderer
             }
             else
             {
-                sb.Append("<p class=\"tableblock\">");
-                if (cell.Inlines.Count > 0) RenderInlines(sb, cell.Inlines);
-                else EscapeXmlTo(sb, cell.Text);
-                sb.Append("</p>\n</td>\n");
+                foreach (var block in cell.Children.OfType<BlockNode>())
+                    RenderBlock(sb, block, isLastInContainer: false);
+                bool literal = cell.ContentStyle == TableCellStyle.Literal;
+                foreach (var paragraph in cell.Children.Count > 0 ? [] : cell.Paragraphs())
+                {
+                    sb.Append(literal ? "<div class=\"literal\"><pre>" : "<p class=\"tableblock\">");
+                    RenderInlines(sb, paragraph);
+                    sb.Append(literal ? "</pre></div>\n" : "</p>\n");
+                }
+                sb.Append("</td>\n");
             }
         }
         sb.Append("</tr>\n");
@@ -688,6 +682,16 @@ internal sealed class EpubChapterRenderer
         foreach (var n in inlines) RenderInline(sb, n);
     }
 
+    private void RenderSpan(StringBuilder sb, string tag, string? id, IReadOnlyList<string>? roles, IReadOnlyList<InlineNode> children)
+    {
+        sb.Append('<').Append(tag);
+        if (id is not null) sb.Append(" id=\"").Append(EscapeXmlAttr(id)).Append('"');
+        if (roles is { Count: > 0 }) sb.Append(" class=\"").Append(EscapeXmlAttr(string.Join(" ", roles))).Append('"');
+        sb.Append('>');
+        RenderInlines(sb, children);
+        sb.Append("</").Append(tag).Append('>');
+    }
+
     private void RenderInline(StringBuilder sb, InlineNode node)
     {
         switch (node)
@@ -698,21 +702,14 @@ internal sealed class EpubChapterRenderer
             // Asciidoctor-epub3 uses <strong>/<em> (semantic) for the standard
             // *bold* / _italic_ markup. The presentational <b>/<i> are reserved
             // for specific role-class markers (b.button for btn:[], etc.).
-            case StrongInlineNode n: sb.Append("<strong>"); RenderInlines(sb, n.Children); sb.Append("</strong>"); break;
-            case EmphasisInlineNode n: sb.Append("<em>"); RenderInlines(sb, n.Children); sb.Append("</em>"); break;
-            case MonospaceInlineNode n:
-                sb.Append("<code class=\"literal\">");
-                RenderInlines(sb, n.Children);
-                sb.Append("</code>");
-                break;
-            case HighlightInlineNode { Roles.Count: > 0 } n:
-                sb.Append("<span class=\"").Append(EscapeXmlAttr(string.Join(" ", n.Roles))).Append("\">");
-                RenderInlines(sb, n.Children);
-                sb.Append("</span>");
-                break;
-            case HighlightInlineNode n: sb.Append("<mark>"); RenderInlines(sb, n.Children); sb.Append("</mark>"); break;
+            case StrongInlineNode n: RenderSpan(sb, "strong", n.Id, n.Roles, n.Children); break;
+            case EmphasisInlineNode n: RenderSpan(sb, "em", n.Id, n.Roles, n.Children); break;
+            case MonospaceInlineNode n: RenderSpan(sb, "code", n.Id, ["literal", .. n.Roles ?? []], n.Children); break;
+            case HighlightInlineNode { Id: null, Roles: null or { Count: 0 } } n: RenderSpan(sb, "mark", null, null, n.Children); break;
+            case HighlightInlineNode n: RenderSpan(sb, "span", n.Id, n.Roles, n.Children); break;
             case SuperscriptInlineNode n: sb.Append("<sup>"); EscapeXmlTo(sb, n.Content); sb.Append("</sup>"); break;
             case SubscriptInlineNode n: sb.Append("<sub>"); EscapeXmlTo(sb, n.Content); sb.Append("</sub>"); break;
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n: EscapeXmlTo(sb, n.Content); break;
             case PassthroughInlineNode n: sb.Append(n.Content); break;
             case IndexTermNode n: EscapeXmlTo(sb, string.Join(", ", n.Terms)); break;
 
@@ -737,9 +734,7 @@ internal sealed class EpubChapterRenderer
                 break;
             case InterDocumentXrefNode n:
                 {
-                    var href = n.Path.EndsWith(".adoc", StringComparison.Ordinal)
-                        ? n.Path.Substring(0, n.Path.Length - 5) + ".xhtml"
-                        : n.Path;
+                    var href = n.OutputPath(".xhtml");
                     if (n.Id is not null) href += "#" + n.Id;
                     sb.Append("<a href=\"").Append(EscapeXmlAttr(href)).Append("\" class=\"xref\">");
                     if (n.Label is not null) RenderTextAsInlines(sb, n.Label);
@@ -758,9 +753,10 @@ internal sealed class EpubChapterRenderer
                     break;
                 }
             case InlineImageNode n:
-                sb.Append("<img class=\"inline\" src=\"").Append(EscapeXmlAttr(ImageSource(n.Target))).Append('"');
+                if (n.Link is not null) sb.Append("<a href=\"").Append(EscapeXmlAttr(n.Link)).Append("\" class=\"link\">");
+                sb.Append("<img class=\"").Append(EscapeXmlAttr(n.Role is null ? "inline" : "inline " + n.Role)).Append("\" src=\"").Append(EscapeXmlAttr(ImageSource(n.Target))).Append('"');
                 if (AssetPath.ImageAlt(n.Alt, n.Target) is { Length: > 0 } inlineAlt) sb.Append(" alt=\"").Append(EscapeXmlAttr(inlineAlt)).Append('"');
-                sb.Append("/>");
+                sb.Append(n.Link is null ? "/>" : "/></a>");
                 break;
             case FootnoteInlineNode n:
                 RenderFootnoteReference(sb, n);
@@ -815,9 +811,7 @@ internal sealed class EpubChapterRenderer
 
     private void RenderTextAsInlines(StringBuilder sb, string text)
     {
-        var inlines = InlineParser.Parse(text,
-            SubstitutionKind.Quotes | SubstitutionKind.Replacements | SubstitutionKind.PostReplacements,
-            _document.Attributes);
+        var inlines = InlineParser.ParseLabel(text, _document.Attributes);
         RenderInlines(sb, inlines);
     }
 

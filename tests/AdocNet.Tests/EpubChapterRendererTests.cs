@@ -34,6 +34,16 @@ public class EpubChapterRendererTests
     // ── Sections ─────────────────────────────────────────────────────────
 
     [Test]
+    public void Titled_paragraph_and_list_show_their_title()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\n.One\nText.\n\n.Two\n* item"),
+            Does.Contain("<p class=\"title\">One</p>").And.Contain("<p class=\"title\">Two</p>"));
+
+    [Test]
+    public void Ids_and_roles_of_formatted_text_are_kept()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\n[#i.r]*a* [#j]#c# [.r]`d`"),
+            Does.Contain("<strong id=\"i\" class=\"r\">a</strong> <span id=\"j\">c</span> <code class=\"literal r\">d</code>"));
+
+    [Test]
     public void Sect1_renders_as_section_class_sect1_with_h1()
     {
         var html = RenderChapter("= Doc\n\n== First\n\nbody");
@@ -347,4 +357,15 @@ public class EpubChapterRendererTests
         var html = RenderChapter("= T\n\n|===\n| a 2+| b\n| c | d | e\n|===\n");
         Assert.That(html, Does.Contain("<colgroup>\n<col/>\n<col/>\n<col/>\n</colgroup>"));
     }
+
+    [Test]
+    public void Table_cells_show_their_paragraphs_blocks_and_style()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\n[cols=\"1m,>1a,1l\"]\n|===\n|one\n\ntwo |* item |a\n  b\n|==="),
+            Does.Contain("<p class=\"tableblock\"><code class=\"literal\">one</code></p>\n<p class=\"tableblock\"><code class=\"literal\">two</code></p>")
+                .And.Match("<td class=\"halign-right valign-top\">\\s*<div class=\"itemized-list\">").And.Contain("<div class=\"literal\"><pre>a\n  b</pre></div>"));
+
+    [Test]
+    public void An_image_in_text_keeps_its_link_and_role()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\nimage:a.png[A,role=r,link=b.html]"),
+            Does.Contain("<a href=\"b.html\" class=\"link\"><img class=\"inline r\" src=\"a.png\" alt=\"A\"/></a>"));
 }

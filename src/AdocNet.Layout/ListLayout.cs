@@ -17,6 +17,9 @@ public sealed class ListLayout : BlockLayout
     /// </summary>
     public IReadOnlyList<ListItemLayout> Items { get; }
 
+    /// <summary>The block title, if any.</summary>
+    public string? Title { get; init; }
+
     /// <summary>
     /// Creates a new list layout.
     /// </summary>

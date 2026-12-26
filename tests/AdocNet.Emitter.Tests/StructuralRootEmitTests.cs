@@ -87,4 +87,38 @@ public class StructuralRootEmitTests
         => Assert.That(
             Emit(new TableCellNode { Text = "x", Alignment = TableAlignment.Center, VerticalAlignment = TableVerticalAlignment.Bottom }),
             Is.EqualTo("^.>|x"));
+
+    [TestCase("[%autowidth]\n|===\n|a |b\n|===")]
+    [TestCase("[%header%footer%autowidth,cols=\"1,>.^2a,~\",width=50%,frame=ends,grid=rows,stripes=odd]\n|===\n|a |b |c\n|d |* e |f\n|g 2+|h\n|===")]
+    [TestCase("|===\n|a \\| b |c\n|d\n\n* e |`f`\n|===")]
+    [TestCase("[cols=\"1l,1a\"]\n|===\n|  a\n  b\n|\n  c\n\nd\n|===")]
+    [TestCase("[float=left,role=r]\n|===\n.2+|a |b\n|c\n|===")]
+    [TestCase(",===\n\"a|b\",\"c \"\"d\"\"\"\n,===")]
+    public void A_parsed_table_comes_back(string source)
+    {
+        static TableNode Parse(string text) => AdocNet.Parser.AdocParser.Parse(text).Document.Children.OfType<TableNode>().Single();
+        var table = Parse(source);
+        Assert.That(Parse(Emit(table)).StructuralHash, Is.EqualTo(table.StructuralHash), Emit(table));
+    }
+
+    [TestCase("video::a.mp4[p.png,640,480,start=5,end=9,opts=\"muted,autoplay\"]")]
+    [TestCase(".T\n[#v.r]\nvideo::a/b[youtube,theme=light,opts=nocontrols]")]
+    [TestCase("audio::a.mp3[start=5,opts=\"loop,x\"]")]
+    [TestCase("audio::a.mp3[]")]
+    public void A_parsed_player_comes_back(string source)
+    {
+        static BlockNode Parse(string text) => (BlockNode)AdocNet.Parser.AdocParser.Parse(text).Document.Children.Single();
+        var player = Parse(source);
+        Assert.That(Parse(Emit(player)).StructuralHash, Is.EqualTo(player.StructuralHash), Emit(player));
+    }
+
+    [TestCase("[loweralpha%reversed, start=5]\n. a\n. b")]
+    [TestCase("[%reversed]\n. a\n.. b")]
+    public void A_list_that_counts_down_comes_back(string source)
+    {
+        static ListNode Parse(string text) => (ListNode)AdocNet.Parser.AdocParser.Parse(text).Document.Children.Single();
+        var list = Parse(source);
+        Assert.That(list.IsReversed, Is.True);
+        Assert.That(Parse(Emit(list)).StructuralHash, Is.EqualTo(list.StructuralHash), Emit(list));
+    }
 }

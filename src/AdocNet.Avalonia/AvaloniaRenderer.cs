@@ -200,11 +200,11 @@ public class AvaloniaRenderer
         switch (block)
         {
             case ParagraphLayout paragraph:
-                return RenderParagraph(paragraph);
+                return Titled(paragraph.Title, RenderParagraph(paragraph));
             case HeadingLayout heading:
                 return RenderHeading(heading);
             case ListLayout list:
-                return RenderList(list);
+                return Titled(list.Title, RenderList(list));
             case CodeBlockLayout codeBlock:
                 return RenderCodeBlock(codeBlock);
             case AdmonitionLayout admonition:
@@ -212,7 +212,7 @@ public class AvaloniaRenderer
             case TableLayout table:
                 return RenderTable(table);
             case DescriptionListLayout descList:
-                return RenderDescriptionList(descList);
+                return Titled(descList.Title, RenderDescriptionList(descList));
             case ThematicBreakLayout:
                 return RenderThematicBreak();
             case PageBreakLayout:
@@ -233,6 +233,16 @@ public class AvaloniaRenderer
     }
 
     // ── Block rendering ─────────────────────────────────────────────
+
+    /// <summary>The block under its title, or the block itself when it has none.</summary>
+    private static Control Titled(string? title, Control block) => title is null ? block : new StackPanel
+    {
+        Children =
+        {
+            new TextBlock { Text = title, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) },
+            block,
+        },
+    };
 
     private TextBlock RenderParagraph(ParagraphLayout paragraph)
     {
@@ -398,6 +408,7 @@ public class AvaloniaRenderer
         withList.Children.Add(code);
         foreach (var callout in codeBlock.Callouts)
         {
+            if (callout.Inlines.Count == 0) continue; // a marker that shares its number
             var item = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) };
             item.Inlines!.Add(new Bold { Inlines = { new Run(Conum(callout.Number)) } });
             item.Inlines.Add(new Run(" "));
@@ -766,13 +777,22 @@ public class AvaloniaRenderer
                 Margin = new Thickness(16, 0, 0, 6),
             };
             AddInlines(descBlock, item.Description);
-            panel.Children.Add(descBlock);
+            Control description = descBlock;
+            if (item.Blocks.Count > 0)
+            {
+                var blocks = RenderBlocks(item.Blocks);
+                blocks.Margin = descBlock.Margin;
+                descBlock.Margin = default;
+                if (item.Description.Count > 0) blocks.Children.Insert(0, descBlock);
+                description = blocks;
+            }
+            panel.Children.Add(description);
 
             if (grid is null) continue;
             termBlock.MaxWidth = HorizontalTermMaxWidth;
             Grid.SetRow(termBlock, grid.RowDefinitions.Count);
-            Grid.SetRow(descBlock, grid.RowDefinitions.Count);
-            Grid.SetColumn(descBlock, 1);
+            Grid.SetRow(description, grid.RowDefinitions.Count);
+            Grid.SetColumn(description, 1);
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         }
 

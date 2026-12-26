@@ -27,6 +27,7 @@ public class ReplacementsProcessorTests
     [Test] public void Mixed_replacements_in_sentence() => Assert.That(
         ReplacementsProcessor.Apply("Copyright (C) 2026 -> All rights reserved (TM)"),
         Is.EqualTo("Copyright \u00A9 2026 \u2192 All rights reserved \u2122"));
+    [Test] public void Named_entity_of_html() => Assert.That(ReplacementsProcessor.Apply("&hearts;&sup2;&nope;"), Is.EqualTo("\u2665\u00B2&nope;"));
     [Test] public void Empty_string_returns_original() => Assert.That(ReplacementsProcessor.Apply(""), Is.SameAs(string.Empty));
 
     // Edge cases from code review

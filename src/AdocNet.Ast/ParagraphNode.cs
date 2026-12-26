@@ -28,6 +28,9 @@ public sealed class ParagraphNode : BlockNode
     /// </summary>
     public IReadOnlyList<InlineNode> Inlines { get; init; } = [];
 
+    /// <summary>The block title (<c>.Title</c>), or null.</summary>
+    public string? Title { get; init; }
+
     public override AstNodeKind Kind => AstNodeKind.Paragraph;
 
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()
@@ -36,6 +39,8 @@ public sealed class ParagraphNode : BlockNode
         // When Inlines is populated the pretty-printer renders them as children instead.
         if (Inlines.Count == 0)
             yield return new("Text", Text);
+        if (Title is not null)
+            yield return new("Title", Title);
     }
 
     /// <inheritdoc />

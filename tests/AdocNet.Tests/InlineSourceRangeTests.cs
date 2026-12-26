@@ -42,12 +42,29 @@ public class InlineSourceRangeTests
 
     [TestCase(@"a \*b* and \<<c>> _d_ e", "a *b* and <<c>> ", 1, 18)]
     [TestCase(@"_a_ b \_c_ d", " b _c_ d", 4, 12)]
-    [TestCase("_a_ \"`b`\" c", "\u201cb\u201d c", 5, 11)]
+    [TestCase("_a_ \"`b`\" c", " \u201cb\u201d c", 4, 11)]
     public void Text_with_escaped_marks_has_the_range_it_was_written_in(string source, string value, int from, int to)
     {
         var text = InlineParser.Parse(source).OfType<TextInlineNode>().Single(t => t.Value == value);
         Assert.That(text.Source, Is.EqualTo(new SourceRange(new SourcePosition(1, from), new SourcePosition(1, to))));
     }
+
+    [TestCase("+a\nb+ after", 3)]
+    [TestCase("++\nb++ after", 4)]
+    [TestCase("+a\n\nb+ after", 3, 3)]
+    [TestCase("pass:[a\nb] after", 3)]
+    [TestCase("stem:[\nabc] after", 5)]
+    [TestCase("stem:[a\nb\nc] after", 3, 3)]
+    [TestCase("stem:[a\n\n] after", 2, 3)]
+    public void Text_after_a_passthrough_over_several_lines_is_on_the_last_one(string source, int column, int line = 2)
+    {
+        var text = InlineParser.Parse(source).OfType<TextInlineNode>().Single(t => t.Value == " after");
+        Assert.That(text.Source.Start, Is.EqualTo(new SourcePosition(line, column)));
+    }
+
+    [Test]
+    public void A_formula_keeps_its_line_breaks()
+        => Assert.That(InlineParser.Parse("stem:[\n*a*\nb\n]").OfType<StemInlineNode>().Single().Content, Is.EqualTo("\n*a*\nb\n"));
 
     [Test]
     public void Escaped_closing_brackets_belong_to_a_macros_text()

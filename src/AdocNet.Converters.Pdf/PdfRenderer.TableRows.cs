@@ -50,10 +50,10 @@ public sealed partial class PdfRenderer
         _tableHeaderFontColor ?? (_tableHeaderBackground is not null ? new PdfColor(1, 1, 1) : null);
 
     private List<RowLayout> LayOutRows(PdfWriter w, List<List<PlacedCell>> grid, float[] colWidths, float cellPadding,
-        float fontSize, IReadOnlyList<TableColumnSpec>? columns, FootnoteState footnotes)
+        float fontSize, FootnoteState footnotes)
     {
         var rows = grid.Select((placed, r) => new RowLayout(placed,
-            placed.Select(p => LayOutCell(w, p, r, colWidths, cellPadding, fontSize, columns, footnotes)).ToList())).ToList();
+            placed.Select(p => LayOutCell(w, p, r, colWidths, cellPadding, fontSize, footnotes)).ToList())).ToList();
         float emptyRow = LineOf(w, [], _fontRegular, fontSize) is var line ? line.First + line.Below : 0;
         foreach (var row in rows)
             row.Height = row.Cells.Where(c => c.Cell.RowSpan == 1).Select(c => c.Height(c.Lines.Count)).DefaultIfEmpty(emptyRow).Max();
@@ -72,7 +72,7 @@ public sealed partial class PdfRenderer
     }
 
     private CellLayout LayOutCell(PdfWriter w, PlacedCell p, int row, float[] colWidths, float cellPadding,
-        float fontSize, IReadOnlyList<TableColumnSpec>? columns, FootnoteState footnotes)
+        float fontSize, FootnoteState footnotes)
     {
         string font = p.IsHeader ? _fontBold : _fontRegular;
         float x = w.MarginLeftValue;
@@ -80,9 +80,15 @@ public sealed partial class PdfRenderer
         float width = 0;
         for (int c = 0; c < p.ColSpan && p.Col + c < colWidths.Length; c++) width += colWidths[p.Col + c];
         float wrapWidth = width - 2 * cellPadding + CellWrapTolerance;
-        var align = p.Cell.Alignment ?? (columns is not null && p.Col < columns.Count ? columns[p.Col].Alignment : null);
+        var align = p.Cell.Alignment ?? p.Column?.Alignment;
 
-        var segments = BuildInlineSegments(p.Cell.Inlines, p.Text, font, fontSize, footnotes);
+        var segments = new List<TextSegment>();
+        foreach (var paragraph in p.Cell.ContentStyle == TableCellStyle.AsciiDoc ? [p.Cell.Inlines] : p.Cell.Paragraphs())
+        {
+            // An empty line between paragraphs.
+            if (segments.Count > 0) segments.Add(new TextSegment(new string(PdfWriter.HardBreak, 2), font, fontSize));
+            segments.AddRange(BuildInlineSegments(paragraph, p.Text, font, fontSize, footnotes));
+        }
         if (!_prawnMetrics)
         {
             if (!segments.Any(sg => sg.LinkUri is not null))
@@ -97,10 +103,11 @@ public sealed partial class PdfRenderer
         // Every run without a colour of its own has the header's, also links: theirs may not show on its background.
         if (p.IsHeader && HeaderTextColor is { } color)
             segments = segments.Select(sg => sg.Color is null ? sg with { Color = color } : sg).ToList();
-        // An AsciiDoc cell's block lines ("\n"-separated) each start a new line.
-        var lines = p.Cell.ContentStyle == TableCellStyle.AsciiDoc && p.Text.IndexOf('\n') >= 0
-            ? p.Text.Split('\n').SelectMany(part => Wrap([segments[0] with { Text = part }]) is { Count: > 0 } l ? l : [[]]).ToList()
-            : Wrap(segments);
+        // The lines of a literal cell and an AsciiDoc cell's block lines ("\n"-separated) each start a new line.
+        var parts = p.Cell.ContentStyle is TableCellStyle.AsciiDoc or TableCellStyle.Literal && p.Text.IndexOf('\n') >= 0
+            ? p.Text.Split('\n').Select(part => new List<TextSegment> { segments[0] with { Text = part } })
+            : PdfWriter.SplitAtHardBreaks(segments);
+        var lines = parts.SelectMany(part => Wrap(part) is { Count: > 0 } l ? l : [[]]).ToList();
         if (lines.Count == 0) lines.Add([]);
         return new CellLayout(p, row, x, width) { Align = align, Segments = lines, Lines = lines.Select(l => LineOf(w, l, font, fontSize)).ToList() };
 
@@ -328,8 +335,7 @@ public sealed partial class PdfRenderer
     private void RenderTableTitle(PdfWriter w, TableNode table, float firstRowsHeight)
     {
         if (table.Title is null) return;
-        string label = _documentAttributes.TryGetValue("table-caption", out var caption) ? caption : "Table";
-        string title = $"{label} {++_tableCounter}. {table.Title}";
+        string title = BlockCaption.For(table, _documentAttributes, "table-caption", "Table", ref _nextTable) + table.Title;
         int lines = w.WrapText(title, _fontItalic, _smallFontSize, w.ContentWidth).Count;
         float below = _smallFontSize * 0.3f + 4f; // the last line's descenders and a gap
         float height = (lines - 1) * _codeLeading + below + firstRowsHeight;

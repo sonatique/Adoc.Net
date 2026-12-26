@@ -575,7 +575,7 @@ public static class MarkdownParser
                     var label = PlainText(link);
                     output.Add(link.IsAutoLink
                         ? new LinkInlineNode { Url = url, Source = range }
-                        : new InlineLinkMacroNode { Url = url, Label = label.Length > 0 ? label : url, Source = range });
+                        : new InlineLinkMacroNode { Url = url, Label = label.Length > 0 ? label : url, IsBare = label.Length == 0, Source = range });
                     return;
                 case AutolinkInline autolink:
                     output.Add(new LinkInlineNode { Url = autolink.IsEmail ? "mailto:" + autolink.Url : autolink.Url, Source = range });

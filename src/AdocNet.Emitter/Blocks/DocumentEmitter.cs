@@ -23,7 +23,7 @@ internal static class DocumentEmitter
         bool emittedAnyAttribute = false;
         foreach (var attr in doc.Attributes)
         {
-            if (IsAutoInjectedAttribute(attr.Key)) continue;
+            if (IsAutoInjectedAttribute(attr.Key) || attr.Key == "doctitle" && doc.Title is not null) continue;
             ctx.Output.Append(':');
             ctx.Output.Append(attr.Key);
             ctx.Output.Append(':');
@@ -59,16 +59,16 @@ internal static class DocumentEmitter
         "backslash", "backtick", "vbar",
         "amp", "lt", "gt", "asterisk",
         "two-colons", "two-semicolons",
-        "cpp",
+        "pp", "cpp",
         // Versioning / smartquotes etc.
-        "asciidoc-version", "smartquotes",
+        "asciidoc-version", "smartquotes", "sectids",
         // Date / time
         "docyear", "docdate", "doctime", "docdatetime",
         "localyear", "localdate", "localtime", "localdatetime",
     };
 
     private static bool IsAutoInjectedAttribute(string name)
-        => AutoInjectedAttributes.Contains(name);
+        => AutoInjectedAttributes.Contains(name) || name.StartsWith("safe-mode-", StringComparison.Ordinal);
 
     public static void EmitBlocks(IReadOnlyList<AstNode> blocks, EmitContext ctx)
     {

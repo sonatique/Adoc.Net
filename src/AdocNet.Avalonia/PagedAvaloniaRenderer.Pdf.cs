@@ -247,7 +247,7 @@ public sealed partial class PagedAvaloniaRenderer
 
         switch (block)
         {
-            case ListLayout list when laidOut is StackPanel panel && panel.Children.Count == list.Items.Count:
+            case ListLayout { Title: null } list when laidOut is StackPanel panel && panel.Children.Count == list.Items.Count:
             {
                 int first = -1, last = -1;
                 for (int i = 0; i < panel.Children.Count; i++)

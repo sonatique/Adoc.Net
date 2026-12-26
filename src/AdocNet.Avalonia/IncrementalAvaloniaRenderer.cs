@@ -234,11 +234,11 @@ public sealed class IncrementalAvaloniaRenderer
         return false;
     }
 
-    /// <summary>What numbers the sections in <paramref name="node"/>: each one's level and numbering switches.</summary>
-    private static IEnumerable<(int Level, bool Discrete, bool? Sectnums)> SectionShape(AstNode? node)
+    /// <summary>What numbers the sections in <paramref name="node"/>: each one's level, style and numbering switches.</summary>
+    private static IEnumerable<(int Level, string? Style, bool Discrete, bool? Sectnums)> SectionShape(AstNode? node)
     {
         if (node is not SectionNode section) yield break;
-        yield return (section.Level, section.IsDiscrete, section.SectnumsEnabled);
+        yield return (section.Level, section.Style, section.IsDiscrete, section.SectnumsEnabled);
         foreach (var child in section.Children)
             foreach (var shape in SectionShape(child))
                 yield return shape;

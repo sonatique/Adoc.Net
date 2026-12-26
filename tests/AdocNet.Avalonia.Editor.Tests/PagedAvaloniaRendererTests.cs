@@ -358,11 +358,13 @@ public class PagedAvaloniaRendererTests
     [TestCase("listing")]
     [TestCase("list")]
     [TestCase("ordered list")]
+    [TestCase("titled list")]
     [TestCase("table")]
     [TestCase("table with row spans")]
     public void A_block_spanning_several_pages_shows_each_of_its_lines_once(string kind) =>
         AssertEachLineShownOnce(kind switch
         {
+            "titled list" => LongList.Replace("= Doc\n\n", "= Doc\n\n.Titled\n"),
             "listing" => LongListing,
             "list" => LongList,
             "ordered list" => LongOrderedList,

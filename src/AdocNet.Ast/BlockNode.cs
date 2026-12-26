@@ -17,6 +17,12 @@ public abstract class BlockNode : AstNode
     public IReadOnlyList<string> Roles { get; set; } = [];
 
     /// <summary>
+    /// The caption in front of the block title, from <c>[caption="Plate A. "]</c>, in place of the numbered one
+    /// ("Table 1. "). Empty: the title has no caption. Null: the block says nothing about it.
+    /// </summary>
+    public string? OwnCaption { get; set; }
+
+    /// <summary>
     /// Substitution override from <c>[subs="..."]</c> block attribute.
     /// When null, the block uses its type's default substitution set.
     /// </summary>
@@ -29,6 +35,7 @@ public abstract class BlockNode : AstNode
         if (Reftext is not null) hash = FnvMixString(hash, Reftext);
         for (int i = 0; i < Roles.Count; i++)
             hash = FnvMixString(hash, Roles[i]);
+        if (OwnCaption is not null) hash = FnvMixString(hash, OwnCaption);
         if (Substitutions is not null)
             hash = FnvMix(hash, (int)Substitutions.Value);
         return hash;

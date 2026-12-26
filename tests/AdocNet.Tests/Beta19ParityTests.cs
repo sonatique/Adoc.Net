@@ -253,19 +253,9 @@ public class Beta19ParityTests
     {
         var input = ":toc: macro\n\n== Section One\n\nSome text\n\ntoc::[]\n\n== Section Two\n\nMore text";
         var doc = BlockParser.Parse(input).Document;
-        // TocNode should NOT be at position 0 — it should be after Section One content.
-        Assert.That(doc.Children[0], Is.Not.InstanceOf<TocNode>());
-        var tocIndex = -1;
-        for (int i = 0; i < doc.Children.Count; i++)
-        {
-            if (doc.Children[i] is TocNode)
-            {
-                tocIndex = i;
-                break;
-            }
-        }
-        Assert.That(tocIndex, Is.GreaterThan(0), "TOC should not be at position 0");
-        var toc = (TocNode)doc.Children[tocIndex];
+        // The macro stands at the end of the first section.
+        Assert.That(doc.Children.OfType<TocNode>(), Is.Empty);
+        var toc = (TocNode)doc.Children[0].Children[^1];
         Assert.That(toc.Entries, Has.Count.EqualTo(2));
     }
 
@@ -291,12 +281,10 @@ public class Beta19ParityTests
     }
 
     [Test]
-    public void Toc_macro_fallback_when_no_placeholder()
+    public void Toc_macro_without_the_macro_shows_nothing()
     {
-        // :toc: macro but no toc::[] in the document — falls back to position 0.
-        var input = ":toc: macro\n\n== Section\n\nText";
-        var doc = BlockParser.Parse(input).Document;
-        Assert.That(doc.Children[0], Is.InstanceOf<TocNode>());
+        var doc = BlockParser.Parse(":toc: macro\n\n== Section\n\nText").Document;
+        Assert.That(doc.Children.OfType<TocNode>(), Is.Empty);
     }
 
     // ── P03 Step 0: Regression tests — rendering attributes ─────────────
@@ -324,11 +312,10 @@ public class Beta19ParityTests
     }
 
     [Test]
-    public void Regression_link_macro_label_is_entire_bracket_content()
+    public void Link_macro_label_without_an_equals_sign_is_entire_bracket_content()
     {
-        var html = RenderHtml("link:https://example.com[Click here, window=_blank]");
-        // Without :linkattrs:, entire bracket content is the label.
-        Assert.That(html, Does.Contain(">Click here, window=_blank</a>"));
+        var html = RenderHtml("link:https://example.com[Click here, please]");
+        Assert.That(html, Does.Contain(">Click here, please</a>"));
     }
 
     [Test]
@@ -411,11 +398,10 @@ public class Beta19ParityTests
     }
 
     [Test]
-    public void No_linkattrs_treats_bracket_as_plain_label()
+    public void Link_attributes_do_not_need_linkattrs()
     {
         var html = RenderHtml("link:https://example.com[Click, window=_blank]");
-        Assert.That(html, Does.Not.Contain("target="));
-        Assert.That(html, Does.Contain(">Click, window=_blank</a>"));
+        Assert.That(html, Does.Contain("target=\"_blank\" rel=\"noopener\">Click</a>"));
     }
 
     // ── P04 Step 0: Regression tests — rendering attributes II ──────────

@@ -35,23 +35,17 @@ public class LayoutBuilder
     /// <summary>The attributes of the document being built (admonition captions read them).</summary>
     private IReadOnlyDictionary<string, string> _attributes = NoAttributes;
 
-    /// <summary>Text of a cross reference without its own, by target id: the reftext, else the title.</summary>
-    private readonly Dictionary<string, string> _refTexts = new(StringComparer.Ordinal);
-
-    /// <summary>Target ids by that text, for a cross reference that names a title (<c>&lt;&lt;Section Title&gt;&gt;</c>).</summary>
-    private readonly Dictionary<string, string> _idsByRefText = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The texts of cross references without their own.</summary>
+    private ReferenceTexts _references = new();
 
     /// <summary>The number of each titled example block, in document order ("Example 2.").</summary>
     private readonly Dictionary<DelimitedBlockNode, int> _exampleNumbers = new();
 
-    /// <summary>The number before each numbered section's title ("1.2. "), as the PDF converter numbers them.</summary>
-    private readonly Dictionary<SectionNode, string> _sectionNumbers = new();
-
     /// <summary>
-    /// The document whose sections are still to number: the first heading numbers them all, so a
+    /// What stands before the titles of the sections ("1.2. "): the first heading numbers them all, so a
     /// build of some children (each child of an incremental render) counts the whole document.
     /// </summary>
-    private DocumentNode? _unnumbered;
+    private Lazy<SectionNumbers>? _sectionNumbers;
 
     /// <summary>
     /// The document whose cross reference texts and example numbers are still to collect: the first
@@ -87,12 +81,10 @@ public class LayoutBuilder
         _keepLineBreaks = false;
         _unplaced = false;
         _attributes = document.Attributes;
-        _refTexts.Clear();
-        _idsByRefText.Clear();
+        _references = new();
         _exampleNumbers.Clear();
         _uncollected = document;
-        _sectionNumbers.Clear();
-        _unnumbered = document;
+        _sectionNumbers = new(() => new SectionNumbers(document));
 
         var blocks = new List<BlockLayout>();
         foreach (var child in children)
@@ -107,12 +99,10 @@ public class LayoutBuilder
 
         _footnotes = null;
         _attributes = NoAttributes;
-        _refTexts.Clear();
-        _idsByRefText.Clear();
+        _references = new();
         _exampleNumbers.Clear();
         _uncollected = null;
-        _sectionNumbers.Clear();
-        _unnumbered = null;
+        _sectionNumbers = null;
         return new DocumentLayout(document.Title, blocks);
     }
 
@@ -122,50 +112,18 @@ public class LayoutBuilder
         if (_uncollected is { } document)
         {
             _uncollected = null;
-            CollectRefTexts(document);
+            _references = new(document);
+            NumberExamples(document);
         }
     }
 
-    /// <summary>
-    /// Fills the cross reference texts as the HTML converter does: a section's reftext or title, a
-    /// block's reftext, else a delimited block's title or an image's alt, and inline anchors' reftext.
-    /// Numbers the titled example blocks, as Asciidoctor does.
-    /// </summary>
-    private void CollectRefTexts(AstNode node)
+    /// <summary>Numbers the titled example blocks, as Asciidoctor does.</summary>
+    private void NumberExamples(AstNode node)
     {
         if (node is DelimitedBlockNode { BlockKind: DelimitedBlockKind.Example, Title: not null, IsCollapsible: false } example)
             _exampleNumbers[example] = _exampleNumbers.Count + 1;
-
-        if (node is BlockNode { Id: { } id } block
-            && (block.Reftext ?? node switch
-            {
-                SectionNode section => section.Title,
-                DelimitedBlockNode delimited => delimited.Title,
-                BlockImageNode image => image.Alt,
-                _ => null,
-            }) is { } text)
-            AddRefText(id, text);
-
-        if (node is ParagraphNode paragraph)
-        {
-            foreach (var inline in paragraph.Inlines)
-            {
-                if (inline is InlineAnchorNode { Reftext: { } reftext } anchor)
-                    AddRefText(anchor.Id, reftext);
-            }
-        }
-
         foreach (var child in node.Children)
-            CollectRefTexts(child);
-    }
-
-    private void AddRefText(string id, string text)
-    {
-        if (_refTexts.ContainsKey(id))
-            return;
-        _refTexts.Add(id, text);
-        if (!_idsByRefText.ContainsKey(text))
-            _idsByRefText.Add(text, id);
+            NumberExamples(child);
     }
 
     /// <summary>
@@ -175,23 +133,9 @@ public class LayoutBuilder
     private LinkRun CrossReference(string target, string? label)
     {
         CollectOnce();
-        var id = !_refTexts.ContainsKey(target) && _idsByRefText.TryGetValue(target, out var titled) ? titled : target;
-        var text = label ?? (_refTexts.TryGetValue(id, out var refText) ? refText : "[" + target + "]");
+        var id = _references.Resolve(target);
+        var text = label ?? _references.For(id) ?? "[" + target + "]";
         return new LinkRun("#" + id, new InlineLayout[] { new TextRun(text) });
-    }
-
-    /// <summary>
-    /// The id an <c>xref:</c> macro points to in this document, as Asciidoctor reads it:
-    /// <c>xref:#id[]</c>, or <c>xref:id[]</c> where the target has no file extension. Null for another document.
-    /// </summary>
-    private static string? LocalXrefId(InterDocumentXrefNode xref)
-    {
-        if (xref.Path.Length == 0)
-            return xref.Id;
-        if (xref.Id is not null)
-            return null;
-        int dot = xref.Path.LastIndexOf('.');
-        return dot >= 0 && xref.Path.IndexOf('/', dot) < 0 ? null : xref.Path;
     }
 
     private IReadOnlyList<BlockLayout> BuildBlocks(IReadOnlyList<AstNode> children)
@@ -261,7 +205,7 @@ public class LayoutBuilder
     private void BuildSection(SectionNode section, List<BlockLayout> output)
     {
         var inlines = BuildInlines(section.TitleInlines, HeadingContentOrigin(section));
-        if (SectionNumber(section) is { } number)
+        if (_sectionNumbers?.Value.Before(section) is { } number)
         {
             var numbered = new List<InlineLayout>(inlines.Count + 1) { new TextRun(number) };
             numbered.AddRange(inlines);
@@ -275,49 +219,6 @@ public class LayoutBuilder
         }
     }
 
-    /// <summary>The number shown before a section's title ("1.2. "), or null; numbers the document on first use.</summary>
-    private string? SectionNumber(SectionNode section)
-    {
-        if (_unnumbered is { } document)
-        {
-            _unnumbered = null;
-            var (enabled, levels) = Sectnums(document.Attributes);
-            NumberSections(document.Children, enabled, levels, new int[6]);
-        }
-        return _sectionNumbers.TryGetValue(section, out var number) ? number : null;
-    }
-
-    /// <summary>Whether <c>:sectnums:</c> is set and how deep it numbers (<c>:sectnumlevels:</c>, 3 by default), read as the PDF converter reads them.</summary>
-    private static (bool Enabled, int Levels) Sectnums(IReadOnlyDictionary<string, string> attributes)
-        => (attributes.ContainsKey("sectnums"),
-            attributes.TryGetValue("sectnumlevels", out var levels) && int.TryParse(levels, out var parsed) && parsed >= 0 ? parsed : 3);
-
-    /// <summary>
-    /// Numbers the sections in document order as the PDF converter does: a section's own <c>:sectnums:</c>
-    /// state wins over the document's, and discrete headings and levels past <c>:sectnumlevels:</c> get no number.
-    /// </summary>
-    private void NumberSections(IEnumerable<AstNode> nodes, bool enabled, int levels, int[] counters)
-    {
-        foreach (var node in nodes)
-        {
-            if (node is not SectionNode section)
-                continue;
-            if ((section.SectnumsEnabled ?? enabled) && !section.IsDiscrete
-                && section.Level >= 1 && section.Level <= levels && section.Level <= counters.Length)
-            {
-                var at = section.Level - 1;
-                counters[at]++;
-                for (var i = at + 1; i < counters.Length; i++)
-                    counters[i] = 0;
-                var number = new System.Text.StringBuilder();
-                for (var i = 0; i <= at; i++)
-                    number.Append(counters[i]).Append('.');
-                _sectionNumbers[section] = number.Append(' ').ToString();
-            }
-            NumberSections(section.Children, enabled, levels, counters);
-        }
-    }
-
     private ParagraphLayout BuildParagraph(ParagraphNode paragraph)
     {
         // A paragraph's inline buffer begins exactly at its source start
@@ -326,12 +227,12 @@ public class LayoutBuilder
         _keepLineBreaks = paragraph.HasHardbreaks || paragraph.Style is "literal" or "verse";
         var inlines = BuildInlines(paragraph.Inlines, paragraph.Source.Start);
         _keepLineBreaks = keep;
-        return new ParagraphLayout(inlines) { Source = paragraph.Source };
+        return new ParagraphLayout(inlines) { Title = paragraph.Title, Source = paragraph.Source };
     }
 
     private ListLayout BuildList(ListNode list)
     {
-        bool ordered = list.ListKind == ListKind.Ordered;
+        bool ordered = list.ListKind != ListKind.Unordered;
         var items = new List<ListItemLayout>();
         foreach (var child in list.Children)
         {
@@ -340,7 +241,7 @@ public class LayoutBuilder
                 items.Add(BuildListItem(item));
             }
         }
-        return new ListLayout(ordered, items) { Source = list.Source };
+        return new ListLayout(ordered, items) { Title = list.Title, Source = list.Source };
     }
 
     private ListItemLayout BuildListItem(ListItemNode item)
@@ -370,9 +271,7 @@ public class LayoutBuilder
                 });
                 break;
             case DelimitedBlockKind.Quote:
-                var quoted = delimited.Inlines.Count == 0 ? BuildBlocks(delimited.Children)
-                    : new BlockLayout[] { new ParagraphLayout(BuildInlines(delimited.Inlines, delimited.Source.Start)) { Source = delimited.Source } };
-                output.Add(new QuoteLayout(quoted)
+                output.Add(new QuoteLayout(BuildContent(delimited))
                 {
                     Attribution = delimited.Attribution,
                     Citation = delimited.CitationSource,
@@ -388,19 +287,20 @@ public class LayoutBuilder
                 });
                 break;
             case DelimitedBlockKind.Example:
-                output.Add(new ExampleLayout(BuildBlocks(delimited.Children)) { Title = ExampleTitle(delimited), Source = delimited.Source });
+                output.Add(new ExampleLayout(BuildContent(delimited)) { Title = ExampleTitle(delimited), Source = delimited.Source });
                 break;
             case DelimitedBlockKind.Sidebar:
-                output.Add(new SidebarLayout(BuildBlocks(delimited.Children)) { Title = delimited.Title, Source = delimited.Source });
+                output.Add(new SidebarLayout(BuildContent(delimited)) { Title = delimited.Title, Source = delimited.Source });
                 break;
             case DelimitedBlockKind.Open:
-                foreach (var child in delimited.Children)
-                {
-                    BuildBlock(child, output);
-                }
+                output.AddRange(BuildContent(delimited));
                 break;
         }
     }
+
+    /// <summary>The blocks between the delimiters, or the paragraph that a style (<c>[sidebar]</c>) makes a block.</summary>
+    private IReadOnlyList<BlockLayout> BuildContent(DelimitedBlockNode block) => block.Inlines.Count == 0 ? BuildBlocks(block.Children)
+        : new BlockLayout[] { new ParagraphLayout(BuildInlines(block.Inlines, block.Source.Start)) { Source = block.Source } };
 
     /// <summary>
     /// A titled example's caption, number and title ("Example 1. Results"), as Asciidoctor writes it;
@@ -413,8 +313,7 @@ public class LayoutBuilder
         CollectOnce();
         if (!_exampleNumbers.TryGetValue(example, out var number))
             return title;
-        var caption = _attributes.TryGetValue("example-caption", out var own) ? own : "Example";
-        return caption + " " + number + ". " + title;
+        return BlockCaption.For(example, _attributes, "example-caption", "Example", ref number) + title;
     }
 
     private IReadOnlyList<CalloutLayout> BuildCallouts(IReadOnlyList<CalloutEntry>? callouts)
@@ -489,16 +388,15 @@ public class LayoutBuilder
             if (table.Children[i] is TableRowNode rowNode)
             {
                 bool isHeaderRow = table.HasHeader && i == 0;
-                rows.Add(BuildTableRow(rowNode, isHeaderRow, table.Columns));
+                rows.Add(BuildTableRow(rowNode, isHeaderRow, table));
             }
         }
         return new TableLayout(table.Title, table.HasHeader, table.HasFooter, rows) { Source = table.Source };
     }
 
-    private TableRowLayout BuildTableRow(TableRowNode rowNode, bool isHeaderRow, IReadOnlyList<TableColumnSpec>? columns)
+    private TableRowLayout BuildTableRow(TableRowNode rowNode, bool isHeaderRow, TableNode table)
     {
         var cells = new List<TableCellLayout>();
-        int column = 0; // as the HTML converter counts: by column spans, not rows spanned from above
         foreach (var child in rowNode.Children)
         {
             if (child is TableCellNode cellNode)
@@ -518,9 +416,8 @@ public class LayoutBuilder
                 cells.Add(new TableCellLayout(inlines, cellNode.ColSpan, cellNode.RowSpan, isHeader)
                 {
                     Source = cellNode.Source,
-                    Alignment = cellNode.Alignment ?? (columns is not null && column < columns.Count ? columns[column].Alignment : TableAlignment.Left),
+                    Alignment = cellNode.Alignment ?? table.ColumnOf(cells.Count)?.Alignment ?? TableAlignment.Left,
                 });
-                column += Math.Max(1, cellNode.ColSpan);
             }
         }
         return new TableRowLayout(cells) { Source = rowNode.Source };
@@ -536,7 +433,7 @@ public class LayoutBuilder
                 // The term begins at the item's source start; the description
                 // begins at DescriptionStart, past the `::` delimiter.
                 var origin = item.Source.Start;
-                var term = BuildInlines(item.TermInlines, origin);
+                var term = item.AllTermInlines is { } terms ? BuildTerms(terms, origin) : BuildInlines(item.TermInlines, origin);
                 if (term.Count == 0 && item.Terms.Count > 0 && !string.IsNullOrEmpty(item.Terms[0]))
                     term = new InlineLayout[] { new TextRun(item.Terms[0]) };
 
@@ -545,10 +442,24 @@ public class LayoutBuilder
                 if (desc.Count == 0 && !string.IsNullOrEmpty(item.Description))
                     desc = new InlineLayout[] { new TextRun(item.Description) };
 
-                items.Add(new DescriptionItemLayout(term, desc));
+                items.Add(new DescriptionItemLayout(term, desc) { Blocks = BuildBlocks(item.Children) });
             }
         }
-        return new DescriptionListLayout(items) { Source = descList.Source, Style = descList.Style };
+        return new DescriptionListLayout(items) { Source = descList.Source, Style = descList.Style, Title = descList.Title };
+    }
+
+    private List<InlineLayout> BuildTerms(IReadOnlyList<IReadOnlyList<InlineNode>> terms, SourcePosition origin)
+    {
+        var inlines = new List<InlineLayout>(BuildInlines(terms[0], origin));
+        // ponytail: only the first term knows its line in the source; the others have no place.
+        _unplaced = true;
+        for (int i = 1; i < terms.Count; i++)
+        {
+            inlines.Add(new LineBreakRun());
+            inlines.AddRange(BuildInlines(terms[i], SourcePosition.None));
+        }
+        _unplaced = false;
+        return inlines;
     }
 
     private void BuildToc(TocNode toc, List<BlockLayout> output)
@@ -557,7 +468,7 @@ public class LayoutBuilder
             return;
 
         var items = new List<ListItemLayout>();
-        BuildTocEntries(toc.Entries, items, Sectnums(_attributes), "");
+        BuildTocEntries(toc.Entries, items);
         output.Add(new HeadingLayout(2, new InlineLayout[] { new TextRun("Table of Contents") })
         {
             Source = toc.Source,
@@ -565,19 +476,11 @@ public class LayoutBuilder
         output.Add(new ListLayout(false, items) { Source = toc.Source });
     }
 
-    /// <summary>
-    /// The entries, numbered as the PDF converter numbers its table of contents when <c>:sectnums:</c>
-    /// is set: each entry by its place among its siblings, under its parent's number ("1.2. ").
-    /// </summary>
-    private static void BuildTocEntries(IReadOnlyList<TocEntry> entries, List<ListItemLayout> items, (bool Enabled, int Levels) sectnums, string parent)
+    private void BuildTocEntries(IReadOnlyList<TocEntry> entries, List<ListItemLayout> items)
     {
-        var counter = 0;
         foreach (var entry in entries)
         {
-            counter++;
-            var numbered = sectnums.Enabled && entry.Level <= sectnums.Levels;
-            var number = numbered ? parent + counter + "." : "";
-            var title = new TextRun(numbered ? number + " " + entry.Title : entry.Title);
+            var title = new TextRun(_sectionNumbers?.Value.Before(entry) + entry.Title);
             var inlines = new InlineLayout[]
             {
                 string.IsNullOrEmpty(entry.Id) ? title : new LinkRun("#" + entry.Id, new InlineLayout[] { title }),
@@ -586,7 +489,7 @@ public class LayoutBuilder
             if (entry.Children.Count > 0)
             {
                 var childItems = new List<ListItemLayout>();
-                BuildTocEntries(entry.Children, childItems, sectnums, number);
+                BuildTocEntries(entry.Children, childItems);
                 nestedBlocks.Add(new ListLayout(false, childItems));
             }
             items.Add(new ListItemLayout(inlines, nestedBlocks));
@@ -828,9 +731,6 @@ public class LayoutBuilder
 
             case StemInlineNode stem:
                 return new StemRun(stem.Content, stem.StemType);
-
-            case InterDocumentXrefNode xdoc when LocalXrefId(xdoc) is { Length: > 0 } localId:
-                return CrossReference(localId, xdoc.Label);
 
             case InterDocumentXrefNode xdoc:
                 return new TextRun(xdoc.Label ?? xdoc.Path);

@@ -20,12 +20,14 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     /// </summary>
     private sealed class HtmlRenderState
     {
-        public Dictionary<string, string> IdTitles { get; set; } = new(StringComparer.Ordinal);
-        public Dictionary<string, string> TitleIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public ReferenceTexts References { get; set; } = new();
+        /// <summary>How many references are being written inside the text of one another.</summary>
+        public int ReferenceDepth { get; set; }
         public IReadOnlyDictionary<string, string> DocumentAttributes { get; set; } = new Dictionary<string, string>();
-        public int TableCounter { get; set; } = 1;
-        public int FigureCounter { get; set; } = 1;
-        public int ExampleCounter { get; set; } = 1;
+        public int TableCounter = 1;
+        public int FigureCounter = 1;
+        public int ExampleCounter = 1;
+        public int ListingCounter = 1;
         public bool EnableSyntaxHighlighting { get; set; }
         public bool EnableIncrementalMarkers { get; set; }
         public bool DataUriEnabled { get; set; }
@@ -37,85 +39,11 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         /// <summary>Per-render context, used to resolve custom templates. Stored here (rather than
         /// in an instance field) so a single renderer instance is safe to use from multiple threads.</summary>
         public RenderContext? Context { get; set; }
-        public int AppendixCounter { get; set; }
-        public int PartCounter { get; set; }
-        /// <summary>Maps section IDs to their numbering strings (e.g. "1.2") for xrefstyle.</summary>
-        public Dictionary<string, string> IdNumbers { get; set; } = new(StringComparer.Ordinal);
+        public required SectionNumbers SectionNumbers { get; init; }
+        public bool IsBook => DocumentAttributes.TryGetValue("doctype", out var doctype) && string.Equals(doctype, "book", StringComparison.OrdinalIgnoreCase);
         /// <summary>When true, in-content TOC rendering is suppressed (TOC was already
         /// rendered inside #header for :toc: left/right). Set in RenderDocumentBody.</summary>
         public bool SkipInlineToc { get; set; }
-    }
-
-    /// <summary>
-    /// Tracks section numbering state across the rendering of a document.
-    /// </summary>
-    private sealed class SectionNumberingContext
-    {
-        /// <summary>Whether section numbering was enabled at the document level (<c>:sectnums:</c>).</summary>
-        public bool Enabled { get; }
-
-        /// <summary>Maximum section level to number (1-based). Default is 3.</summary>
-        public int MaxLevel { get; }
-
-        private readonly int[] _counters;
-
-        /// <summary>Creates a disabled (no numbering) context.</summary>
-        public SectionNumberingContext()
-        {
-            Enabled = false;
-            MaxLevel = 3;
-            _counters = new int[3];
-        }
-
-        public SectionNumberingContext(DocumentNode document)
-        {
-            Enabled = document.Attributes.ContainsKey("sectnums");
-            MaxLevel = 3;
-
-            if (document.Attributes.TryGetValue("sectnumlevels", out var levelsStr)
-                && int.TryParse(levelsStr, out var parsed)
-                && parsed >= 0)
-            {
-                MaxLevel = parsed;
-            }
-
-            _counters = new int[Math.Max(MaxLevel, 1)];
-        }
-
-        /// <summary>Creates a copy with the same settings but fresh counters.</summary>
-        public SectionNumberingContext(SectionNumberingContext other)
-        {
-            Enabled = other.Enabled;
-            MaxLevel = other.MaxLevel;
-            _counters = new int[other._counters.Length];
-        }
-
-        /// <summary>
-        /// Advances counters for the given section level and returns the
-        /// numbering prefix (e.g. "1.2. "), or null if the level exceeds
-        /// <see cref="MaxLevel"/>. The caller is responsible for checking
-        /// whether numbering is enabled for the specific section.
-        /// </summary>
-        public string? Advance(int sectionLevel)
-        {
-            if (sectionLevel < 1 || sectionLevel > MaxLevel)
-                return null;
-
-            int idx = sectionLevel - 1;
-            _counters[idx]++;
-
-            for (int i = idx + 1; i < _counters.Length; i++)
-                _counters[i] = 0;
-
-            var sb = new StringBuilder();
-            for (int i = 0; i <= idx; i++)
-            {
-                if (i > 0) sb.Append('.');
-                sb.Append(_counters[i]);
-            }
-            sb.Append(". ");
-            return sb.ToString();
-        }
     }
 
     /// <summary>
@@ -124,29 +52,17 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     private sealed class FootnoteState
     {
         public List<(int Number, string? Id, FootnoteInlineNode Node)> Footnotes { get; } = [];
+
+        /// <summary>The numbers of the footnotes that are already written out.</summary>
+        public HashSet<int> Shown { get; } = [];
         private int _nextNumber = 1;
 
-        /// <summary>
-        /// Registers a footnote and returns its display number.
-        /// For back-references (Text is null), looks up the existing number.
-        /// For named footnotes with same ID, reuses the same number.
-        /// </summary>
         /// <summary>
         /// Registers a footnote and returns its display number plus whether this
         /// is a back-reference to an already-defined footnote.
         /// </summary>
         public (int Number, bool IsBackReference) Register(FootnoteInlineNode node)
         {
-            // Back-reference: look up existing
-            if (node.Text is null && node.Id is not null)
-            {
-                foreach (var (num, id, _) in Footnotes)
-                {
-                    if (id == node.Id) return (num, true);
-                }
-                // If not found, treat as new (shouldn't happen with valid docs)
-            }
-
             // Named footnote: check if ID already seen
             if (node.Id is not null)
             {
@@ -166,10 +82,9 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     protected override void RenderDocument(RenderContext context, Stream output)
     {
         var document = context.Document;
-        var state = context.GetOrCreate(() => new HtmlRenderState());
+        var state = context.GetOrCreate(() => new HtmlRenderState { SectionNumbers = new SectionNumbers(document) });
         state.Context = context;
-        state.IdTitles = BuildIdTitleMap(document);
-        state.TitleIds = BuildTitleIdMap(state.IdTitles);
+        state.References = new ReferenceTexts(document);
         state.DocumentAttributes = document.Attributes;
         state.TableCounter = 1;
 
@@ -204,12 +119,10 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         output.Write(bytes, 0, bytes.Length);
     }
 
-    // Document prologue/epilogue, BuildIdTitleMap, CollectTitles -> HtmlDocumentRenderer.cs
+    // Document prologue/epilogue, -> HtmlDocumentRenderer.cs
 
     private void RenderDocumentBody(StringBuilder sb, DocumentNode document, FootnoteState footnotes, HtmlRenderState state, bool fullDoc = false)
     {
-        var secCtx = new SectionNumberingContext(document);
-
         // In full-document mode, always show title.
         // In embedded mode (FullDocument=false), suppress title unless :showtitle: is set.
         // This matches Asciidoctor's -s behavior: title is rendered only in standalone mode
@@ -226,17 +139,9 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         //   - at toc::[] location for :toc: macro
         // Only the "in header" case is special-cased here. The TocNode is then
         // skipped during regular content rendering.
-        var tocPosition = document.Attributes.TryGetValue("toc", out var tocAttrVal)
-            ? tocAttrVal.Trim().ToLowerInvariant() : null;
-        bool tocInHeader = fullDoc
-            && tocPosition is not null
-            && tocPosition is "" or "auto" or "left" or "right";
-        TocNode? tocNodeForHeader = null;
-        if (tocInHeader)
-        {
-            foreach (var c in document.Children)
-                if (c is TocNode t) { tocNodeForHeader = t; break; }
-        }
+        var tocNodeForHeader = fullDoc
+            ? document.Children.OfType<TocNode>().FirstOrDefault(t => t.Placement is not (TocPlacement.Macro or TocPlacement.Preamble))
+            : null;
 
         if (emitTitle)
         {
@@ -255,7 +160,8 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 // TOC inside header for :toc: left|right (asciidoctor's class="toc2").
                 if (tocNodeForHeader is not null)
                 {
-                    RenderTocInHeader(sb, tocNodeForHeader, secCtx, state);
+                    // Class differs by placement: "toc2" for sidebar layouts (left/right).
+                    RenderToc(sb, tocNodeForHeader, footnotes, state, tocNodeForHeader.Placement is TocPlacement.Left or TocPlacement.Right ? "toc2" : "toc");
                     state.SkipInlineToc = true;
                 }
                 sb.Append("</div>\n");
@@ -269,79 +175,36 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         bool useIconFont = document.Attributes.TryGetValue("icons", out var iconsValue)
             && string.Equals(iconsValue, "font", StringComparison.OrdinalIgnoreCase);
 
-        // Asciidoctor wraps any non-Section content that precedes the first
-        // section in <div id="preamble"><div class="sectionbody">...</div></div>.
-        // Only applies in full-document mode (matches asciidoctor's standalone
-        // HTML output). Skip the preamble wrapper if the document begins with
-        // a section (no preamble content) or if not in full-doc mode.
-        int firstSectionIdx = -1;
-        if (fullDoc)
+        // Asciidoctor wraps the blocks before the first section in <div id="preamble">, when the document has a title
+        // (a book needs none). The TOC is not one of them: it stands above, or at the end when :toc: says preamble.
+        int firstSection = 0;
+        while (firstSection < document.Children.Count && document.Children[firstSection] is not SectionNode { IsDiscrete: false })
+            firstSection++;
+        int first = document.Children.Count > 0 && document.Children[0] is TocNode { Placement: not TocPlacement.Macro } ? 1 : 0;
+        if (firstSection > first && (document.Title is not null && firstSection < document.Children.Count || state.IsBook))
         {
-            for (int i = 0; i < document.Children.Count; i++)
-            {
-                if (document.Children[i] is SectionNode { IsDiscrete: false })
-                {
-                    firstSectionIdx = i;
-                    break;
-                }
-            }
-        }
-        // The preamble holds children [0..firstSectionIdx) — but the TocNode
-        // doesn't count as preamble body (it's rendered in header or at toc::[]).
-        // If every child before the first section is a TocNode, there's no real
-        // preamble content and the wrapper should be skipped.
-        bool preambleHasBody = false;
-        if (firstSectionIdx > 0)
-        {
-            for (int i = 0; i < firstSectionIdx; i++)
-            {
-                if (document.Children[i] is not TocNode)
-                {
-                    preambleHasBody = true;
-                    break;
-                }
-            }
-        }
-        // Only wrap in <div id="preamble"> when there's BOTH:
-        // - real (non-TOC) preamble content at the start, AND
-        // - at least one section that follows.
-        bool hasPreamble = fullDoc
-            && firstSectionIdx > 0
-            && preambleHasBody;
-
-        if (hasPreamble)
-        {
-            // The preamble holds children [0..firstSectionIdx) (or all children
-            // if no section ever appears). Render those children inside the
-            // preamble wrapper, then render the rest normally.
-            int preambleEnd = firstSectionIdx == -1 ? document.Children.Count : firstSectionIdx;
+            bool tocBelow = first > 0 && ((TocNode)document.Children[0]).Placement == TocPlacement.Preamble;
+            if (first > 0 && !tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, state);
             sb.Append("<div id=\"preamble\">\n<div class=\"sectionbody\">\n");
-            var preambleChildren = new List<AstNode>(preambleEnd);
-            for (int i = 0; i < preambleEnd; i++)
-                preambleChildren.Add(document.Children[i]);
-            if (state.EnableIncrementalMarkers)
-                RenderChildBlocksWithMarkers(sb, preambleChildren, useIconFont, footnotes, secCtx, state);
-            else
-                RenderChildBlocks(sb, preambleChildren, useIconFont, footnotes, secCtx, state);
-            sb.Append("</div>\n</div>\n");
-
-            if (firstSectionIdx >= 0)
-            {
-                var rest = new List<AstNode>(document.Children.Count - firstSectionIdx);
-                for (int i = firstSectionIdx; i < document.Children.Count; i++)
-                    rest.Add(document.Children[i]);
-                if (state.EnableIncrementalMarkers)
-                    RenderChildBlocksWithMarkers(sb, rest, useIconFont, footnotes, secCtx, state);
-                else
-                    RenderChildBlocks(sb, rest, useIconFont, footnotes, secCtx, state);
-            }
+            RenderRange(first, firstSection);
+            sb.Append("</div>\n");
+            if (tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, state);
+            sb.Append("</div>\n");
+            RenderRange(firstSection, document.Children.Count);
         }
         else
         {
+            RenderRange(0, document.Children.Count);
+        }
+
+        void RenderRange(int from, int to)
+        {
+            var children = new List<AstNode>(to - from);
+            for (int i = from; i < to; i++) children.Add(document.Children[i]);
             if (state.EnableIncrementalMarkers)
-                RenderChildBlocksWithMarkers(sb, document.Children, useIconFont, footnotes, secCtx, state);
+                RenderChildBlocksWithMarkers(sb, children, useIconFont, footnotes, state);
             else
-                RenderChildBlocks(sb, document.Children, useIconFont, footnotes, secCtx, state);
+                RenderChildBlocks(sb, children, useIconFont, footnotes, state);
         }
 
         // Close the <div id="content"> opened above (full-document mode only).
@@ -349,7 +212,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             sb.Append("</div>\n");
     }
 
-    private void RenderChildBlocksWithMarkers(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderChildBlocksWithMarkers(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         bool inBibList = false;
         for (int i = 0; i < children.Count; i++)
@@ -374,7 +237,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                     sb.Append("</ul>\n");
                     inBibList = false;
                 }
-                RenderBlock(sb, children[i], useIconFont, footnotes, secCtx, state);
+                RenderBlock(sb, children[i], useIconFont, footnotes, state);
             }
 
             sb.Append("<!-- /sect:");
@@ -386,20 +249,22 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     }
 
     /// <summary>
-    /// Renders the footnotes section at the bottom of the document, if any footnotes were collected.
+    /// Renders the footnotes from index <paramref name="first"/> on that no table cell has shown, if there are any.
     /// </summary>
-    private void RenderFootnotesSection(StringBuilder sb, FootnoteState footnotes, HtmlRenderState state)
+    private void RenderFootnotesSection(StringBuilder sb, FootnoteState footnotes, HtmlRenderState state, int first = 0)
     {
-        if (footnotes.Footnotes.Count == 0) return;
+        while (first < footnotes.Footnotes.Count && footnotes.Shown.Contains(footnotes.Footnotes[first].Number)) first++;
+        if (first == footnotes.Footnotes.Count) return;
         if (state.DocumentAttributes.ContainsKey("nofootnotes")) return;
 
         sb.Append("<div id=\"footnotes\">\n");
         sb.Append("<hr>\n");
 
         // By index: a footnote inside a footnote joins the list while its parent is rendered.
-        for (int f = 0; f < footnotes.Footnotes.Count; f++)
+        for (int f = first; f < footnotes.Footnotes.Count; f++)
         {
             var (number, _, node) = footnotes.Footnotes[f];
+            if (!footnotes.Shown.Add(number)) continue;
             sb.Append("<div class=\"footnote\" id=\"_footnotedef_");
             sb.Append(number);
             sb.Append("\">\n");
@@ -433,7 +298,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         return false;
     }
 
-    private void RenderBlock(StringBuilder sb, AstNode node, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderBlock(StringBuilder sb, AstNode node, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         if (TryRenderTemplate(sb, node, state))
             return;
@@ -441,14 +306,16 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         switch (node)
         {
             case SectionNode section:
-                RenderSection(sb, section, useIconFont, footnotes, secCtx, state);
+                RenderSection(sb, section, useIconFont, footnotes, state);
                 break;
             case ParagraphNode paragraph:
                 if (string.Equals(paragraph.Style, "abstract", StringComparison.OrdinalIgnoreCase))
                 {
-                    sb.Append("<div class=\"quoteblock abstract\">\n<blockquote>\n");
-                    RenderParagraph(sb, paragraph, footnotes, state);
-                    sb.Append("</blockquote>\n</div>\n");
+                    OpenBlock(sb, paragraph, "quoteblock abstract");
+                    AppendTitle(sb, paragraph.Title, footnotes, state);
+                    sb.Append("<blockquote>\n");
+                    AppendParagraphText(sb, paragraph, footnotes, state);
+                    sb.Append("\n</blockquote>\n</div>\n");
                 }
                 else
                 {
@@ -456,31 +323,31 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 }
                 break;
             case ListNode list:
-                RenderList(sb, list, footnotes, state, orderedListDepth: 0);
+                RenderList(sb, list, useIconFont, footnotes, state, orderedListDepth: 0);
                 break;
             case DelimitedBlockNode block:
-                RenderDelimitedBlock(sb, block, footnotes, secCtx, state);
+                RenderDelimitedBlock(sb, block, useIconFont, footnotes, state);
                 break;
             case TableNode table:
-                RenderTable(sb, table, useIconFont, footnotes, secCtx, state);
+                RenderTable(sb, table, useIconFont, footnotes, state);
                 break;
             case BlockImageNode blockImage:
-                RenderBlockImage(sb, blockImage, state);
+                RenderBlockImage(sb, blockImage, footnotes, state);
                 break;
             case StemBlockNode stemBlock:
-                RenderStemBlock(sb, stemBlock, state.StemRenderer);
+                RenderStemBlock(sb, stemBlock, footnotes, state);
                 break;
             case VideoNode video:
-                RenderVideo(sb, video);
+                RenderVideo(sb, video, footnotes, state);
                 break;
             case AudioNode audio:
-                RenderAudio(sb, audio);
+                RenderAudio(sb, audio, footnotes, state);
                 break;
             case DescriptionListNode descList:
-                RenderDescriptionList(sb, descList, useIconFont, footnotes, secCtx, state);
+                RenderDescriptionList(sb, descList, useIconFont, footnotes, state);
                 break;
             case AdmonitionNode admonition:
-                RenderAdmonition(sb, admonition, useIconFont, footnotes, secCtx, state);
+                RenderAdmonition(sb, admonition, useIconFont, footnotes, state);
                 break;
             case BibliographyEntryNode bibEntry:
                 RenderBibliographyEntry(sb, bibEntry, footnotes, state);
@@ -492,7 +359,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 // RenderDocumentBody when tocInHeader is true.
                 if (state.SkipInlineToc)
                     break;
-                RenderToc(sb, toc, secCtx, state);
+                RenderToc(sb, toc, footnotes, state);
                 break;
             case PageBreakNode:
                 sb.Append("<div style=\"page-break-after: always;\"></div>\n");
@@ -510,7 +377,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     /// Renders a sequence of child blocks, grouping consecutive bibliography entries
     /// into a <c>&lt;ul class="bibliography"&gt;</c> wrapper to match Asciidoctor output.
     /// </summary>
-    private void RenderChildBlocks(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderChildBlocks(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         bool inBibList = false;
         for (int i = 0; i < children.Count; i++)
@@ -531,7 +398,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                     sb.Append("</ul>\n");
                     inBibList = false;
                 }
-                RenderBlock(sb, children[i], useIconFont, footnotes, secCtx, state);
+                RenderBlock(sb, children[i], useIconFont, footnotes, state);
             }
         }
         if (inBibList)
@@ -561,7 +428,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             }
         }
 
-        EscapeTo(sb, AssetPath.Image(target, state.ImagesDir));
+        EscapeAttributeTo(sb, AssetPath.Image(target, state.ImagesDir));
     }
 
     /// <summary>
@@ -571,11 +438,11 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     {
         if (node.Roles.Count == 0 && existingClass is null) return;
         sb.Append(" class=\"");
-        if (existingClass is not null) sb.Append(existingClass);
+        if (existingClass is not null) EscapeAttributeTo(sb, existingClass);
         for (int i = 0; i < node.Roles.Count; i++)
         {
             if (i > 0 || existingClass is not null) sb.Append(' ');
-            EscapeTo(sb, node.Roles[i]);
+            EscapeAttributeTo(sb, node.Roles[i]);
         }
         sb.Append('"');
     }
@@ -587,8 +454,6 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     /// avoiding an intermediate string allocation.
     /// Uses bulk span copies for runs of characters that don't need escaping.
     /// </summary>
-    private static double TruncateTo4(double value) => Math.Truncate(value * 10000) / 10000;
-
     private static void EscapeTo(StringBuilder sb, string value) => EscapeCore(sb, value, escapeQuotes: false);
 
     /// <summary>
@@ -724,32 +589,6 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             EscapeTo(sb, revremark!);
             sb.Append("</span>\n");
         }
-        sb.Append("</div>\n");
-    }
-
-    /// <summary>
-    /// Renders the TOC inside &lt;div id="header"&gt; using asciidoctor's
-    /// class="toc2" (used when :toc: left or :toc: right). The body class is
-    /// also augmented with "toc-left toc2" / "toc-right toc2" — that's set in
-    /// HtmlDocumentRenderer.AppendDocumentPrologue.
-    /// </summary>
-    private void RenderTocInHeader(StringBuilder sb, TocNode toc, SectionNumberingContext secCtx, HtmlRenderState state)
-    {
-        if (toc.Entries.Count == 0) return;
-        // Class differs by placement: "toc2" for sidebar layouts (left/right),
-        // "toc" for the default in-header placement.
-        var tocPos = state.DocumentAttributes.TryGetValue("toc", out var t)
-            ? t.Trim().ToLowerInvariant() : null;
-        var tocClass = tocPos is "left" or "right" ? "toc2" : "toc";
-        sb.Append("<div id=\"toc\" class=\"").Append(tocClass).Append("\">\n");
-        var tocTitle = state.DocumentAttributes.TryGetValue("toc-title", out var customTocTitle)
-            ? customTocTitle : "Table of Contents";
-        sb.Append("<div id=\"toctitle\">");
-        EscapeTo(sb, tocTitle);
-        sb.Append("</div>\n");
-        var tocSecCtx = new SectionNumberingContext(secCtx);
-        // RenderTocEntries is in HtmlSectionRenderer (partial class).
-        RenderTocEntries(sb, toc.Entries, tocSecCtx);
         sb.Append("</div>\n");
     }
 }

@@ -299,6 +299,13 @@ public class PdfRendererTests
             Assert.That(drawn.Where(text => text.EndsWith(line, StringComparison.Ordinal)), Is.Not.Empty, $"{line} in: {string.Join(" | ", drawn)}");
     }
 
+    [Test]
+    public void Reference_by_title_leads_to_the_section()
+    {
+        static byte[] Render(string reference) => new PdfRenderer().RenderToBytes(AdocParser.Parse("== One Two\n\n" + reference).Document);
+        Assert.That(Render("<<One Two>>"), Is.EqualTo(Render("<<_one_two>>")).And.EqualTo(Render("xref:_one_two[]")));
+    }
+
     [TestCase("a #marked *bold*# b")]
     [TestCase("a [.line-through]#struck# b")]
     [TestCase("a ((index term)) b")]
@@ -1411,6 +1418,13 @@ public class PdfRendererTests
     }
 
     [Test]
+    public void Toc_macro_inside_a_section_gives_a_table_of_contents()
+    {
+        var doc = AdocParser.Parse("= Doc\n:toc: macro\n\n== One\n\ntoc::[]\n\n== Two").Document;
+        AssertPdfContains(new PdfRenderer().RenderToBytes(doc), "Table of Contents");
+    }
+
+    [Test]
     public void Toc_page_numbers_follow_display_numbering_and_duplicate_titles()
     {
         // Two subsections share a title; each TOC entry must point at its own page.
@@ -1896,6 +1910,95 @@ public class PdfRendererTests
 
     private static string RenderText(string source, PdfRenderOptions? options = null) =>
         Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(AdocParser.Parse(source).Document, options ?? new PdfRenderOptions()));
+
+    [TestCase("[NOTE]\n====\n", "\n====")]
+    [TestCase("====\n", "\n====")]
+    [TestCase("[quote]\n____\n", "\n____")]
+    public void Line_beside_a_block_stays_beside_its_text_on_every_page(string open, string close)
+    {
+        var lines = string.Join("\n\n", Enumerable.Range(1, 60).Select(i => $"Line{i}"));
+        var pdf = RenderText($"{open}{lines}{close}\n\nAfter\n");
+
+        var pages = pdf.Split("endstream").Where(s => s.Contains("(Line")).ToList();
+        Assert.That(pages, Has.Count.GreaterThan(1));
+        foreach (var page in pages)
+        {
+            var bars = Regex.Matches(page, @"^[\d.]+ (?<y>[\d.]+) (?:3 (?<h>-?[\d.]+) re f|m [\d.]+ (?<to>[\d.]+) l S)", RegexOptions.Multiline);
+            Assert.That(bars, Has.Count.EqualTo(1));
+            var bar = bars[0];
+            float from = Number(bar.Groups["y"]), to = bar.Groups["h"].Success ? from + Number(bar.Groups["h"]) : Number(bar.Groups["to"]);
+            var text = Regex.Matches(page, @"(?<y>[\d.]+) Td[^(]*\((?<text>\w+)").ToLookup(m => m.Groups["text"].Value == "After", m => Number(m.Groups["y"]));
+            Assert.That(Math.Max(from, to), Is.GreaterThanOrEqualTo(text[false].Max()));
+            Assert.That(Math.Min(from, to), Is.LessThanOrEqualTo(text[false].Min()));
+            Assert.That(text[true], Is.All.LessThan(Math.Min(from, to)));
+        }
+    }
+
+    [Test]
+    public void Callouts_with_a_block_below_them_keep_their_circled_numbers()
+    {
+        var pdf = RenderText("----\ncode\n----\n<1> One.\n+\nMore.\n<2> Two.\n");
+
+        Assert.That(pdf, Does.Contain("(One.)").And.Not.Contain("(1. )"));
+        Assert.That(CircledNumbers(pdf), Is.EqualTo(2));
+    }
+
+    [TestCase("----\ncode // <1>\n<2>\n----\n")]
+    [TestCase("[source,csharp]\n----\ncode // <1>\n<2>\n----\n")]
+    public void Code_shows_the_numbers_of_its_callouts(string block)
+    {
+        var pdf = RenderText(block, new PdfRenderOptions { SyntaxColors = SyntaxColorScheme.Default });
+
+        Assert.That(pdf, Does.Contain("(code").And.Not.Contain("//"));
+        Assert.That(CircledNumbers(pdf), Is.EqualTo(2));
+    }
+
+    // Shown with a font of their own, which the standard fonts of the other text are not.
+    private static int CircledNumbers(string pdf) => Regex.Matches(pdf, @"<[0-9A-F]{4}> Tj").Count;
+
+    [Test]
+    public void Code_that_goes_on_over_a_page_keeps_its_padding_there()
+    {
+        var pdf = RenderText("----\n" + string.Join("\n", Enumerable.Range(1, 90).Select(i => $"Line{i}")) + "\n----\n");
+
+        var page = pdf.Split("endstream").Last(s => s.Contains("(Line"));
+        var box = Regex.Match(page, @"^[\d.]+ (?<y>[\d.]+) [\d.]+ (?<h>[\d.]+) re f", RegexOptions.Multiline).Groups;
+        var first = Regex.Match(page, @"(?<y>[\d.]+) Td").Groups["y"];
+        Assert.That(Number(box["y"]) + Number(box["h"]) - Number(first), Is.GreaterThan(12));
+    }
+
+    [Test]
+    public void Rule_beside_a_tall_note_with_an_icon_does_not_reach_the_text_above()
+    {
+        var pdf = RenderText(":icons: font\n\nBefore\n\n[NOTE]\n====\nFirst\n\nMiddle\n\nLast\n====\n");
+
+        var rule = Regex.Match(pdf, @"^[\d.]+ (?<y>[\d.]+) 0\.5 (?<h>[\d.]+) re f", RegexOptions.Multiline).Groups;
+        Assert.That(Number(rule["y"]) + Number(rule["h"]), Is.LessThan(Baseline("Before")));
+        Assert.That(Number(rule["y"]), Is.LessThan(Baseline("Last")));
+
+        float Baseline(string word) => Number(Regex.Match(pdf, $@"(?<y>[\d.]+) Td[^(]*\({word}\)").Groups["y"]);
+    }
+
+    [Test]
+    public void Empty_note_keeps_its_label_in_a_theme()
+    {
+        var font = Path.Combine(FindRepoRoot(), "src", "AdocNet.Converters.Epub", "Resources", "notoserif-regular-latin.ttf");
+        string Drawn(string source) => Regex.Replace(RenderText(source, new PdfRenderOptions { FontPath = font }), "(?s).*?stream\n(.*?)endstream.*", "$1");
+
+        Assert.That(Regex.Matches(Drawn("[NOTE]\n====\n====\n"), " Tj"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Note_in_a_block_has_its_text_beside_its_bar()
+    {
+        var pdf = RenderText("====\n[NOTE]\n=====\nInside\n=====\n====\n");
+
+        var bar = Regex.Match(pdf, @"^(?<x>[\d.]+) [\d.]+ 3 [\d.]+ re f", RegexOptions.Multiline).Groups["x"];
+        var text = Regex.Match(pdf, @"(?<x>[\d.]+) [\d.]+ Td[^(]*\(Inside\)").Groups["x"];
+        Assert.That(Number(text), Is.GreaterThan(Number(bar) + 3));
+    }
+
+    private static float Number(Group group) => float.Parse(group.Value, System.Globalization.CultureInfo.InvariantCulture);
 
     [Test]
     public void Open_block_content_is_in_the_pdf()

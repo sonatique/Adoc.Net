@@ -92,13 +92,10 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private bool _hasTrueTypeBodyFont;
     private string? _runningContentStartAt;
 
-    // ── Section numbering ──────────────────────────────────────────────
-    private bool _sectnumsEnabled;
+    private SectionNumbers? _sectionNumbers;
     private bool _useIconAdmonitions;
     private IReadOnlyDictionary<string, string> _documentAttributes = new Dictionary<string, string>();
-    private int _sectnumMaxLevel = 3;
-    private readonly int[] _sectionCounters = new int[6];
-    private int _tableCounter;
+    private int _nextTable;
 
     /// <summary>
     /// Tracks footnotes collected during PDF rendering.
@@ -189,13 +186,8 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // page numbers into a discarded MemoryStream, pass 2 renders to the
         // real output stream with destinations pre-seeded so the TOC renderer
         // can emit "Title ............ N" with correct page numbers.
-        bool hasToc = false;
-        foreach (var c in context.Document.Children)
-        {
-            if (c is TocNode) { hasToc = true; break; }
-        }
         Dictionary<string, int>? seededPages = null;
-        if (hasToc)
+        if (FindToc(context.Document) is not null)
             RenderToStreamCore(context, output: null, seedDestinations: null, capturedPages: out seededPages);
         RenderToStreamCore(context, output, seededPages, capturedPages: out _);
         } // lock
@@ -225,7 +217,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (_recorder is not null)
             writer.Recorder = _recorder = new PdfPageRecorder(); // the last pass is the one returned
         _blockDepth = 0;
-        _tableCounter = 0;
+        _nextTable = 1;
 
         writer.ShowPageNumbers = pdfOptions.ShowPageNumbers;
         writer.HeaderTemplate = pdfOptions.HeaderText;
@@ -260,7 +252,8 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         _titlePage = pdfOptions.TitlePage;
         _baseLineHeight = pdfOptions.LineSpacing;
         _fontKeysByPath.Clear(); // font keys belong to this pass's writer
-        _xrefTitles = CollectXrefTitles(context.Document);
+        _references = new ReferenceTexts(context.Document);
+        _sectionNumbers = new SectionNumbers(context.Document);
         _hasTrueTypeBodyFont = false;
         _runningContentStartAt = pdfOptions.RunningContentStartAt;
 
@@ -441,14 +434,6 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             ? TryLoadEmbeddedFont(writer, "AdocNet.Converters.Pdf.Resources.fa-regular.ttf", "FAR")
             : null;
 
-        // Section numbering
-        _sectnumsEnabled = context.Document.Attributes.ContainsKey("sectnums");
-        _sectnumMaxLevel = 3;
-        if (context.Document.Attributes.TryGetValue("sectnumlevels", out var snl)
-            && int.TryParse(snl, out var snlv) && snlv >= 0)
-            _sectnumMaxLevel = Math.Min(snlv, _sectionCounters.Length); // one counter per level
-        Array.Clear(_sectionCounters, 0, _sectionCounters.Length);
-
         // New for each pass: with a table of contents the document is laid out twice, and a
         // state kept on the context gave the second pass the footnotes of the first.
         var footnotes = new FootnoteState();
@@ -527,15 +512,10 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         }
 
         // Find TocNode if present — render it after content to get page numbers
-        TocNode? tocNode = null;
-        foreach (var child in document.Children)
-        {
-            if (child is TocNode toc)
-                tocNode = toc;
-        }
+        var tocNode = FindToc(document);
 
         // Render TOC placeholder or actual TOC
-        if (tocNode is not null && tocNode.Entries.Count > 0)
+        if (tocNode is not null)
         {
             if (w.Recorder is { } r) { r.TocSource = tocNode.Source; r.BeginBlock(tocNode.Source); r.Capturing = true; }
             RenderToc(w, tocNode, footnotes);
@@ -545,7 +525,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // If running-content starts after-toc, suppress headers/footers until now
         // (on the page after the TOC: asciidoctor-pdf never puts running content on a TOC page)
         if (_runningContentStartAt == "after-toc")
-            w.RunningContentStartPage = tocNode is not null && tocNode.Entries.Count > 0
+            w.RunningContentStartPage = tocNode is not null
                 ? w.CurrentPageNumber + 1
                 : w.CurrentPageNumber;
 
@@ -591,6 +571,20 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
     // ── TOC rendering ──────────────────────────────────────────────────
 
+    /// <summary>
+    /// The first table of contents with entries, wherever a <c>toc::[]</c> stands.
+    /// ponytail: it is written in front of the content, not in place; asciidoctor-pdf puts it where the macro is.
+    /// </summary>
+    private static TocNode? FindToc(AstNode node)
+    {
+        foreach (var child in node.Children)
+        {
+            if (child is TocNode { Entries.Count: > 0 } toc) return toc;
+            if (FindToc(child) is { } nested) return nested;
+        }
+        return null;
+    }
+
     private void RenderToc(PdfWriter w, TocNode toc, FootnoteState footnotes)
     {
         // TOC title
@@ -627,7 +621,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             var toc1 = MetricsFor(w, _fontRegular, _bodyFontSize, _tocLineHeight);
             w.SetCursor(NextBlockTop(w) - toc1.FirstOffset);
         }
-        w.Tag("TOC", () => RenderTocEntries(w, toc.Entries, 0, parentNumber: ""));
+        w.Tag("TOC", () => RenderTocEntries(w, toc.Entries, 0));
         w.LinkColor = savedLinkColor;
         if (_prawnMetrics)
         {
@@ -643,7 +637,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         }
     }
 
-    private void RenderTocEntries(PdfWriter w, IReadOnlyList<TocEntry> entries, int depth, string parentNumber)
+    private void RenderTocEntries(PdfWriter w, IReadOnlyList<TocEntry> entries, int depth)
     {
         // Asciidoctor-pdf TOC line spacing measured at ~18.5pt baseline-to-baseline
         // for 10.5pt body (factor ~1.76). Theme says toc.line-height: 1.4 but the
@@ -652,19 +646,9 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             ? MetricsFor(w, _fontRegular, _bodyFontSize, _tocLineHeight).Advance
             : _bodyFontSize * 1.76f;
 
-        int counter = 0;
         foreach (var entry in entries)
         {
-            counter++;
             var tocItem = w.BeginTag("TOCI");
-            // Compute the section number prefix when :sectnums: is enabled.
-            // Concatenates parent + counter, e.g. "1.", "1.1.", "1.1.1.".
-            string numberPrefix = "";
-            if (_sectnumsEnabled && entry.Level <= _sectnumMaxLevel)
-                numberPrefix = parentNumber.Length > 0
-                    ? $"{parentNumber}{counter}. "
-                    : $"{counter}. ";
-
             w.EnsurePage();
             w.RecordedHref = string.IsNullOrEmpty(entry.Id) ? null : "#" + entry.Id;
 
@@ -681,7 +665,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             // present, emit "Title ............ N" with dot-leader filling the
             // line — matches asciidoctor-pdf.
             int? page = entry.Id is not null ? w.GetDestinationPage(entry.Id) : null;
-            var displayTitle = numberPrefix + entry.Title;
+            var displayTitle = _sectionNumbers?.Before(entry) + entry.Title;
             if (page is int pageNum)
             {
                 // Displayed numbers count from the page after the title page, like the footer.
@@ -767,15 +751,8 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             w.PopIndent(savedIndent);
             w.RecordedHref = null;
 
-            // Recurse into children with this entry's accumulated number as the
-            // parent for nested numbering ("1." → "1.1", "1.1.1", ...).
             if (entry.Children.Count > 0)
-            {
-                var childParent = _sectnumsEnabled && entry.Level <= _sectnumMaxLevel
-                    ? (parentNumber.Length > 0 ? $"{parentNumber}{counter}." : $"{counter}.")
-                    : "";
-                w.Tag("TOC", () => RenderTocEntries(w, entry.Children, depth + 1, childParent));
-            }
+                w.Tag("TOC", () => RenderTocEntries(w, entry.Children, depth + 1));
             w.EndTag(tocItem);
         }
     }
@@ -803,9 +780,11 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 w.Tag("Sect", () => RenderSection(w, section, indentLevel, footnotes));
                 break;
             case ParagraphNode paragraph:
+                RenderTitle(w, paragraph.Title);
                 w.Tag("P", () => RenderParagraph(w, paragraph, indentLevel, footnotes));
                 break;
             case ListNode list:
+                RenderTitle(w, list.Title);
                 w.Tag("L", () => RenderList(w, list, indentLevel, footnotes));
                 break;
             case DelimitedBlockNode block:
@@ -821,6 +800,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 RenderStemBlock(w, stem, indentLevel, footnotes);
                 break;
             case DescriptionListNode descList:
+                RenderTitle(w, descList.Title);
                 w.Tag("L", () => RenderDescriptionList(w, descList, indentLevel, footnotes));
                 break;
             case AdmonitionNode admonition:
@@ -851,32 +831,10 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         }
     }
 
-    // id -> display text for <<id>> cross-references without an explicit label.
-    private Dictionary<string, string> _xrefTitles = new(StringComparer.Ordinal);
+    private ReferenceTexts _references = new();
 
     private string XrefText(CrossReferenceInlineNode xref) =>
-        xref.Label ?? (_xrefTitles.TryGetValue(xref.Target, out var title) ? title : xref.Target);
-
-    private static Dictionary<string, string> CollectXrefTitles(DocumentNode document)
-    {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        void Walk(AstNode node)
-        {
-            if (node is BlockNode { Id: { } id } block)
-            {
-                string? text = block.Reftext ?? node switch
-                {
-                    SectionNode s => s.Title,
-                    DelimitedBlockNode d => d.Title,
-                    _ => null,
-                };
-                if (text is not null) map.TryAdd(id, text);
-            }
-            foreach (var child in node.Children) Walk(child);
-        }
-        Walk(document);
-        return map;
-    }
+        xref.Label ?? _references.For(_references.Resolve(xref.Target)) ?? xref.Target;
 
     // ── Accessibility (tagged PDF) ──────────────────────────────────────
 
@@ -972,25 +930,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             _ => (_h5FontSize, _h5FontSize * headingFactor, _h5MarginBottom, _h5Color),
         };
 
-        // Build section number prefix (e.g. "1. ", "1.2. ")
-        string? secNumPrefix = null;
-        var numbering = section.SectnumsEnabled ?? _sectnumsEnabled;
-        if (numbering && !section.IsDiscrete && section.Level >= 1 && section.Level <= _sectnumMaxLevel)
-        {
-            int idx = section.Level - 1;
-            _sectionCounters[idx]++;
-            for (int i = idx + 1; i < _sectionCounters.Length; i++)
-                _sectionCounters[i] = 0;
-
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i <= idx; i++)
-            {
-                sb.Append(_sectionCounters[i]);
-                sb.Append('.');
-            }
-            sb.Append(' ');
-            secNumPrefix = sb.ToString();
-        }
+        var secNumPrefix = _sectionNumbers?.Before(section);
 
         // Register as outline entry and named destination for bookmarks/cross-refs.
         // Include section number prefix in outline title when sectnums is enabled.
@@ -1045,6 +985,13 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             RenderBlock(w, child, indentLevel, footnotes);
     }
 
+    private void RenderTitle(PdfWriter w, string? title)
+    {
+        if (title is null) return;
+        w.EnsurePage();
+        w.Tag("P", () => w.WriteWrappedText(title, _fontBold, _smallFontSize, _codeLeading));
+    }
+
     private void RenderParagraph(PdfWriter w, ParagraphNode paragraph, int indentLevel, FootnoteState footnotes)
     {
         if (_paragraphSpacingBefore > 0)
@@ -1090,7 +1037,13 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 // Asciidoctor-pdf uses different bullets per nesting level:
                 // level 0: filled disc (•), level 1: hollow circle (◦), level 2+: filled square (▪)
                 string prefix;
-                if (list.ListKind == ListKind.Unordered)
+                var (prefixFont, prefixColor) = (_fontRegular, (PdfColor?)null);
+                if (list.ListKind == ListKind.Callout)
+                {
+                    prefix = Conum(itemNumber) + " ";
+                    (prefixFont, prefixColor) = (_fontMono, ConumColor);
+                }
+                else if (list.ListKind == ListKind.Unordered)
                 {
                     if (_hasTrueTypeBodyFont)
                     {
@@ -1128,10 +1081,12 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                     float itemIndent = w.PushIndent(w.MarginLeftValue - w.MarginLeftBase + _listIndent);
                     var marker = prefix.TrimEnd();
                     // + 0.5: asciidoctor-pdf's character-spacing correction for the marker.
-                    float markerX = w.MarginLeftValue + 0.5f - w.MeasureText(marker, _fontRegular, _bodyFontSize)
+                    float markerX = w.MarginLeftValue + 0.5f - w.MeasureText(marker, prefixFont, _bodyFontSize)
                         - w.MeasureText("x", _fontRegular, _bodyFontSize);
                     w.EnsurePage();
-                    w.Tag("Lbl", () => w.WriteText(marker, _fontRegular, _bodyFontSize, markerX, w.CursorY));
+                    if (prefixColor is { } c) w.SetFillColor(c.R, c.G, c.B);
+                    w.Tag("Lbl", () => w.WriteText(marker, prefixFont, _bodyFontSize, markerX, w.CursorY));
+                    if (prefixColor is not null) RestoreBodyFill(w);
                     itemBody = w.BeginTag("LBody");
                     w.WriteWrappedSegments(segments, _bodyLeading);
                     w.PopIndent(itemIndent);
@@ -1140,7 +1095,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 {
                     if (segments.Count > 0)
                     {
-                        segments.Insert(0, new TextSegment(prefix, _fontRegular, _bodyFontSize));
+                        segments.Insert(0, new TextSegment(prefix, prefixFont, _bodyFontSize, Color: prefixColor));
                     }
 
                     itemBody = w.BeginTag("LBody");
@@ -1293,7 +1248,15 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private void RenderVerbatimBlockCore(PdfWriter w, DelimitedBlockNode block)
     {
         // A PDF has no tab stops: a raw tab drew as a narrow glyph and broke the column alignment.
-        var content = ExpandTabs(block.Content ?? string.Empty, _tabSize);
+        var lines = ExpandTabs(block.ShownContent, _tabSize).Split('\n');
+        var conums = new string?[lines.Length];
+        var callouts = block.CalloutsByLine();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (callouts[i].FirstOrDefault() is not { } first) continue;
+            (lines[i], var space) = first.WithoutCommentSign(lines[i]);
+            conums[i] = string.Concat(callouts[i].Select(c => (c == first ? space : c.Space).Replace('\t', ' ') + Conum(c.Number)));
+        }
         w.EnsurePage();
 
         LineMetrics code = default;
@@ -1330,17 +1293,10 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // Render content: highlighted if supported, plain monospace otherwise
         var language = block.Language;
         if (language is null) _documentAttributes.TryGetValue("source-language", out language);
-        if (_syntaxColors is not null && block.BlockKind == DelimitedBlockKind.Source
+        bool highlighted = _syntaxColors is not null && block.BlockKind == DelimitedBlockKind.Source
             && language is not null
-            && Highlighting.SyntaxTokenizer.IsLanguageSupported(language))
-        {
-            RenderHighlightedVerbatim(w, content, language);
-        }
-        else
-        {
-            foreach (var line in content.Split('\n'))
-                w.WriteWrappedVerbatimText(line, _fontMono, _codeFontSize, _codeLeading);
-        }
+            && Highlighting.SyntaxTokenizer.IsLanguageSupported(language);
+        RenderVerbatimLines(w, lines, conums, highlighted ? language : null);
 
         float lastCodeBaseline = w.CursorY + _codeLeading; // before End*, which steps down by the padding
         w.ContentRightIndent = savedRightIndent;
@@ -1354,23 +1310,16 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             w.MoveCursor(_bodyLeading);
         }
 
-        // Render callout list — asciidoctor-pdf renders the conum (callout
-        // number) as a circled-number glyph (U+2460 ① for 1, U+2461 ② for 2,
-        // etc.) in the codespan (mono) font with the codespan accent color
-        // (#B12146). Numbers >20 fall back to "(N)".
         if (block.Callouts is { Count: > 0 })
         {
             int num = 1;
             foreach (var entry in block.Callouts)
             {
+                if (entry.Text.Length == 0) continue; // a marker without an explanation
                 w.EnsurePage();
-                var conumGlyph = num <= 20
-                    ? char.ConvertFromUtf32(0x245F + num) // U+2460 = ①, +1 each
-                    : $"({num})";
-                var conumColor = _codespanColor ?? new PdfColor(0.694f, 0.129f, 0.275f); // #B12146
                 var segments = new List<TextSegment>
                 {
-                    new(conumGlyph, _fontMono, _bodyFontSize, Color: conumColor),
+                    new(Conum(num), _fontMono, _bodyFontSize, Color: ConumColor),
                     new(" " + entry.Text, _fontRegular, _bodyFontSize),
                 };
                 w.WriteWrappedSegments(segments, _bodyLeading, justify: false);
@@ -1379,6 +1328,17 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             w.MoveCursor(_paragraphSpacingAfter);
         }
     }
+
+    // asciidoctor-pdf renders a callout number as a circled-number glyph (U+2460 ① for 1, U+2461 ②
+    // for 2, etc.) in the codespan (mono) font with the codespan accent color (#B12146).
+    private static string Conum(int number) =>
+        number is >= 1 and <= 20 ? char.ConvertFromUtf32(0x245F + number) : $"({number})";
+
+    private PdfColor ConumColor => _codespanColor ?? new PdfColor(0.694f, 0.129f, 0.275f);
+
+    /// <summary>The top of the letters on the first line of a page.</summary>
+    private float FirstLineTop(PdfWriter w) =>
+        w.PageHeight - w.MarginTopValue - (w.FirstLineOffset ?? _bodyLeading) + _bodyFontSize * 0.75f;
 
     private void RenderStructuralBlock(PdfWriter w, DelimitedBlockNode block, int indentLevel, FootnoteState footnotes)
     {
@@ -1391,9 +1351,25 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
         float ascent = _bodyFontSize * 0.75f;
         float descent = _bodyFontSize * 0.25f;
-        float lineTop = w.CursorY + ascent;
-        w.SetStrokeColor(0.7f, 0.7f, 0.7f);
+        RenderBeside(w, w.CursorY + ascent, FirstLineTop(w), (top, bottom) =>
+        {
+            w.SetStrokeColor(0.7f, 0.7f, 0.7f);
+            w.DrawLine(borderX, top, borderX, bottom, _admonitionBorderWidth);
+            w.SetStrokeColor(0, 0, 0);
+        }, () =>
+        {
+            RenderStructuralContent(w, block, indentLevel, footnotes);
+            // Cursor is _bodyLeading + ParagraphSpacing below the last text baseline.
+            // Line bottom = last baseline - descent.
+            return w.CursorY + _bodyLeading + _paragraphSpacingAfter - descent;
+        });
 
+        w.PopIndent(savedIndent);
+        w.MoveCursor(_paragraphSpacingAfter);
+    }
+
+    private void RenderStructuralContent(PdfWriter w, DelimitedBlockNode block, int indentLevel, FootnoteState footnotes)
+    {
         // A verse, and a quote written as a paragraph, hold their text themselves.
         if (block is { Content: { Length: > 0 } text, Children.Count: 0 })
         {
@@ -1432,15 +1408,6 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         // Not through RenderBlock, which would record it as a block of its own.
         void RenderOwnText(ParagraphNode paragraph) =>
             w.Tag("P", () => RenderParagraph(w, paragraph, indentLevel + 1, footnotes));
-
-        // Cursor is _bodyLeading + ParagraphSpacing below the last text baseline.
-        // Line bottom = last baseline - descent.
-        float lineBottom = w.CursorY + _bodyLeading + _paragraphSpacingAfter - descent;
-        w.DrawLine(borderX, lineTop, borderX, lineBottom, _admonitionBorderWidth);
-        w.SetStrokeColor(0, 0, 0);
-
-        w.PopIndent(savedIndent);
-        w.MoveCursor(_paragraphSpacingAfter);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

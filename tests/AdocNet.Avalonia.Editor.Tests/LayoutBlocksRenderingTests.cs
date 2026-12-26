@@ -26,6 +26,29 @@ public class LayoutBlocksRenderingTests
         (StackPanel)new AvaloniaRenderer { WrapInScrollViewer = false, BaseDirectory = baseDirectory }
             .Render(new LayoutBuilder().Build(AdocParser.Parse(adoc).Document));
 
+    [AvaloniaTest]
+    [TestCase(".Head\nText.", "Head|Text.")]
+    [TestCase(".Head\n* a\n* b", "Head|\u2022|a|\u2022|b")]
+    [TestCase(".Head\nterm:: text", "Head|term|text")]
+    public void A_title_stands_above_its_block_in_one_control(string adoc, string texts)
+    {
+        var block = Render(adoc).Children.Single();
+        var shown = All<TextBlock>(block).ToList();
+        Assert.That(string.Join("|", shown.Select(t => t.Text ?? t.Inlines!.Text)), Is.EqualTo(texts));
+        Assert.That(shown[0].FontWeight, Is.EqualTo(FontWeight.Bold));
+    }
+
+    [AvaloniaTest]
+    [TestCase("")]
+    [TestCase("[horizontal]\n")]
+    public void Blocks_of_a_description_stand_below_its_text(string style)
+    {
+        var list = (Panel)Render(style + "a:: Text.\n+\nMore.\nb::\n* one").Children.Single();
+        Assert.That(list.Children, Has.Count.EqualTo(4), "a term and a description for each item");
+        Assert.That(list.Children.Select(c => string.Join("|", All<TextBlock>(c).Select(t => t.Text ?? t.Inlines!.Text))),
+            Is.EqualTo(new[] { "a", "Text.|More.", "b", "\u2022|one" }));
+    }
+
     /// <summary>Runs posted UI jobs until <paramref name="done"/> holds (images decode on a worker thread).</summary>
     private static void Settle(Func<bool> done)
     {

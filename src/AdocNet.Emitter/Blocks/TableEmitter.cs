@@ -120,10 +120,19 @@ internal static class TableEmitter
         // Prefer raw Text (literal source) over synthesised inlines, mirroring
         // ParagraphEmitter / ListEmitter — keeps round-trip byte-faithful.
         if (!string.IsNullOrEmpty(cell.Text))
-            ctx.Output.Append(cell.Text);
+        {
+            // The indentation of an AsciiDoc cell counts only on a line of its own.
+            if (cell.ContentStyle == TableCellStyle.AsciiDoc && cell.Text[0] is ' ' or '\t')
+                ctx.Output.Append('\n');
+            ctx.Output.Append(BareSeparator.Replace(cell.Text, @"\|"));
+        }
         else if (cell.Inlines.Count > 0)
             InlineEmitter.EmitAll(cell.Inlines, ctx);
     }
+
+    // A separator in a cell's text; importers have already put the backslash.
+    private static readonly System.Text.RegularExpressions.Regex BareSeparator =
+        new(@"(?<!\\)\|", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     // Wider than the parser's rule on purpose: a space too many changes nothing.
     private static readonly System.Text.RegularExpressions.Regex CellSpecLike =
@@ -157,21 +166,20 @@ internal static class TableEmitter
                     TableVerticalAlignment.Bottom => ".>",
                     _ => "",
                 };
-                return $"{alignPrefix}{vAlign}{c.Width}";
+                return $"{alignPrefix}{vAlign}{(c.IsAutoWidth ? "~" : c.Width.ToString())}";
             }));
             parts.Add($"cols=\"{colStr}\"");
         }
-        if (table.HasHeader || table.HasFooter)
-        {
-            var opts = new List<string>();
-            if (table.HasHeader) opts.Add("header");
-            if (table.HasFooter) opts.Add("footer");
-            parts.Add($"options=\"{string.Join(",", opts)}\"");
-        }
-        if (table.IsAutoWidth) parts.Add("%autowidth");
+        // Not %autowidth: the shorthand is read only at the start of the brackets.
+        var opts = new List<string>();
+        if (table.HasHeader) opts.Add("header");
+        if (table.HasFooter) opts.Add("footer");
+        if (table.IsAutoWidth) opts.Add("autowidth");
+        if (opts.Count > 0) parts.Add($"options=\"{string.Join(",", opts)}\"");
         if (!string.IsNullOrEmpty(table.Stripes)) parts.Add($"stripes={table.Stripes}");
         if (!string.IsNullOrEmpty(table.Grid)) parts.Add($"grid={table.Grid}");
         if (!string.IsNullOrEmpty(table.Frame)) parts.Add($"frame={table.Frame}");
+        if (table.Width is { } width) parts.Add($"width={width}%");
 
         if (parts.Count == 0) return;
 

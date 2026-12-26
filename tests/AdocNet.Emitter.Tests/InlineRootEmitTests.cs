@@ -39,6 +39,35 @@ public class InlineRootEmitTests
         Assert.That(Emit(node), Is.EqualTo(source.Replace("stem:", "asciimath:")));
     }
 
+    [TestCase("link:a[]")]
+    [TestCase("link:a[a]")]
+    [TestCase("link:a[role=x]")]
+    [TestCase("link:a[t,id=i,title=\"Go there\"]")]
+    [TestCase("link:a[t^,opts=\"nofollow,noopener\"]")]
+    [TestCase("link:a[b, c]")]
+    [TestCase("link:a[\"b, c\",role=\"x y\"]")]
+    [TestCase("link:a[\"b = c\"]")]
+    [TestCase("link:a[\"say \\\"b\\\" = c\"]")]
+    [TestCase("mailto:joe@example.org[\"Smith, Joe\"]")]
+    [TestCase("xref:o.adoc#i[role=x]")]
+    [TestCase("xref:o.adoc[\"b = c\",window=_blank]")]
+    [TestCase("[#i.r]*a*")]
+    [TestCase("[#j]_b_")]
+    [TestCase("[#k.r]`c`")]
+    [TestCase("+<x>+")]
+    [TestCase("image:a.png[\"A, \\\"b\\\" = c\",10,20,role=\"r s\",title=\"Go, there\",link=b.html,window=_blank]")]
+    [TestCase("image:a.png[A,,20]")]
+    [TestCase("image:a.png[3\" pipe]")]
+    [TestCase("image:a.png[\"\\\"a\\\"\"]")]
+    [TestCase("footnote:x[see link:a[b] and *item [1\\]*, [2\\]]")]
+    [TestCase("<<a.txt#b,c>>")]
+    public void A_parsed_inline_comes_back(string source)
+    {
+        static InlineNode Parse(string text) => AdocNet.Parser.AdocParser.Parse(text).Document.Children.OfType<ParagraphNode>().Single().Inlines.Single();
+        var node = Parse(source);
+        Assert.That(Parse(Emit(node)).StructuralHash, Is.EqualTo(node.StructuralHash), Emit(node));
+    }
+
     [Test]
     public void Strong_wraps_its_children()
         => Assert.That(Emit(new StrongInlineNode { Children = Text("bold") }), Is.EqualTo("*bold*"));

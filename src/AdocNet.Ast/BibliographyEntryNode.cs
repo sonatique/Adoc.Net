@@ -2,7 +2,8 @@ namespace AdocNet.Ast;
 
 /// <summary>
 /// A bibliography entry: <c>- [[[ref-id]]] text</c> or <c>- [[[ref-id,Label]]] text</c>.
-/// Bibliography entries appear as children of a section marked with <c>[bibliography]</c>.
+/// For documents made in code: the parser makes a <see cref="ListNode"/> whose
+/// <see cref="ListNode.ListStyle"/> is <c>bibliography</c>, which also holds titles and attached blocks.
 /// </summary>
 public sealed class BibliographyEntryNode : BlockNode
 {

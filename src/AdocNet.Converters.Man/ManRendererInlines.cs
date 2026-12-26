@@ -21,10 +21,7 @@ public sealed partial class ManRenderer
     /// </summary>
     private static void RenderTextAsInlines(StringBuilder sb, string text)
     {
-        var subs = SubstitutionKind.Quotes |
-                   SubstitutionKind.Replacements |
-                   SubstitutionKind.PostReplacements;
-        var inlines = AdocNet.Parser.InlineParser.Parse(text, subs, EmptyAttrs);
+        var inlines = AdocNet.Parser.InlineParser.ParseLabel(text, EmptyAttrs);
         RenderInlines(sb, inlines);
     }
 
@@ -70,7 +67,7 @@ public sealed partial class ManRenderer
                 break;
 
             case InlineLinkMacroNode n:
-                if (n.Label.Length > 0)
+                if (!n.IsBare && n.Label.Length > 0)
                 {
                     RenderTextAsInlines(sb, n.Label);
                     sb.Append(" (\\fI");
@@ -113,6 +110,10 @@ public sealed partial class ManRenderer
                 sb.Append(EscapeBodyText(n.Content));
                 break;
 
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n:
+                sb.Append(EscapeBodyText(n.Content));
+                break;
+
             case PassthroughInlineNode n:
                 sb.Append(n.Content);
                 break;
@@ -129,6 +130,8 @@ public sealed partial class ManRenderer
                 sb.Append("[Image: ");
                 sb.Append(EscapeBodyText(n.Alt.Length > 0 ? n.Alt : n.Target));
                 sb.Append(']');
+                if (n.Link is not null)
+                    sb.Append(" <").Append(EscapeBodyText(n.Link)).Append('>');
                 break;
 
             case InlineAnchorNode:

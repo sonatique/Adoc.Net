@@ -65,7 +65,7 @@ internal static class InlineMarkupWriter
                 break;
 
             case InlineLinkMacroNode link:
-                sb.Append("link:").Append(link.Url).Append('[').Append(link.Label).Append(']');
+                sb.Append("link:").Append(link.Url).Append('[').Append(AsciidocText.LinkText(link.Label)).Append(']');
                 break;
 
             case LinkInlineNode bare:
@@ -89,8 +89,13 @@ internal static class InlineMarkupWriter
                 sb.Append("footnote:");
                 if (footnote.Id is not null) sb.Append(footnote.Id);
                 sb.Append('[');
-                if (footnote.Inlines.Count > 0) WriteAll(footnote.Inlines, sb);
-                else if (footnote.Text is not null) sb.Append(footnote.Text);
+                foreach (var part in footnote.Inlines)
+                {
+                    // A ] of the text would end the footnote.
+                    if (part is TextInlineNode plain) sb.Append(plain.Value.Replace("\\]", "]").Replace("]", "\\]"));
+                    else Write(part, sb);
+                }
+                if (footnote.Inlines.Count == 0 && footnote.Text is not null) sb.Append(footnote.Text);
                 sb.Append(']');
                 break;
 

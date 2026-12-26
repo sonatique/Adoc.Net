@@ -6,6 +6,7 @@ internal static class ParagraphEmitter
 {
     public static void Emit(ParagraphNode paragraph, EmitContext ctx)
     {
+        DelimitedBlockEmitter.EmitTitle(paragraph.Title, ctx);
         BlockAttributesEmitter.Emit(paragraph, ctx);
 
         // [%hardbreaks] / [verse] / [abstract] style attribute line.

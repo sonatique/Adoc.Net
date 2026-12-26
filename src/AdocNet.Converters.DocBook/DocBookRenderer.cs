@@ -14,10 +14,13 @@ public sealed class DocBookRenderer : DocumentRendererBase
     private const string XLinkNs = "http://www.w3.org/1999/xlink";
     private const string XmlNs = "http://www.w3.org/XML/1998/namespace";
 
-    private int _calloutGroupCounter;
+    // The callout markers since the last callout list: Asciidoctor numbers them in one row, and the list names them all.
+    private int _calloutGroup;
+    private int _calloutCount;
+    private readonly Dictionary<int, string> _calloutIds = new();
 
     // Serializes concurrent renders on the same instance: per-render state
-    // (_calloutGroupCounter) would otherwise be clobbered. Use an instance per
+    // (_calloutIds) would otherwise be clobbered. Use an instance per
     // render for parallelism.
     private readonly object _renderLock = new();
 
@@ -44,7 +47,9 @@ public sealed class DocBookRenderer : DocumentRendererBase
             NewLineChars = "\n",
         };
 
-        _calloutGroupCounter = 0;
+        _calloutGroup = 1;
+        _calloutCount = 0;
+        _calloutIds.Clear();
 
         using var writer = new XmlTextFilter(XmlWriter.Create(output, settings));
 
@@ -184,60 +189,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             return;
         }
 
-        // Detect bibliography sections (sections containing BibliographyEntryNode children)
-        bool isBibliography = node.Children.Any(c => c is BibliographyEntryNode);
-
-        // Asciidoctor section element mapping:
-        //   - [appendix]  → <appendix>
-        //   - book doctype, level 1 → <chapter>
-        //   - bibliography children → <bibliography>
-        //   - everything else → <section>
-        bool isBook = context.Document.Attributes.TryGetValue("doctype", out var dt)
-            && string.Equals(dt, "book", StringComparison.OrdinalIgnoreCase);
-        string sectionElement;
-        if (isBibliography)
-            sectionElement = "bibliography";
-        else if (string.Equals(node.Style, "appendix", StringComparison.OrdinalIgnoreCase))
-            sectionElement = "appendix";
-        else if (isBook && node.Level == 1)
-            sectionElement = "chapter";
-        else
-            sectionElement = "section";
-        writer.WriteStartElement(sectionElement, DocBookNs);
-
-        if (node.Id is not null)
-            writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
-
-        WriteRoles(writer, node);
-
-        writer.WriteStartElement("title", DocBookNs);
-        if (node.TitleInlines.Count > 0)
-            RenderInlines(writer, node.TitleInlines, context);
-        else
-            writer.WriteString(node.Title);
-        writer.WriteEndElement(); // title
-
-        if (isBibliography)
-        {
-            // Wrap bibliography entries in <bibliodiv>
-            writer.WriteStartElement("bibliodiv", DocBookNs);
-            foreach (var child in node.Children)
-            {
-                if (child is BibliographyEntryNode entry)
-                    RenderBibliographyEntry(writer, entry, context);
-                else if (child is BlockNode block)
-                    RenderBlock(writer, block, context);
-            }
-            writer.WriteEndElement(); // bibliodiv
-        }
-        else
-        {
-            foreach (var child in node.Children)
-            {
-                if (child is BlockNode block)
-                    RenderBlock(writer, block, context);
-            }
-        }
+        OpenSection(writer, node, context);
 
         // Consume subsequent sibling sections that are subsections (deeper level)
         int currentLevel = node.Level;
@@ -284,8 +236,22 @@ public sealed class DocBookRenderer : DocumentRendererBase
             return;
         }
 
-        // Fallback for sections rendered outside the nesting context (e.g., inside blocks)
-        writer.WriteStartElement("section", DocBookNs);
+        OpenSection(writer, node, context);
+        writer.WriteEndElement(); // section
+    }
+
+    /// <summary>Starts the element of a section and writes its title and its blocks.</summary>
+    private void OpenSection(XmlWriter writer, SectionNode node, RenderContext context)
+    {
+        bool isBook = context.Document.Attributes.TryGetValue("doctype", out var doctype)
+            && string.Equals(doctype, "book", StringComparison.OrdinalIgnoreCase);
+        writer.WriteStartElement(node.Style?.ToLowerInvariant() switch
+        {
+            "appendix" or "bibliography" or "colophon" or "dedication" or "glossary" or "preface" => node.Style.ToLowerInvariant(),
+            _ when node.Children.Any(child => child is BibliographyEntryNode) => "bibliography",
+            _ when isBook && node.Level <= 1 => node.Level == 0 ? "part" : "chapter",
+            _ => "section",
+        }, DocBookNs);
 
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
@@ -299,13 +265,22 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteString(node.Title);
         writer.WriteEndElement(); // title
 
+        int intro = isBook ? node.PartIntroLength : 0;
+        if (intro > 0) writer.WriteStartElement("partintro", DocBookNs);
+        bool inEntries = false;
         foreach (var child in node.Children)
         {
+            if (child is BibliographyEntryNode != inEntries)
+            {
+                inEntries = !inEntries;
+                if (inEntries) writer.WriteStartElement("bibliodiv", DocBookNs);
+                else writer.WriteEndElement();
+            }
             if (child is BlockNode block)
                 RenderBlock(writer, block, context);
+            if (--intro == 0) writer.WriteEndElement(); // partintro
         }
-
-        writer.WriteEndElement(); // section
+        if (inEntries) writer.WriteEndElement();
     }
 
     private void RenderParagraph(XmlWriter writer, ParagraphNode node, RenderContext context)
@@ -313,13 +288,18 @@ public sealed class DocBookRenderer : DocumentRendererBase
         // DocBook5 distinguishes <simpara> (inline-only paragraphs) from <para> (can contain
         // nested blocks). Asciidoctor emits <simpara> for body paragraphs since they always
         // hold inline-only content. Match that to keep DocBook output portable to the same
-        // downstream toolchains.
-        writer.WriteStartElement("simpara", DocBookNs);
+        // downstream toolchains. A titled paragraph is a <formalpara> around a <para>.
+        writer.WriteStartElement(node.Title is null ? "simpara" : "formalpara", DocBookNs);
 
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
 
         WriteRoles(writer, node);
+        if (node.Title is not null)
+        {
+            WriteTitle(writer, node.Title, context);
+            writer.WriteStartElement("para", DocBookNs);
+        }
 
         if (node.Inlines.Count > 0)
         {
@@ -330,16 +310,34 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteString(node.Text);
         }
 
-        writer.WriteEndElement(); // simpara
+        if (node.Title is not null) writer.WriteEndElement(); // para
+        writer.WriteEndElement(); // simpara or formalpara
+    }
+
+    private void WriteTitle(XmlWriter writer, string? title, RenderContext context)
+    {
+        if (title is null) return;
+        writer.WriteStartElement("title", DocBookNs);
+        RenderLabelInlines(writer, title, context);
+        writer.WriteEndElement();
     }
 
     private void RenderList(XmlWriter writer, ListNode node, RenderContext context, int orderedDepth = 0)
     {
-        var elementName = node.ListKind == ListKind.Ordered ? "orderedlist" : "itemizedlist";
+        bool isBibliography = node is { ListKind: ListKind.Unordered, ListStyle: "bibliography" };
+        var elementName = node.ListKind switch
+        {
+            _ when isBibliography => "bibliodiv",
+            ListKind.Ordered => "orderedlist",
+            ListKind.Callout => "calloutlist",
+            _ => "itemizedlist",
+        };
         writer.WriteStartElement(elementName, DocBookNs);
 
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
+
+        WriteRoles(writer, node);
 
         // Asciidoctor adds mark="none" on <itemizedlist> when the list contains
         // checklist items ([x] / [ ] markers), suppressing the default bullet
@@ -374,14 +372,35 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteAttributeString("numeration", numeration);
         }
 
+        WriteTitle(writer, node.Title, context);
+
         // Pass the next ordered depth for children: increment only if THIS list is ordered
         var childOrderedDepth = node.ListKind == ListKind.Ordered ? orderedDepth + 1 : orderedDepth;
 
+        int number = 0;
         foreach (var child in node.Children)
         {
-            if (child is ListItemNode item)
+            if (child is not ListItemNode item) continue;
+            if (isBibliography)
+            {
+                writer.WriteStartElement("bibliomixed", DocBookNs);
+                writer.WriteStartElement("bibliomisc", DocBookNs);
+                RenderInlines(writer, item.Inlines, context);
+                writer.WriteEndElement(); // bibliomisc
+                RenderItemBlocks(writer, item, context, orderedDepth);
+                writer.WriteEndElement(); // bibliomixed
+                continue;
+            }
+            if (node.ListKind != ListKind.Callout)
+            {
                 RenderListItem(writer, item, context, childOrderedDepth);
+                continue;
+            }
+            WriteCallout(writer, ++number, item.Inlines, item.Text, context);
+            RenderItemBlocks(writer, item, context, orderedDepth);
+            writer.WriteEndElement(); // callout
         }
+        if (node.ListKind == ListKind.Callout) EndCalloutList();
 
         writer.WriteEndElement();
     }
@@ -408,6 +427,12 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteEndElement(); // simpara
         }
 
+        RenderItemBlocks(writer, node, context, orderedDepth);
+        writer.WriteEndElement(); // listitem
+    }
+
+    private void RenderItemBlocks(XmlWriter writer, ListItemNode node, RenderContext context, int orderedDepth)
+    {
         foreach (var child in node.Children)
         {
             if (child is ListNode nestedList)
@@ -415,8 +440,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
             else if (child is BlockNode block)
                 RenderBlock(writer, block, context);
         }
-
-        writer.WriteEndElement(); // listitem
     }
 
     private void RenderTable(XmlWriter writer, TableNode node, RenderContext context)
@@ -427,95 +450,25 @@ public sealed class DocBookRenderer : DocumentRendererBase
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
 
-        // Asciidoctor always emits frame, rowsep, colsep on the table element.
-        // Defaults: frame="all", rowsep="1", colsep="1" (full grid).
-        writer.WriteAttributeString("frame", "all");
-        writer.WriteAttributeString("rowsep", "1");
-        writer.WriteAttributeString("colsep", "1");
+        WriteRoles(writer, node);
+        writer.WriteAttributeString("frame", node.Frame is "ends" ? "topbot" : node.Frame ?? "all");
+        writer.WriteAttributeString("rowsep", node.Grid is "none" or "cols" ? "0" : "1");
+        writer.WriteAttributeString("colsep", node.Grid is "none" or "rows" ? "0" : "1");
 
-        if (hasTitle)
-            writer.WriteElementString("title", DocBookNs, node.Title);
+        WriteTitle(writer, node.Title, context);
 
-        // Determine actual column count from column specs or first row
         var rows = node.Children.OfType<TableRowNode>().ToList();
-        int colCount;
-        if (node.Columns is not null)
-        {
-            colCount = node.Columns.Count;
-        }
-        else
-        {
-            // Count actual columns considering colspan
-            colCount = rows.Count > 0
-                ? rows[0].Children.OfType<TableCellNode>().Sum(c => c.ColSpan)
-                : 0;
-        }
+        var widths = node.ColumnWidths();
 
         writer.WriteStartElement("tgroup", DocBookNs);
-        writer.WriteAttributeString("cols", colCount.ToString());
+        writer.WriteAttributeString("cols", widths.Length.ToString());
 
-        // Write colspec elements with proportional widths
-        // Asciidoctor scales colspec widths so they sum to 100 (effective
-        // percentage). E.g. [cols="2"] (two equal cols) produces colwidth="50*"
-        // each; [cols="1,2,1"] produces "25*", "50*", "25*". Compute by summing
-        // the parsed proportional widths and rescaling.
-        if (node.Columns is not null)
+        for (int i = 0; i < widths.Length; i++)
         {
-            int totalWidth = 0;
-            for (int i = 0; i < node.Columns.Count; i++)
-                totalWidth += node.Columns[i].Width;
-            if (totalWidth <= 0) totalWidth = node.Columns.Count;
-
-            // Asciidoctor sums to ~100 by:
-            //   1. Truncating each column's percentage to 4 decimals
-            //   2. Adding the rounding residual onto the LAST column so the
-            //      total comes out as exactly 100.0001 (not 99.9999)
-            // We mirror that rather than letting Math.Round drift.
-            var widths = new double[node.Columns.Count];
-            double sum = 0;
-            for (int i = 0; i < node.Columns.Count; i++)
-            {
-                double exact = (node.Columns[i].Width * 100.0) / totalWidth;
-                // Truncate to 4 decimal places (asciidoctor's effective precision)
-                widths[i] = Math.Truncate(exact * 10000) / 10000;
-                sum += widths[i];
-            }
-            // Asciidoctor's last-column rule: width[last] = 100 - sum(others)
-            // when truncation shaved off something, capped at 4-decimal
-            // precision. This produces the exact "50.0001*" form rather than
-            // the 0.0002 residual our naive sum would give. When the columns
-            // already sum to exactly 100, no adjustment is needed.
-            if (widths.Length > 0 && sum < 100)
-            {
-                double prefixSum = 0;
-                for (int i = 0; i < widths.Length - 1; i++)
-                    prefixSum += widths[i];
-                double lastTarget = 100 - prefixSum;
-                widths[^1] = Math.Truncate(lastTarget * 10000) / 10000;
-                // Ensure minimum 0.0001 over 100 — matches asciidoctor's tendency
-                // to round just past 100 rather than just under.
-                double newSum = prefixSum + widths[^1];
-                if (newSum < 100)
-                    widths[^1] = Math.Truncate((widths[^1] + (100.0001 - newSum)) * 10000) / 10000;
-            }
-            for (int i = 0; i < node.Columns.Count; i++)
-            {
-                writer.WriteStartElement("colspec", DocBookNs);
-                writer.WriteAttributeString("colname", $"col_{i + 1}");
-                writer.WriteAttributeString("colwidth", FormatColspecWidth(widths[i]));
-                writer.WriteEndElement(); // colspec
-            }
-        }
-        else
-        {
-            double defaultWidth = colCount > 0 ? 100.0 / colCount : 1;
-            for (var i = 0; i < colCount; i++)
-            {
-                writer.WriteStartElement("colspec", DocBookNs);
-                writer.WriteAttributeString("colname", $"col_{i + 1}");
-                writer.WriteAttributeString("colwidth", FormatColspecWidth(defaultWidth));
-                writer.WriteEndElement(); // colspec
-            }
+            writer.WriteStartElement("colspec", DocBookNs);
+            writer.WriteAttributeString("colname", $"col_{i + 1}");
+            writer.WriteAttributeString("colwidth", widths[i].ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + "*");
+            writer.WriteEndElement(); // colspec
         }
 
         // Header row
@@ -536,12 +489,15 @@ public sealed class DocBookRenderer : DocumentRendererBase
         }
 
         // Body rows
-        writer.WriteStartElement("tbody", DocBookNs);
-        foreach (var row in rows)
+        if (rows.Count > 0)
         {
-            RenderTableRow(writer, row, node, context);
+            writer.WriteStartElement("tbody", DocBookNs);
+            foreach (var row in rows)
+            {
+                RenderTableRow(writer, row, node, context);
+            }
+            writer.WriteEndElement(); // tbody
         }
-        writer.WriteEndElement(); // tbody
 
         // Footer
         if (footerRow is not null)
@@ -559,20 +515,17 @@ public sealed class DocBookRenderer : DocumentRendererBase
     {
         writer.WriteStartElement("row", DocBookNs);
 
-        int colIndex = 0;
+        int colIndex = 0, cellIndex = 0;
         foreach (var child in row.Children)
         {
             if (child is TableCellNode cell)
             {
                 writer.WriteStartElement("entry", DocBookNs);
 
-                // Resolve alignment from cell or column spec
-                var hAlign = cell.Alignment;
-                var vAlign = cell.VerticalAlignment;
-                if (hAlign is null && table.Columns is not null && colIndex < table.Columns.Count)
-                    hAlign = table.Columns[colIndex].Alignment;
-                if (vAlign is null && table.Columns is not null && colIndex < table.Columns.Count)
-                    vAlign = table.Columns[colIndex].VerticalAlignment;
+                // The cell's own alignment, then that of its column.
+                var column = table.ColumnOf(cellIndex++);
+                var hAlign = cell.Alignment ?? column?.Alignment;
+                var vAlign = cell.VerticalAlignment ?? column?.VerticalAlignment;
 
                 writer.WriteAttributeString("align", AlignToString(hAlign ?? TableAlignment.Left));
                 writer.WriteAttributeString("valign", VAlignToString(vAlign ?? TableVerticalAlignment.Top));
@@ -609,23 +562,29 @@ public sealed class DocBookRenderer : DocumentRendererBase
                             RenderBlock(writer, block, context);
                     }
                 }
-                else if (cell.Inlines.Count > 0)
+                else if (cell.ContentStyle == TableCellStyle.Literal)
                 {
-                    // Asciidoctor uses <simpara> for inline-only cell content;
-                    // <para> is reserved for cells with nested block content.
-                    writer.WriteStartElement("simpara", DocBookNs);
-                    WriteCellStyleOpen(writer, cell.ContentStyle);
-                    RenderInlines(writer, cell.Inlines, context);
-                    WriteCellStyleClose(writer, cell.ContentStyle);
-                    writer.WriteEndElement(); // simpara
+                    writer.WriteStartElement("literallayout", DocBookNs);
+                    writer.WriteAttributeString("class", "monospaced");
+                    writer.WriteString(cell.Text);
+                    writer.WriteEndElement(); // literallayout
                 }
                 else
                 {
-                    writer.WriteStartElement("simpara", DocBookNs);
-                    WriteCellStyleOpen(writer, cell.ContentStyle);
-                    writer.WriteString(cell.Text);
-                    WriteCellStyleClose(writer, cell.ContentStyle);
-                    writer.WriteEndElement(); // simpara
+                    // Asciidoctor uses <simpara> for inline-only cell content;
+                    // <para> is reserved for cells with nested block content.
+                    foreach (var paragraph in cell.Paragraphs())
+                    {
+                        writer.WriteStartElement("simpara", DocBookNs);
+                        if (cell.ContentStyle == TableCellStyle.Header)
+                        {
+                            writer.WriteStartElement("emphasis", DocBookNs);
+                            writer.WriteAttributeString("role", "strong");
+                        }
+                        RenderInlines(writer, paragraph, context);
+                        if (cell.ContentStyle == TableCellStyle.Header) writer.WriteEndElement();
+                        writer.WriteEndElement(); // simpara
+                    }
                 }
 
                 writer.WriteEndElement(); // entry
@@ -648,36 +607,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
         TableVerticalAlignment.Bottom => "bottom",
         _ => "top",
     };
-
-    private static void WriteCellStyleOpen(XmlWriter writer, TableCellStyle style)
-    {
-        switch (style)
-        {
-            case TableCellStyle.Emphasis:
-                writer.WriteStartElement("emphasis", DocBookNs);
-                break;
-            case TableCellStyle.Header:
-                writer.WriteStartElement("emphasis", DocBookNs);
-                writer.WriteAttributeString("role", "strong");
-                break;
-            case TableCellStyle.Monospace:
-                writer.WriteStartElement("literal", DocBookNs);
-                break;
-            case TableCellStyle.Literal:
-                writer.WriteStartElement("literal", DocBookNs);
-                break;
-            case TableCellStyle.Strong:
-                writer.WriteStartElement("emphasis", DocBookNs);
-                writer.WriteAttributeString("role", "strong");
-                break;
-        }
-    }
-
-    private static void WriteCellStyleClose(XmlWriter writer, TableCellStyle style)
-    {
-        if (style is TableCellStyle.Emphasis or TableCellStyle.Header or TableCellStyle.Monospace or TableCellStyle.Literal or TableCellStyle.Strong)
-            writer.WriteEndElement();
-    }
 
     private void RenderDelimitedBlock(XmlWriter writer, DelimitedBlockNode node, RenderContext context)
     {
@@ -714,7 +643,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             case DelimitedBlockKind.Literal:
                 writer.WriteStartElement("literallayout", DocBookNs);
                 writer.WriteAttributeString("class", "monospaced");
-                writer.WriteString(node.Content ?? "");
+                writer.WriteString(node.ShownContent);
                 writer.WriteEndElement();
                 break;
 
@@ -785,7 +714,21 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
             case DelimitedBlockKind.Verse:
                 writer.WriteStartElement("literallayout", DocBookNs);
-                writer.WriteString(node.Content ?? "");
+                writer.WriteString(node.ShownContent);
+                writer.WriteEndElement();
+                break;
+
+            case DelimitedBlockKind.Open when node.Style == "partintro":
+                writer.WriteStartElement("partintro", DocBookNs);
+                if (node.Id is not null)
+                    writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
+                WriteRoles(writer, node);
+                WriteTitle(writer, node.Title, context);
+                foreach (var child in node.Children)
+                {
+                    if (child is BlockNode block)
+                        RenderBlock(writer, block, context);
+                }
                 writer.WriteEndElement();
                 break;
 
@@ -803,7 +746,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 if (node.Content is not null)
                 {
                     writer.WriteRaw("\n");
-                    writer.WriteRaw(node.Content);
+                    writer.WriteRaw(node.ShownContent);
                     writer.WriteRaw("\n");
                 }
                 break;
@@ -821,7 +764,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
         if (node.Title is not null)
             writer.WriteElementString("title", DocBookNs, node.Title);
-        WriteEquation(writer, node.Content, node.StemType);
+        WriteEquation(writer, node.ShownContent, node.StemType);
         writer.WriteEndElement();
     }
 
@@ -954,6 +897,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
         }
 
         writer.WriteStartElement(isQandA ? "qandaset" : "variablelist", DocBookNs);
+        WriteTitle(writer, node.Title, context);
 
         foreach (var child in node.Children)
         {
@@ -971,11 +915,12 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
     private void RenderHorizontalDescriptionList(XmlWriter writer, DescriptionListNode node, RenderContext context)
     {
-        writer.WriteStartElement("informaltable", DocBookNs);
+        writer.WriteStartElement(node.Title is null ? "informaltable" : "table", DocBookNs);
         writer.WriteAttributeString("colsep", "0");
         writer.WriteAttributeString("frame", "none");
         writer.WriteAttributeString("rowsep", "0");
         writer.WriteAttributeString("tabstyle", "horizontal");
+        WriteTitle(writer, node.Title, context);
 
         writer.WriteStartElement("tgroup", DocBookNs);
         writer.WriteAttributeString("cols", "2");
@@ -1179,6 +1124,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 break;
 
             case StrongInlineNode n:
+                WriteSpanAnchor(writer, n.Id);
                 writer.WriteStartElement("emphasis", DocBookNs);
                 writer.WriteAttributeString("role", "strong");
                 // [.role]*text* / *[.role]text*: asciidoctor wraps inner text in
@@ -1188,13 +1134,16 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 break;
 
             case EmphasisInlineNode n:
+                WriteSpanAnchor(writer, n.Id);
                 writer.WriteStartElement("emphasis", DocBookNs);
                 RenderInlinesMaybeWrappedInPhrase(writer, n.Children, n.Roles, context);
                 writer.WriteEndElement();
                 break;
 
             case MonospaceInlineNode n:
+                WriteSpanAnchor(writer, n.Id);
                 writer.WriteStartElement("literal", DocBookNs);
+                if (n.Roles is { Count: > 0 }) writer.WriteAttributeString("role", string.Join(" ", n.Roles));
                 RenderInlines(writer, n.Children, context);
                 writer.WriteEndElement();
                 break;
@@ -1209,15 +1158,22 @@ public sealed class DocBookRenderer : DocumentRendererBase
             case InlineLinkMacroNode n:
                 writer.WriteStartElement("link", DocBookNs);
                 writer.WriteAttributeString("xl", "href", XLinkNs, n.Url);
-                if (n.Label.Length > 0)
-                    RenderLabelInlines(writer, n.Label, context);
-                else
+                if (n.IsBare || n.Label.Length == 0)
                     writer.WriteString(MaybeHideUriScheme(n.Url, context));
+                else
+                    RenderLabelInlines(writer, n.Label, context);
                 writer.WriteEndElement();
                 break;
 
             case InlineImageNode n:
+                if (n.Link is not null)
+                {
+                    writer.WriteStartElement("link", DocBookNs);
+                    writer.WriteAttributeString("xl", "href", XLinkNs, n.Link);
+                }
                 writer.WriteStartElement("inlinemediaobject", DocBookNs);
+                if (n.Role is not null)
+                    writer.WriteAttributeString("role", n.Role);
                 writer.WriteStartElement("imageobject", DocBookNs);
                 writer.WriteStartElement("imagedata", DocBookNs);
                 writer.WriteAttributeString("fileref", ImageFileRef(n.Target, context));
@@ -1230,6 +1186,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
                     writer.WriteEndElement(); // textobject
                 }
                 writer.WriteEndElement(); // inlinemediaobject
+                if (n.Link is not null)
+                    writer.WriteEndElement(); // link
                 break;
 
             case FootnoteInlineNode n:
@@ -1280,7 +1238,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 // When no explicit label is given, the label defaults to the .xml
                 // path (matches asciidoctor — the rendered DocBook target is .xml).
                 writer.WriteStartElement("link", DocBookNs);
-                var xmlPath = ConvertAdocExtensionToXml(n.Path);
+                var xmlPath = n.OutputPath(".xml");
                 var href = n.Id is not null ? xmlPath + "#" + n.Id : xmlPath;
                 writer.WriteAttributeString("xl", "href", XLinkNs, href);
                 // Parse the label as inlines so backticks become <literal>, etc.
@@ -1304,6 +1262,10 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 writer.WriteEndElement();
                 break;
 
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n:
+                writer.WriteString(n.Content);
+                break;
+
             case PassthroughInlineNode n:
                 writer.WriteRaw(n.Content);
                 break;
@@ -1312,6 +1274,11 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 writer.WriteStartElement("inlineequation", DocBookNs);
                 WriteEquation(writer, n.Content, n.StemType);
                 writer.WriteEndElement();
+                break;
+
+            case HighlightInlineNode n when n.Id is not null || n.Roles is { Count: > 0 }:
+                WriteSpanAnchor(writer, n.Id);
+                RenderInlinesMaybeWrappedInPhrase(writer, n.Children, n.Roles, context);
                 break;
 
             case HighlightInlineNode n:
@@ -1335,6 +1302,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             case InlineAnchorNode n:
                 writer.WriteStartElement("anchor", DocBookNs);
                 writer.WriteAttributeString("xml", "id", XmlNs, n.Id);
+                writer.WriteAttributeString("xreflabel", n.Reftext ?? $"[{n.Id}]");
                 writer.WriteEndElement();
                 break;
 
@@ -1354,19 +1322,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
     {
         if (node.Roles is { Count: > 0 })
             writer.WriteAttributeString("role", string.Join(" ", node.Roles));
-    }
-
-    /// <summary>
-    /// Formats a colspec width to match asciidoctor's "N.NNNN*" output.
-    /// Whole-number widths render as "N*" with no decimal portion.
-    /// Fractional widths render with up to 4 decimal places (trailing zeros stripped).
-    /// </summary>
-    private static string FormatColspecWidth(double width)
-    {
-        if (width == Math.Floor(width))
-            return $"{(int)width}*";
-        // Use invariant culture so the decimal separator is always '.'
-        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.####}*", width);
     }
 
     /// <summary>
@@ -1521,10 +1476,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
     /// </summary>
     private void RenderLabelInlines(XmlWriter writer, string label, RenderContext context)
     {
-        var subs = SubstitutionKind.Quotes |
-                   SubstitutionKind.Replacements |
-                   SubstitutionKind.PostReplacements;
-        var inlines = AdocNet.Parser.InlineParser.Parse(label, subs, context.Document.Attributes);
+        var inlines = AdocNet.Parser.InlineParser.ParseLabel(label, context.Document.Attributes);
         RenderInlines(writer, inlines, context);
     }
 
@@ -1551,25 +1503,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
     /// </summary>
     private void RenderSourceBlockWithCallouts(XmlWriter writer, DelimitedBlockNode node, RenderContext context)
     {
-        _calloutGroupCounter++;
-        var groupId = _calloutGroupCounter;
         var callouts = node.Callouts!;
-
-        // Build a map: lineNumber → list of callout entries for that line
-        var lineCallouts = new Dictionary<int, List<CalloutEntry>>();
-        foreach (var c in callouts)
-        {
-            if (c.LineNumber >= 0)
-            {
-                if (!lineCallouts.TryGetValue(c.LineNumber, out var list))
-                {
-                    list = [];
-                    lineCallouts[c.LineNumber] = list;
-                }
-                list.Add(c);
-            }
-        }
-
+        var lineCallouts = node.CalloutsByLine();
         var elementName = node.Language is not null ? "programlisting" : "screen";
 
         // Pre-scan whether any line actually has a callout marker. Asciidoctor only
@@ -1577,13 +1512,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
         // source content has real callout markers. Without them (e.g. include macro
         // stubbed for conformance testing), we still emit the calloutlist but with
         // empty arearefs and no linenumbering attribute.
-        var content = node.Content ?? "";
-        var lines = content.Split('\n');
-        bool hasCalloutMarkers = false;
-        for (int i = 0; i < lines.Length; i++)
-        {
-            if (lineCallouts.ContainsKey(i)) { hasCalloutMarkers = true; break; }
-        }
+        var lines = node.ShownContent.Split('\n');
+        bool hasCalloutMarkers = lineCallouts.Count > 0;
 
         if (node.Title is not null)
         {
@@ -1607,15 +1537,17 @@ public sealed class DocBookRenderer : DocumentRendererBase
         for (int i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
-            if (lineCallouts.TryGetValue(i, out var entries))
+            if (lineCallouts[i].FirstOrDefault() is { } first)
             {
-                // Strip trailing comment-only text (e.g. "//") before inserting <co>
-                var trimmedLine = StripTrailingCommentMarker(line);
-                writer.WriteString(trimmedLine);
-                foreach (var entry in entries)
+                var (text, space) = first.WithoutCommentSign(line);
+                writer.WriteString(text);
+                foreach (var entry in lineCallouts[i])
                 {
+                    writer.WriteString(entry == first ? space : entry.Space);
                     writer.WriteStartElement("co", DocBookNs);
-                    writer.WriteAttributeString("xml", "id", XmlNs, $"CO{groupId}-{entry.Number}");
+                    var id = $"CO{_calloutGroup}-{++_calloutCount}";
+                    _calloutIds[entry.Number] = _calloutIds.TryGetValue(entry.Number, out var ids) ? ids + " " + id : id;
+                    writer.WriteAttributeString("xml", "id", XmlNs, id);
                     writer.WriteEndElement();
                 }
             }
@@ -1643,36 +1575,32 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteStartElement("calloutlist", DocBookNs);
             foreach (var entry in entriesWithText)
             {
-                writer.WriteStartElement("callout", DocBookNs);
-                // arearefs only refers to <co> ids that were actually emitted in the
-                // listing. When the source has no callout markers (e.g. include macro
-                // was stripped), arearefs stays empty — Asciidoctor's behaviour.
-                writer.WriteAttributeString("arearefs",
-                    hasCalloutMarkers ? $"CO{groupId}-{entry.Number}" : "");
-                writer.WriteStartElement("para", DocBookNs);
-                if (entry.Inlines.Count > 0)
-                    RenderInlines(writer, entry.Inlines, context);
-                else
-                    writer.WriteString(entry.Text);
-                writer.WriteEndElement(); // para
+                WriteCallout(writer, entry.Number, entry.Inlines, entry.Text, context);
                 writer.WriteEndElement(); // callout
             }
+            EndCalloutList();
             writer.WriteEndElement(); // calloutlist
         }
     }
 
-    /// <summary>
-    /// Strips trailing comment-only markers (e.g. "//" or "#") from a source line
-    /// where callout markers were previously attached.
-    /// </summary>
-    private static string StripTrailingCommentMarker(string line)
+    /// <summary>Opens a <c>&lt;callout&gt;</c> and writes its text. It names the markers of its number, if there are any.</summary>
+    private void WriteCallout(XmlWriter writer, int number, IReadOnlyList<InlineNode> inlines, string text, RenderContext context)
     {
-        var trimmed = line.TrimEnd();
-        if (trimmed.EndsWith("//", StringComparison.Ordinal))
-            return trimmed[..^2];
-        if (trimmed.EndsWith('#'))
-            return trimmed[..^1];
-        return line;
+        writer.WriteStartElement("callout", DocBookNs);
+        writer.WriteAttributeString("arearefs", _calloutIds.GetValueOrDefault(number, ""));
+        writer.WriteStartElement("para", DocBookNs);
+        if (inlines.Count > 0)
+            RenderInlines(writer, inlines, context);
+        else
+            writer.WriteString(text);
+        writer.WriteEndElement(); // para
+    }
+
+    private void EndCalloutList()
+    {
+        _calloutGroup++;
+        _calloutCount = 0;
+        _calloutIds.Clear();
     }
 
     /// <summary>
@@ -1706,7 +1634,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
         // When unwrapped (no title), roles attach to the inner element directly.
         if (node.Title is null)
             WriteRoles(writer, node);
-        writer.WriteString(node.Content ?? "");
+        writer.WriteString(node.ShownContent);
         writer.WriteEndElement();
 
         if (node.Title is not null)
@@ -1776,6 +1704,14 @@ public sealed class DocBookRenderer : DocumentRendererBase
         }
     }
 
+    private static void WriteSpanAnchor(XmlWriter writer, string? id)
+    {
+        if (id is null) return;
+        writer.WriteStartElement("anchor", DocBookNs);
+        writer.WriteAttributeString("xml", "id", XmlNs, id);
+        writer.WriteEndElement();
+    }
+
     /// <summary>
     /// Renders inline children, optionally wrapping them in a &lt;phrase role="..."&gt;
     /// element when one or more roles are set on the parent (asciidoctor parity for
@@ -1796,18 +1732,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
         {
             RenderInlines(writer, children, context);
         }
-    }
-
-    /// <summary>
-    /// Replaces a trailing `.adoc` extension with `.xml` for inter-document
-    /// xref hrefs (asciidoctor convention: source is .adoc, rendered DocBook
-    /// target is .xml). Leaves the path unchanged if there's no .adoc suffix.
-    /// </summary>
-    private static string ConvertAdocExtensionToXml(string path)
-    {
-        if (path.EndsWith(".adoc", StringComparison.Ordinal))
-            return path[..^5] + ".xml";
-        return path;
     }
 
     /// <summary>

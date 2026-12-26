@@ -22,6 +22,9 @@ internal sealed class EmitContext
 
     public EmitOptions Options { get; }
 
+    /// <summary>True inside a footnote, where a <c>]</c> of the text would end it.</summary>
+    public bool InFootnote { get; set; }
+
     /// <summary>
     /// Lazy: built only when the source-anchored fast path is enabled AND
     /// at least one node actually has a populated <see cref="SourceRange"/>.

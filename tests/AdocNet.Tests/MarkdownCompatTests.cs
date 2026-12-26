@@ -256,13 +256,13 @@ public class MarkdownCompatTests
     }
 
     [Test]
-    public void Blockquote_ends_at_non_gt_line()
+    public void Blockquote_takes_the_whole_paragraph()
     {
-        var result = BlockParser.Parse("> Quoted.\nNon-quoted.");
-        Assert.That(result.Document.Children, Has.Count.EqualTo(2));
+        var result = BlockParser.Parse("> Quoted.\nAlso quoted.");
+        Assert.That(result.Document.Children, Has.Count.EqualTo(1));
         var block = (DelimitedBlockNode)result.Document.Children[0];
         Assert.That(block.BlockKind, Is.EqualTo(DelimitedBlockKind.Quote));
-        Assert.That(result.Document.Children[1], Is.InstanceOf<ParagraphNode>());
+        Assert.That(((ParagraphNode)block.Children[0]).Text, Is.EqualTo("Quoted.\nAlso quoted."));
     }
 
     [Test]

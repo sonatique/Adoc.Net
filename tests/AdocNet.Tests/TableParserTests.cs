@@ -162,15 +162,46 @@ public class TableParserTests
     // ── Edge cases ───────────────────────────────────────────────────────
 
     [Test]
-    public void Uneven_rows_are_accepted()
+    public void A_row_has_the_cells_of_the_first_and_the_rest_is_dropped()
     {
-        // First row has 2 cells, second has 3 — both accepted.
         var result = BlockParser.Parse("|===\n|A |B\n|C |D |E\n|===");
 
         var table = (TableNode)result.Document.Children[0];
         Assert.That(table.Children, Has.Count.EqualTo(2));
         Assert.That(((TableRowNode)table.Children[0]).Children, Has.Count.EqualTo(2));
-        Assert.That(((TableRowNode)table.Children[1]).Children, Has.Count.EqualTo(3));
+        Assert.That(((TableRowNode)table.Children[1]).Children, Has.Count.EqualTo(2));
+        Assert.That(result.Diagnostics.Single().Message, Does.Contain("expected 2 cell(s) but found 1"));
+    }
+
+    [Test]
+    public void A_row_wider_than_the_table_is_dropped_with_a_warning()
+    {
+        var result = BlockParser.Parse("[cols=2]\n|===\n|a |b\n|c 2+|d\n|e |f\n|===");
+
+        var table = (TableNode)result.Document.Children[0];
+        Assert.That(table.Children.SelectMany(r => r.Children).Cast<TableCellNode>().Select(c => c.Text), Is.EqualTo(new[] { "a", "b", "e", "f" }));
+        Assert.That(result.Diagnostics.Single().Range.Start.Line, Is.EqualTo(4));
+    }
+
+    [TestCase(",===\na, \"b \"\"c\"\" \"\n,===", "a@2:1-2:1/b \"c\"@2:5-2:11")]
+    [TestCase(",===\n\"a\nb\",c\n,===", "a\nb@2:2-3:1/c@3:4-3:4")]
+    [TestCase("[cols=\"1l,1a\"]\n|===\n|  a\n  b\n|\n  c\n\n|===", "  a\n  b@3:2-4:3/  c@6:1-6:3")]
+    [TestCase("|===\n|\n  a\n\n2*| b\n|===", "a@3:3-3:3/b@5:5-5:5/b@5:5-5:5")]
+    [TestCase(",===\na\n\u00a0\n,===", "a@2:1-2:1/\u00a0@3:1-3:1")]
+    public void A_cell_knows_the_place_of_its_text(string source, string expected)
+    {
+        var cells = ((TableNode)BlockParser.Parse(source).Document.Children[0]).Children.SelectMany(r => r.Children).Cast<TableCellNode>();
+        Assert.That(string.Join("/", cells.Select(c => $"{c.Text}@{c.Source.Start.Line}:{c.Source.Start.Column}-{c.Source.End.Line}:{c.Source.End.Column}")), Is.EqualTo(expected));
+    }
+
+    [Test, CancelAfter(20_000)]
+    public void Repeats_and_long_quotes_do_not_exhaust_memory_or_time()
+    {
+        var repeats = BlockParser.Parse("|===\n" + string.Concat(Enumerable.Repeat("999999999*|a\n", 2000)) + "|===");
+        Assert.That(repeats.Document.Children.OfType<TableNode>().Single().Children, Has.Count.LessThan(200_000));
+
+        var quotes = BlockParser.Parse(",===\n\"" + string.Concat(Enumerable.Repeat(",\n\n", 200_000)) + "\"\n,===");
+        Assert.That(quotes.Document.Children.OfType<TableNode>().Single().Children, Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -193,24 +224,24 @@ public class TableParserTests
     }
 
     [Test]
-    public void Unclosed_table_produces_warning_and_paragraph()
+    public void Unclosed_table_produces_warning_and_takes_the_rest()
     {
         var result = BlockParser.Parse("|===\n|A |B\n|C |D");
 
         Assert.That(result.Diagnostics, Has.Count.GreaterThanOrEqualTo(1));
         Assert.That(result.Diagnostics[0].Severity, Is.EqualTo(DiagnosticSeverity.Warning));
-        // The |=== line becomes paragraph text when unclosed.
-        Assert.That(result.Document.Children.OfType<ParagraphNode>().Count(), Is.GreaterThanOrEqualTo(1));
+        var table = (TableNode)result.Document.Children.Single();
+        Assert.That(table.Children, Has.Count.EqualTo(2));
     }
 
     [Test]
-    public void Stray_pipe_equals_line_is_paragraph_when_no_closing()
+    public void Stray_pipe_equals_line_is_an_empty_table()
     {
         var result = BlockParser.Parse("|===");
 
         Assert.That(result.Diagnostics, Has.Count.GreaterThanOrEqualTo(1));
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        Assert.That(result.Document.Children[0], Is.InstanceOf<ParagraphNode>());
+        Assert.That(result.Document.Children[0], Is.InstanceOf<TableNode>());
     }
 
     [Test]
@@ -448,12 +479,12 @@ public class TableParserTests
     }
 
     [Test]
-    public void Frame_topbot_rendered_as_class()
+    public void Frame_topbot_rendered_as_ends()
     {
         var adoc = "[frame=topbot]\n|===\n|A |B\n|===";
         var result = BlockParser.Parse(adoc);
         var html = new HtmlRenderer().RenderToString(result.Document);
-        Assert.That(html, Does.Contain("frame-topbot"));
+        Assert.That(html, Does.Contain("frame-ends"));
     }
 
     [Test]
@@ -1138,7 +1169,7 @@ public class TableParserTests
     [TestCase("| x 0+| f | g", "x/f/g")]
     [TestCase("| x 2.+| f | g", "x/f 2x1")]
     [TestCase("| x .+| f | g", "x .+/f/g")]
-    [TestCase("| x 99999999999999999999+| f", "x/f 1000x1")]
+    [TestCase("| x 99999999999999999999+| f", "")] // wider than the table
     [TestCase("| x d| f | g", "x/f/g")]
     [TestCase("| x z| f | g", "x/f/g")]
     [TestCase(" e| f | g | h", "f Emphasis/g/h")]
@@ -1163,6 +1194,17 @@ public class TableParserTests
                 c.ColSpan > 1 || c.RowSpan > 1 ? $"{c.ColSpan}x{c.RowSpan}" : null,
             }.Where(p => p is not null)));
         Assert.That(string.Join("/", cells), Is.EqualTo(expected));
+    }
+
+    [TestCase("|===\n|a |\n\n|b |c\n|===", "2:2 2:5 4:2 4:5")]
+    [TestCase("[cols=\"1,1\"]\n|===\n|a\n|\n|===", "3:2 4:2")]
+    [TestCase("[cols=\"1,a\"]\n|===\n|a |\n|b |\nc\n|===", "3:2 3:5 4:2 5:1")]
+    [TestCase("[format=csv]\n|===\na,\nb,c\n|===", "3:1 3:3 4:1 4:3")]
+    public void An_empty_cell_at_the_end_of_a_line_has_its_place_there(string input, string expected)
+    {
+        var table = BlockParser.Parse(input).Document.Children.OfType<TableNode>().Single();
+
+        Assert.That(string.Join(" ", table.Children.SelectMany(r => r.Children).Select(c => c.Source.Start)), Is.EqualTo(expected));
     }
 
     [Test]

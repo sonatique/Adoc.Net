@@ -6,6 +6,7 @@ internal static class ListEmitter
 {
     public static void Emit(ListNode list, EmitContext ctx)
     {
+        DelimitedBlockEmitter.EmitTitle(list.Title, ctx);
         BlockAttributesEmitter.Emit(list, ctx);
 
         // Asciidoctor uses [arabic], [loweralpha], etc. and start=N to control
@@ -39,8 +40,11 @@ internal static class ListEmitter
             : '.';
 
         // Marker line: marker × depth + space + item text.
-        for (int i = 0; i < depth; i++)
-            ctx.Output.Append(marker);
+        if (kind == ListKind.Callout)
+            ctx.Output.Append("<.>");
+        else
+            for (int i = 0; i < depth; i++)
+                ctx.Output.Append(marker);
         ctx.Output.Append(' ');
 
         // Optional checklist prefix.
@@ -70,6 +74,7 @@ internal static class ListEmitter
                 // its attribute line goes immediately above its first item;
                 // without it a `[loweralpha]` sub-list would re-parse as a
                 // plain arabic one.
+                DelimitedBlockEmitter.EmitTitle(subList.Title, ctx);
                 EmitListMetaAttributes(subList, ctx);
                 EmitItems(subList, ctx, depth + 1);
             }
@@ -86,14 +91,16 @@ internal static class ListEmitter
     {
         bool hasStart = list.Start is not null;
         bool hasStyle = !string.IsNullOrEmpty(list.ListStyle);
-        if (!hasStart && !hasStyle) return;
+        if (!hasStart && !hasStyle && !list.IsReversed) return;
 
         ctx.Output.Append('[');
         if (hasStyle)
             ctx.Output.Append(list.ListStyle);
+        if (list.IsReversed)
+            ctx.Output.Append("%reversed");
         if (hasStart)
         {
-            if (hasStyle) ctx.Output.Append(", ");
+            if (hasStyle || list.IsReversed) ctx.Output.Append(", ");
             ctx.Output.Append("start=");
             ctx.Output.Append(list.Start!.Value);
         }
@@ -102,6 +109,7 @@ internal static class ListEmitter
 
     public static void EmitDescription(DescriptionListNode list, EmitContext ctx)
     {
+        DelimitedBlockEmitter.EmitTitle(list.Title, ctx);
         BlockAttributesEmitter.Emit(list, ctx);
 
         if (!string.IsNullOrEmpty(list.Style))

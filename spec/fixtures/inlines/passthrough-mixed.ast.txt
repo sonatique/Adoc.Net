@@ -4,7 +4,7 @@ Document
     InlineStrong
       InlineText Value="bold"
     InlineText Value=" and "
-    InlinePassthrough Content="passthrough"
+    InlinePassthrough Content="passthrough" Substitutions="Verbatim"
     InlineText Value=" and "
     InlinePassthrough Content="<br>"
     InlineText Value=" text."

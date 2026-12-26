@@ -9,7 +9,7 @@ namespace AdocNet.Importers.Docx;
 /// Neutralises literal text so that re-parsing the emitted AsciiDoc yields
 /// exactly the characters that were in the Word document.
 /// <para>
-/// Two mechanisms are used, because AsciiDoc's backslash escape does not cover
+/// Three mechanisms are used, because AsciiDoc's backslash escape does not cover
 /// every substitution class:
 /// </para>
 /// <list type="bullet">
@@ -23,6 +23,8 @@ namespace AdocNet.Importers.Docx;
 ///     containing <c>&lt;</c>, <c>&gt;</c> or <c>&amp;</c> is wrapped only up
 ///     to the last such character, leaving it outside where it still gets
 ///     encoded.</description></item>
+///   <item><description><b>The <c>{plus}</c> attribute</b> for two or more plus signs,
+///     which open and close a passthrough themselves.</description></item>
 /// </list>
 /// <para>
 /// Neutralisation is match-driven: nothing is escaped unless a substitution
@@ -42,6 +44,9 @@ internal static class AsciidocText
 
         /// <summary>Wrap the span in an inline passthrough.</summary>
         Passthrough,
+
+        /// <summary>Write each plus sign of the span as <c>{plus}</c>.</summary>
+        Attribute,
     }
 
     private static readonly (Regex Pattern, Neutralisation Mode)[] InlinePatterns =
@@ -89,6 +94,9 @@ internal static class AsciidocText
         (new Regex(@"(?:^|(?<=\s))(?<esc>-{2,})(?=\s|$)", Opts), Neutralisation.Passthrough),
         (new Regex(@"(?<esc>-{4,})", Opts), Neutralisation.Passthrough),
         (new Regex(@"(?<=\w)(?<esc>')(?=\w)", Opts), Neutralisation.Passthrough),
+
+        // "C++ and C++" is a passthrough around " and C", and so is "C++" with a wrapped text after it.
+        (new Regex(@"(?<esc>\+{2,})", Opts), Neutralisation.Attribute),
     };
 
     // Markers that would turn the text of a block into a different block if
@@ -114,7 +122,7 @@ internal static class AsciidocText
         new(@"^(?<esc>\+)$", Opts | RegexOptions.Multiline),
         new(@"^(?<esc><<<)", Opts | RegexOptions.Multiline),
         new(@"^(?<esc>''')", Opts | RegexOptions.Multiline),
-        new(@"^(?<esc>[.\-=_*/]{4,})$", Opts | RegexOptions.Multiline),
+        new(@"^(?<esc>[.\-=_*/]{3,})$", Opts | RegexOptions.Multiline),
         new(@"^\S+(?<esc>::)(?=\s|$)", Opts | RegexOptions.Multiline),
     };
 
@@ -174,6 +182,11 @@ internal static class AsciidocText
             var span = spans[i];
             if (span.Start < position) continue;
             sb.Append(text, position, span.Start - position);
+            if (span.Mode == Neutralisation.Attribute)
+            {
+                for (position = span.Start; position < span.End; position++) sb.Append("{plus}");
+                continue;
+            }
 
             // A backslash stops the one construct it stands before. Where another span starts
             // inside this one (a macro in a bold pair, a dash in a URL, the single-star reading
@@ -222,6 +235,15 @@ internal static class AsciidocText
     }
 
     private static bool IsSpecial(char c) => c == '<' || c == '>' || c == '&';
+
+    /// <summary>
+    /// The text of a link. One with an equals sign, or in <c>mailto:</c> with a comma, would be read as an
+    /// attribute list, so it stands in quotes.
+    /// </summary>
+    public static string LinkText(string text, bool isMailto = false)
+        => text.Contains('=') || isMailto && text.Contains(',')
+            ? "\"" + text.Replace("\"", "\\\"") + "\""
+            : text;
 
     /// <summary>
     /// Turns arbitrary text into an AsciiDoc id: lowercase, non-alphanumerics

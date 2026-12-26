@@ -54,7 +54,7 @@ public sealed class EpubRenderer : DocumentRendererBase
             ? Slugify(doc.Title)
             : $"urn:adocnet:{Guid.Empty}";
 
-        bool sectnumsEnabled = doc.Attributes.ContainsKey("sectnums");
+        var sectionNumbers = new SectionNumbers(doc);
         bool isBookDoctype = doc.Attributes.TryGetValue("doctype", out var dt) && dt == "book";
 
         // Build chapters and TOC entries together. For book doctype: one chapter per top-level
@@ -68,11 +68,11 @@ public sealed class EpubRenderer : DocumentRendererBase
             epubOptions?.SafeMode ?? SafeMode.Safe);
         if (isBookDoctype)
         {
-            BuildBookChapters(doc, sectnumsEnabled, chapters, tocEntries, context.Options.StemRenderer, images);
+            BuildBookChapters(doc, sectionNumbers, chapters, tocEntries, context.Options.StemRenderer, images);
         }
         else
         {
-            BuildArticleChapter(doc, identifier, sectnumsEnabled, chapters, tocEntries, context.Options.StemRenderer, images);
+            BuildArticleChapter(doc, identifier, sectionNumbers, chapters, tocEntries, context.Options.StemRenderer, images);
         }
 
         var archive = new EpubArchive();
@@ -141,14 +141,14 @@ public sealed class EpubRenderer : DocumentRendererBase
         return (fullTitle.Substring(0, idx), fullTitle.Substring(idx + 2));
     }
 
-    private static void BuildArticleChapter(DocumentNode doc, string identifier, bool sectnumsEnabled,
+    private static void BuildArticleChapter(DocumentNode doc, string identifier, SectionNumbers sectionNumbers,
         List<Chapter> chapters, List<TocEntry> tocEntries, IStemRenderer? stemRenderer, EpubImages images)
     {
         // EpubChapterRenderer emits asciidoctor-epub3's semantic-HTML5 chapter
         // body (section/aside/figure with role-like classes) — different from
         // HtmlRenderer's div-wrapped output, but matching the structure that
         // the bundled epub3.css targets.
-        var chapterRenderer = new EpubChapterRenderer(doc, stemRenderer, images);
+        var chapterRenderer = new EpubChapterRenderer(doc, sectionNumbers, stemRenderer, images);
         var htmlContent = chapterRenderer.RenderBody(doc.Children);
         // Use the slug-based identifier as the chapter filename when a title exists; fall back
         // to a stable "_content.xhtml" otherwise (urn-based names produce illegal filenames).
@@ -164,9 +164,7 @@ public sealed class EpubRenderer : DocumentRendererBase
             if (child is not SectionNode section) continue;
             counter++;
             var id = section.Id ?? $"_section_{counter}";
-            var entryTitle = sectnumsEnabled && !section.IsDiscrete
-                ? $"{counter}. {section.Title}"
-                : section.Title;
+            var entryTitle = sectionNumbers.Before(section) + section.Title;
             tocEntries.Add(new TocEntry(chapterFile, id, entryTitle));
         }
     }
@@ -176,7 +174,7 @@ public sealed class EpubRenderer : DocumentRendererBase
     /// attributes are copied onto a synthetic single-section DocumentNode so the chapter renders
     /// with the same context (sectnums, etc.) as the original.
     /// </summary>
-    private static void BuildBookChapters(DocumentNode doc, bool sectnumsEnabled,
+    private static void BuildBookChapters(DocumentNode doc, SectionNumbers sectionNumbers,
         List<Chapter> chapters, List<TocEntry> tocEntries, IStemRenderer? stemRenderer, EpubImages images)
     {
         int counter = 0;
@@ -188,7 +186,7 @@ public sealed class EpubRenderer : DocumentRendererBase
         var preamble = doc.Children.Where(c => c is not SectionNode).ToList();
         if (preamble.Count > 0 && doc.Children.Any(c => c is SectionNode))
         {
-            var html = new EpubChapterRenderer(doc, stemRenderer, images, footnotes).RenderBody(preamble);
+            var html = new EpubChapterRenderer(doc, sectionNumbers, stemRenderer, images, footnotes).RenderBody(preamble);
             if (html.Length > 0)
                 chapters.Add(new Chapter(ChapterFileName(doc.Title ?? "preamble", 0, usedFiles), doc.Title ?? "Preamble", html, author));
         }
@@ -198,9 +196,7 @@ public sealed class EpubRenderer : DocumentRendererBase
             if (child is not SectionNode section) continue;
             counter++;
             var id = section.Id ?? $"_section_{counter}";
-            var entryTitle = sectnumsEnabled && !section.IsDiscrete
-                ? $"{counter}. {section.Title}"
-                : section.Title;
+            var entryTitle = sectionNumbers.Before(section) + section.Title;
 
             // Synthesize a single-section DocumentNode preserving doc-level attributes
             var synth = new DocumentNode { Title = section.Title };
@@ -208,7 +204,7 @@ public sealed class EpubRenderer : DocumentRendererBase
             synth.AddChild(section);
 
             var chapterFile = ChapterFileName(section.Title, counter, usedFiles);
-            var html = new EpubChapterRenderer(synth, stemRenderer, images, footnotes).RenderBody(synth.Children);
+            var html = new EpubChapterRenderer(synth, sectionNumbers, stemRenderer, images, footnotes).RenderBody(synth.Children);
             chapters.Add(new Chapter(chapterFile, section.Title, html, author));
             tocEntries.Add(new TocEntry(chapterFile, id, entryTitle));
         }
@@ -216,7 +212,7 @@ public sealed class EpubRenderer : DocumentRendererBase
         // Edge case: no top-level sections → emit a stub chapter so the EPUB has a spine entry.
         if (chapters.Count == 0)
         {
-            var chapterRenderer = new EpubChapterRenderer(doc, stemRenderer, images);
+            var chapterRenderer = new EpubChapterRenderer(doc, sectionNumbers, stemRenderer, images);
             var html = chapterRenderer.RenderBody(doc.Children);
             var stubName = $"{Slugify(doc.Title ?? "content")}.xhtml";
             var chapterAuthor = doc.Attributes.TryGetValue("author", out var stubAuth) && !string.IsNullOrWhiteSpace(stubAuth) ? stubAuth : null;

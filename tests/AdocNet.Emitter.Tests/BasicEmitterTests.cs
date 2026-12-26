@@ -42,6 +42,25 @@ public class BasicEmitterTests
             "Source-anchored emit must reproduce the original source byte-for-byte for any node with a populated SourceRange.");
     }
 
+    [TestCase("----\na // <1>\nb <1> <2>\n----\n<1> One\n<2> Two")]
+    [TestCase("----\na <1>\n----\n<1> One\n+\nMore.")]
+    [TestCase("----\na#<2><.>\nb   <!--1-->\n----\n<1> One\n<2> Two")]
+    [TestCase("Text.\n\n[.role]\n<.> One\n<.> Two")]
+    public void Callouts_round_trip(string source) => AssertRoundTrip(source);
+
+    [TestCase(".Title\nText.")]
+    [TestCase(".Title\n* one\n.Nested title\n[square]\n** two")]
+    [TestCase(".Title\n[qanda]\nQuestion:: Answer")]
+    [TestCase("* one\n+\n.Title\nText.")]
+    [TestCase(".Title\n[%collapsible%open]\n====\nText.\n====")]
+    [TestCase("[caption=\"Plate \\\"A\\\". \"]\n.Title\n|===\n|a\n|===")]
+    public void Titles_round_trip(string source)
+    {
+        AssertRoundTrip(source);
+        AssertSourceAnchoredByteIdentical(source);
+        Assert.That(ParseAndEmit(source), Does.Contain(".Title\n"));
+    }
+
     // ── From-AST round-trip — foundation nodes ────────────────────────────
 
     [Test]
@@ -92,6 +111,14 @@ public class BasicEmitterTests
     public void Inline_monospace_round_trips()
     {
         AssertRoundTrip("A `mono` word.");
+    }
+
+    [Test]
+    public void Ids_and_roles_round_trip()
+    {
+        const string source = "[#i.r]*a* [#j]_b_ [.r]`c` [#k]#d#";
+        AssertRoundTrip(source);
+        Assert.That(ParseAndEmit(source), Does.Contain(source));
     }
 
     [Test]

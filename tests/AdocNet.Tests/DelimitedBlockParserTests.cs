@@ -114,13 +114,12 @@ public class DelimitedBlockParserTests
     }
 
     [Test]
-    public void Block_title_separated_by_blank_line_is_not_applied()
+    public void Block_title_separated_by_blank_line_is_applied()
     {
-        // Blank line between .Title and block cancels the title.
         var result = BlockParser.Parse(".Title\n\n----\ncode\n----");
 
         var block = (DelimitedBlockNode)result.Document.Children[0];
-        Assert.That(block.Title, Is.Null);
+        Assert.That(block.Title, Is.EqualTo("Title"));
     }
 
     // ── Example blocks ──────────────────────────────────────────────────────────
@@ -198,27 +197,24 @@ public class DelimitedBlockParserTests
     }
 
     [Test]
-    public void Three_dash_delimiter_is_a_paragraph()
+    public void Three_dashes_are_a_break()
     {
-        // "---" (3 dashes) must not trigger block parsing.
         var result = BlockParser.Parse("---");
 
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        Assert.That(result.Document.Children[0], Is.InstanceOf<ParagraphNode>());
+        Assert.That(result.Document.Children[0], Is.InstanceOf<ThematicBreakNode>());
         Assert.That(result.Diagnostics, Is.Empty);
     }
 
     [Test]
-    public void Source_attribute_not_followed_by_listing_delimiter_does_not_crash()
+    public void Source_attribute_above_a_paragraph_makes_it_a_source_block()
     {
-        // [source] followed by non----- content: hasPendingSource flag is cleared
-        // by the paragraph fallthrough, leaving just a paragraph.
         var result = BlockParser.Parse("[source]\nThis is just text.");
 
-        Assert.DoesNotThrow(() => BlockParser.Parse("[source]\nThis is just text."));
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        Assert.That(result.Document.Children[0], Is.InstanceOf<ParagraphNode>());
-        Assert.That(((ParagraphNode)result.Document.Children[0]).Text, Is.EqualTo("This is just text."));
+        var block = (DelimitedBlockNode)result.Document.Children[0];
+        Assert.That(block.BlockKind, Is.EqualTo(DelimitedBlockKind.Source));
+        Assert.That(block.Content, Is.EqualTo("This is just text."));
     }
 
     [Test]
@@ -454,12 +450,12 @@ public class DelimitedBlockParserTests
     }
 
     [Test]
-    public void Unknown_style_line_inside_a_paragraph_stays_text()
+    public void Attribute_line_ends_a_paragraph_whatever_its_style()
     {
         var doc = BlockParser.Parse("first line\n[foo]").Document;
 
-        var paragraph = (ParagraphNode)doc.Children[0];
-        Assert.That(((TextInlineNode)paragraph.Inlines[0]).Value, Does.Contain("[foo]"));
+        Assert.That(doc.Children, Has.Count.EqualTo(1));
+        Assert.That(((ParagraphNode)doc.Children[0]).Text, Is.EqualTo("first line"));
     }
 
     [Test]
