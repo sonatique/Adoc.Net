@@ -1349,6 +1349,10 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 writer.WriteEndElement();
                 break;
 
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n:
+                writer.WriteString(n.Content);
+                break;
+
             case PassthroughInlineNode n:
                 writer.WriteRaw(n.Content);
                 break;
@@ -1571,10 +1575,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
     /// </summary>
     private void RenderLabelInlines(XmlWriter writer, string label, RenderContext context)
     {
-        var subs = SubstitutionKind.Quotes |
-                   SubstitutionKind.Replacements |
-                   SubstitutionKind.PostReplacements;
-        var inlines = AdocNet.Parser.InlineParser.Parse(label, subs, context.Document.Attributes);
+        var inlines = AdocNet.Parser.InlineParser.ParseLabel(label, context.Document.Attributes);
         RenderInlines(writer, inlines, context);
     }
 

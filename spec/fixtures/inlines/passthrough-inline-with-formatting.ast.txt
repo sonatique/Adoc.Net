@@ -1,5 +1,5 @@
 Document
   Paragraph
     InlineText Value="This "
-    InlinePassthrough Content="*not bold*"
+    InlinePassthrough Content="*not bold*" Substitutions="Verbatim"
     InlineText Value=" stays literal."

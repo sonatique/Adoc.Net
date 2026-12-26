@@ -20,9 +20,10 @@ internal static class ReplacementsProcessor
     /// <param name="typography">Replace dashes, dots and apostrophes.</param>
     /// <param name="startsText">Nothing stands before the run, so <c>"-- "</c> can begin it.</param>
     /// <param name="endsText">Nothing stands after the run, so <c>" --"</c> can end it.</param>
+    /// <param name="references">False to leave character references alone: the text is markup.</param>
     /// <param name="escapesOnly">Only take the backslashes out: for the target of a link, which is no prose.</param>
     public static string Apply(string text, bool symbols = true, bool typography = false,
-        bool startsText = false, bool endsText = false, bool escapesOnly = false)
+        bool startsText = false, bool endsText = false, bool references = true, bool escapesOnly = false)
     {
         StringBuilder? sb = null;
         int done = 0; // the text before this is in sb
@@ -32,7 +33,7 @@ internal static class ReplacementsProcessor
             bool escaped = i > done && text[i - 1] == '\\';
             int before = escaped ? i - 2 : i - 1;
             string? with = null;
-            int length = symbols ? Symbol(text, i, out with) : 0;
+            int length = symbols && (references || text[i] != '&') ? Symbol(text, i, out with) : 0;
             if (length == 0 && typography)
                 length = Typography(text, i, before, escaped, before >= done || startsText && before < 0, endsText, out with);
 

@@ -115,19 +115,7 @@ public sealed partial class HtmlRenderer
                 }
                 else
                 {
-                    // Parse formatting + typographic substitutions (smart quotes,
-                    // replacements). Skip Macros to avoid recursion — macros inside
-                    // labels would re-enter link parsing and cause infinite recursion.
-                    // Asciidoctor parity: link labels get the full text-substitution
-                    // pipeline minus Macros, so contractions like "table's" render
-                    // as "table’s" with curly apostrophe.
-                    var labelSubs = SubstitutionKind.Quotes |
-                                    SubstitutionKind.Replacements |
-                                    SubstitutionKind.PostReplacements;
-                    if (state.DocumentAttributes.ContainsKey("smartquotes")
-                        && state.DocumentAttributes.TryGetValue("smartquotes", out var sq) && sq.StartsWith("!", StringComparison.Ordinal))
-                        labelSubs &= ~SubstitutionKind.PostReplacements;
-                    var labelInlines = InlineParser.Parse(linkMacro.Label!, labelSubs, state.DocumentAttributes);
+                    var labelInlines = InlineParser.ParseLabel(linkMacro.Label!, state.DocumentAttributes);
                     RenderInlines(sb, labelInlines, linkMacro.Label!, footnotes, state);
                 }
                 sb.Append("</a>");
@@ -167,6 +155,10 @@ public sealed partial class HtmlRenderer
                 sb.Append("</sub>");
                 break;
 
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } literal:
+                EscapeTo(sb, literal.Content);
+                break;
+
             case PassthroughInlineNode passthrough:
                 sb.Append(passthrough.Content);
                 break;
@@ -187,7 +179,7 @@ public sealed partial class HtmlRenderer
                 sb.Append("\">");
                 if (xref.Label is not null)
                 {
-                    var xrefLabelInlines = InlineParser.Parse(xref.Label, SubstitutionKind.Quotes, state.DocumentAttributes);
+                    var xrefLabelInlines = InlineParser.ParseLabel(xref.Label, state.DocumentAttributes);
                     RenderInlines(sb, xrefLabelInlines, xref.Label, footnotes, state);
                 }
                 else
@@ -241,14 +233,7 @@ public sealed partial class HtmlRenderer
                     sb.Append("\">");
                     if (interXref.Label is not null)
                     {
-                        // Apply typographic substitutions to the label so contractions
-                        // ("table's") render with curly apostrophe (asciidoctor parity).
-                        var ixSubs = SubstitutionKind.Quotes |
-                                     SubstitutionKind.Replacements |
-                                     SubstitutionKind.PostReplacements;
-                        if (state.DocumentAttributes.TryGetValue("smartquotes", out var sq2) && sq2.StartsWith("!", StringComparison.Ordinal))
-                            ixSubs &= ~SubstitutionKind.PostReplacements;
-                        var ixLabelInlines = InlineParser.Parse(interXref.Label, ixSubs, state.DocumentAttributes);
+                        var ixLabelInlines = InlineParser.ParseLabel(interXref.Label, state.DocumentAttributes);
                         RenderInlines(sb, ixLabelInlines, interXref.Label, footnotes, state);
                     }
                     else

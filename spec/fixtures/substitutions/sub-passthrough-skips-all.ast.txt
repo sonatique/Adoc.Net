@@ -1,5 +1,5 @@
 Document
   Paragraph
     InlineText Value="Normal text and "
-    InlinePassthrough Content="{not-expanded}"
+    InlinePassthrough Content="{not-expanded}" Substitutions="Verbatim"
     InlineText Value=" passthrough."

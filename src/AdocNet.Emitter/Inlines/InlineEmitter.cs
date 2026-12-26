@@ -236,6 +236,10 @@ internal static class InlineEmitter
             ctx.Output.Append(pass.Content);
             ctx.Output.Append("+++");
         }
+        else if (pass.Substitutions == SubstitutionKind.SpecialCharacters && !pass.Content.Contains('+'))
+        {
+            ctx.Output.Append("++").Append(pass.Content).Append("++");
+        }
         else
         {
             ctx.Output.Append("pass:");

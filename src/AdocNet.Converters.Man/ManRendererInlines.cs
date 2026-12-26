@@ -21,10 +21,7 @@ public sealed partial class ManRenderer
     /// </summary>
     private static void RenderTextAsInlines(StringBuilder sb, string text)
     {
-        var subs = SubstitutionKind.Quotes |
-                   SubstitutionKind.Replacements |
-                   SubstitutionKind.PostReplacements;
-        var inlines = AdocNet.Parser.InlineParser.Parse(text, subs, EmptyAttrs);
+        var inlines = AdocNet.Parser.InlineParser.ParseLabel(text, EmptyAttrs);
         RenderInlines(sb, inlines);
     }
 
@@ -110,6 +107,10 @@ public sealed partial class ManRenderer
 
             case SubscriptInlineNode n:
                 sb.Append('_');
+                sb.Append(EscapeBodyText(n.Content));
+                break;
+
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n:
                 sb.Append(EscapeBodyText(n.Content));
                 break;
 

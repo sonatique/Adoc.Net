@@ -378,4 +378,26 @@ public class AsciidoctorCompatTests
     [TestCase(":experimental:\n\n*kbd:[F1]* and _btn:[OK]_",
         "<div class='paragraph'><p><strong><kbd>F1</kbd></strong> and <em><b class='button'>OK</b></em></p></div>")]
     public void A_macro_in_a_formatted_text_knows_the_document(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase(":foo: bar\n\n+{foo}+ `+{foo}+` pass:[{foo}] pass:a[{foo}] +++{foo}+++ ++{foo}++ `pass:[{foo}]` {foo} stem:[{foo}]",
+        "<div class='paragraph'><p>{foo} <code>{foo}</code> {foo} bar {foo} {foo} <code>{foo}</code> bar \\${foo}\\$</p></div>")]
+    [TestCase("+<u>&amp;</u>+ and pass:[<u>x</u>] and pass:c[<u>x</u>] and pass:q[<u>*x*</u>] and pass:c,q[<u>*x*</u>] and pass:r[(C) -- <] and pass:m[link:a[b\\]]",
+        "<div class='paragraph'><p>&lt;u&gt;&amp;amp;&lt;/u&gt; and <u>x</u> and &lt;u&gt;x&lt;/u&gt; and <u><strong>x</strong></u> and &lt;u&gt;*x*&lt;/u&gt; and © — < and <a href='a'>b</a></p></div>")]
+    [TestCase("$$<u>*x*</u>$$ and a++*b*++c and [.r]##+a+## and [.r]+*a*+ and [#i]++*b*++ and +a b+ and a +b and _+a_b+_",
+        "<div class='paragraph'><p>&lt;u&gt;*x*&lt;/u&gt; and a*b*c and <span class='r'>a</span> and <span class='r'>*a*</span> and <span id='i'>*b*</span> and a b and a +b and <em>+a_b+</em></p></div>")]
+    [TestCase("\\+x+ \\++x++ \\+++<x>+++ \\pass:[<x>] \\[.r]+*x*+ +a ++*b*++ c+ link:++https://example.org/a__b__c++[+*x*+]",
+        "<div class='paragraph'><p>+x+ +x+ +&lt;x&gt;+ pass:[&lt;x&gt;] [.r]*x* a *b* c <a href='https://example.org/a__b__c'>*x*</a></p></div>")]
+    [TestCase("1+1 and a+b+c and + a + and (+*a*+) and \"+*a*+\" and x:+*a*+",
+        "<div class='paragraph'><p>1+1 and a+b+c and + a + and (*a*) and '*a*' and x:+<strong>a</strong>+</p></div>")]
+    public void Passthroughs_are_taken_out_first(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase(":star: *x* `y` +z+\n:pass: pass:q[<u>*y*</u>]\n:lt: <u>&</u>\n:url: https://example.org/_a_b_/\n:s: #\n\n{star} {pass} {lt} {url} {s}a{s} *{star}*",
+        "<div class='paragraph'><p>*x* `y` +z+ <u><strong>y</strong></u> &lt;u&gt;&amp;&lt;/u&gt; <a href='https://example.org/_a_b_/' class='bare'>https://example.org/_a_b_/</a> #a# <strong>*x* `y` +z+</strong></p></div>")]
+    [TestCase(":foo: bar\n\n{empty}*b* and *b*{foo} and {foo}*b* and _b_{empty}c",
+        "<div class='paragraph'><p>*b* and <strong>b</strong>bar and bar*b* and <em>b</em>c</p></div>")]
+    public void An_attribute_value_has_no_formatting_marks(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[subs=quotes]\n<u>*x*</u> &amp; <b>\n\n[subs=\"attributes,quotes\"]\n++++\n<u>*x*</u> &copy; _y_\n++++",
+        "<div class='paragraph'><p><u><strong>x</strong></u> &amp; <b></p></div><u><strong>x</strong></u> &copy; <em>y</em>")]
+    public void Markup_stays_markup_without_special_characters(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

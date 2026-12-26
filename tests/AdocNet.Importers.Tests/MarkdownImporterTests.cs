@@ -110,9 +110,9 @@ public class MarkdownImporterTests
     [Test]
     public void Literal_markup_characters_stay_literal()
     {
-        var adoc = Adoc("Price 2 \\* 3, \\*not bold\\*, a_b_c, {attr}, C++ and 1 -> 2.\n");
+        var adoc = Adoc("Price 2 \\* 3, \\*not bold\\*, a_b_c, {attr}, C++, C++ and 1 -> 2.\n");
         var html = new HtmlRenderer().RenderToString(AdocNet.Parser.AdocParser.Parse(adoc).Document);
-        Assert.That(Text(html), Does.Contain("Price 2 * 3, *not bold*, a_b_c, {attr}, C++ and 1 -> 2."));
+        Assert.That(Text(html), Does.Contain("Price 2 * 3, *not bold*, a_b_c, {attr}, C++, C++ and 1 -> 2."));
     }
 
     // ── Parity: Markdown → AsciiDoc → HTML has the text and structure of Markdown → HTML ──

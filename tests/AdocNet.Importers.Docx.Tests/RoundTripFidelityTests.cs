@@ -19,6 +19,7 @@ public class RoundTripFidelityTests
         "snake_case_name and another_one_here",
         "trailing underscore at end_",
         "C++ and C# and F#",
+        "C++ and C++ (C) and i++ -> 1",
         "a backslash \\ and a path C:\\temp\\file.txt",
         "braces {attribute} and {another}",
         "angle brackets <<not an xref>> here",

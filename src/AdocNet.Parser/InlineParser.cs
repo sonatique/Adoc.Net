@@ -57,11 +57,13 @@ internal static class InlineParser
     /// True when every line break is a hard break (the <c>%hardbreaks</c> block option);
     /// the <c>hardbreaks-option</c> document attribute does the same.
     /// </param>
+    /// <param name="passthroughs">True to read passthroughs without macros among the substitutions, as in a label.</param>
     public static IReadOnlyList<InlineNode> Parse(
         string text,
         SubstitutionKind substitutions,
         IReadOnlyDictionary<string, string>? attributes,
-        bool hardbreaks = false)
+        bool hardbreaks = false,
+        bool passthroughs = false)
     {
         if (string.IsNullOrEmpty(text)) return [];
 
@@ -75,29 +77,39 @@ internal static class InlineParser
         if ((substitutions & inlinePhases) == SubstitutionKind.None)
             return [new TextInlineNode { Value = text }];
 
-        // ── Attribute expansion pre-pass ─────────────────────────────────────
-        if (substitutions.HasFlag(SubstitutionKind.Attributes) && attributes is { Count: > 0 })
-            text = ExpandAttributes(text, attributes);
-
-        var doFormatting        = substitutions.HasFlag(SubstitutionKind.InlineFormatting);
-        var doMacros            = substitutions.HasFlag(SubstitutionKind.Macros);
-        var doReplacements      = substitutions.HasFlag(SubstitutionKind.Replacements);
-        var doPostReplacements  = substitutions.HasFlag(SubstitutionKind.PostReplacements);
-        // kbd:[], btn:[], menu:[] require :experimental: attribute to be set
-        var doExperimental      = attributes is not null && attributes.ContainsKey("experimental");
-
-        var outerBreaks = _breaks;
-        _breaks = !doReplacements && !doPostReplacements ? HardBreaks.None
-            : hardbreaks || attributes?.ContainsKey("hardbreaks-option") == true ? HardBreaks.Every
-            : HardBreaks.Marked;
+        bool typographic = (substitutions & (SubstitutionKind.Replacements | SubstitutionKind.PostReplacements)) != SubstitutionKind.None;
+        var outer = _scan;
+        _scan = new Scan
+        {
+            Breaks = !typographic ? HardBreaks.None
+                : hardbreaks || attributes?.ContainsKey("hardbreaks-option") == true ? HardBreaks.Every
+                : HardBreaks.Marked,
+            Raw = !substitutions.HasFlag(SubstitutionKind.SpecialCharacters),
+        };
         try
         {
-            return ParseInlines(text, 0, text.Length, ActiveMarkers.None, doFormatting, doMacros, doReplacements, doPostReplacements, doExperimental, attributes);
+            if (passthroughs || substitutions.HasFlag(SubstitutionKind.Macros))
+                text = TakePassthroughs(text, _scan.Passthroughs = [], attributes?.ContainsKey("stem") == true);
+            if (substitutions.HasFlag(SubstitutionKind.Attributes) && attributes is { Count: > 0 })
+                text = ExpandAttributes(text, attributes, true, int.MaxValue, _scan);
+            return ParseInlines(text, 0, text.Length, ActiveMarkers.None, substitutions, attributes);
         }
         finally
         {
-            _breaks = outerBreaks;
+            _scan = outer;
         }
+    }
+
+    /// <summary>
+    /// Parses the text of a link or a reference, which a converter does when it writes it. Macros are left out:
+    /// one in a label would lead back to here.
+    /// </summary>
+    internal static IReadOnlyList<InlineNode> ParseLabel(string label, IReadOnlyDictionary<string, string> attributes)
+    {
+        var substitutions = SubstitutionKind.SpecialCharacters | SubstitutionKind.Quotes | SubstitutionKind.Replacements;
+        if (!attributes.TryGetValue("smartquotes", out var typography) || !typography.StartsWith("!", StringComparison.Ordinal))
+            substitutions |= SubstitutionKind.PostReplacements;
+        return Parse(label, substitutions, attributes, passthroughs: true);
     }
 
     private enum HardBreaks
@@ -112,9 +124,294 @@ internal static class InlineParser
         Every,
     }
 
-    // Hard-break mode of the Parse call in progress on this thread; the recursive
-    // scanner reads it instead of taking one more parameter at every call.
-    [ThreadStatic] private static HardBreaks _breaks;
+    /// <summary>What is known about the text of a Parse call besides its characters.</summary>
+    private sealed class Scan
+    {
+        public HardBreaks Breaks;
+
+        /// <summary>The substitutions leave special characters alone: the markup in the text goes to the output.</summary>
+        public bool Raw;
+
+        /// <summary>The passthroughs taken out of the text, in the order of their numbers.</summary>
+        public List<Passthrough>? Passthroughs;
+
+        /// <summary>
+        /// Where the values of attributes stand in the text. Asciidoctor looks for formatting before it puts them in,
+        /// so a mark in a value is no mark, and the text beside one still has the braces of the reference beside it.
+        /// </summary>
+        public List<(int Start, int End)>? Values;
+
+        public bool InValue(int i) => LastValueFrom(i) is >= 0 and var v && i < Values![v].End;
+
+        public bool ValueStartsAt(int i) => LastValueFrom(i) is >= 0 and var v && Values![v].Start == i;
+
+        public bool ValueEndsAt(int i)
+        {
+            int v = LastValueFrom(i);
+            while (v >= 0 && Values![v].End > i) v--;
+            return v >= 0 && Values![v].End == i;
+        }
+
+        /// <summary>The last value that starts at or before <paramref name="i"/>, or -1.</summary>
+        private int LastValueFrom(int i)
+        {
+            int low = 0, high = Values?.Count ?? 0;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                if (Values![middle].Start <= i) low = middle + 1;
+                else high = middle;
+            }
+            return low - 1;
+        }
+    }
+
+    // The scan of the Parse call in progress on this thread; the recursive scanner reads it
+    // instead of taking one more parameter at every call.
+    [ThreadStatic] private static Scan? _scan;
+
+    /// <summary>A passthrough: how it is written, its content, and how many characters it takes in the text.</summary>
+    private readonly record struct Passthrough(string Written, string Content, SubstitutionKind Substitutions, string? Attributes, int Length);
+
+    // A passthrough is taken out of the text before anything else reads it, and leaves these in its place: a mark,
+    // its number in two digits, and filling up to its length, so that the text after it keeps its position.
+    // They are noncharacters, which Unicode keeps for such use inside a program.
+    private const char PassthroughMark = '\uFDD0', Filling = '\uFDD1', DroppedBackslash = '\uFDD2';
+    private const int NumberBase = 4096;
+
+    private static void Cover(char[] buffer, int start, int end, List<Passthrough> taken, string written, string content,
+        SubstitutionKind substitutions, string? attributes)
+    {
+        for (int i = start; i < end; i++)
+            if (buffer[i] != '\n') buffer[i] = Filling;
+        buffer[start] = PassthroughMark;
+        buffer[start + 1] = (char)('\uE000' + taken.Count / NumberBase);
+        buffer[start + 2] = (char)('\uE000' + taken.Count % NumberBase);
+        taken.Add(new Passthrough(written, content, substitutions, attributes, end - start));
+    }
+
+    private static bool TryGetPassthrough(string text, int i, int end, out Passthrough passthrough)
+    {
+        passthrough = default;
+        if (text[i] != PassthroughMark || i + 2 >= end || _scan?.Passthroughs is not { } taken) return false;
+        int number = (text[i + 1] - '\uE000') * NumberBase + text[i + 2] - '\uE000';
+        if (number < 0 || number >= taken.Count) return false;
+        passthrough = taken[number];
+        return true;
+    }
+
+    /// <summary>
+    /// Takes the passthroughs out of <paramref name="text"/>: <c>+++x+++</c>, <c>++x++</c>, <c>$$x$$</c>, <c>pass:[x]</c>
+    /// and then <c>+x+</c>, by the rules of Asciidoctor's patterns. The formulas of stem macros go the same way.
+    /// The text keeps its length.
+    /// </summary>
+    private static string TakePassthroughs(string text, List<Passthrough> taken, bool dollarsAreFormulas)
+    {
+        bool plus = text.IndexOf('+') >= 0;
+        bool formula = text.IndexOf("stem:[", StringComparison.Ordinal) >= 0 || text.IndexOf("math:[", StringComparison.Ordinal) >= 0;
+        if (!plus && !formula && text.IndexOf("pass:", StringComparison.Ordinal) < 0 && text.IndexOf("$$", StringComparison.Ordinal) < 0)
+            return text;
+
+        var buffer = text.ToCharArray();
+        int done = 0; // what stands before is taken out, or stays as it is
+        bool noTriple = false, noDouble = false, noDollars = dollarsAreFormulas, noBracket = false;
+        for (int i = 0; i + 1 < text.Length; i++)
+        {
+            char c = text[i];
+            if (c is '+' or '$' && text[i + 1] == c)
+            {
+                int size = 3, close = -1;
+                if (c == '+' && !noTriple && i + 2 < text.Length && text[i + 2] == '+')
+                {
+                    close = text.IndexOf("+++", i + 3, StringComparison.Ordinal);
+                    noTriple = close < 0;
+                }
+                if (close < 0 && !(c == '+' ? noDouble : noDollars))
+                {
+                    size = 2;
+                    close = text.IndexOf(c == '+' ? "++" : "$$", i + 2, StringComparison.Ordinal);
+                    if (close < 0 && c == '+') noDouble = true;
+                    else if (close < 0) noDollars = true;
+                }
+                if (close < 0) continue;
+
+                if (i > done && text[i - 1] == '\\')
+                {
+                    buffer[i - 1] = DroppedBackslash;
+                }
+                else
+                {
+                    int start = AttributesBefore(buffer, i, done, out var attributes);
+                    if (attributes is not null && start > done && buffer[start - 1] == '\\')
+                    {
+                        buffer[start - 1] = DroppedBackslash;
+                        attributes = null;
+                        start = i;
+                    }
+                    Cover(buffer, start, close + size, taken, text[start..(close + size)], text[(i + size)..close],
+                        size == 3 ? SubstitutionKind.None : SubstitutionKind.SpecialCharacters, attributes);
+                }
+                done = close + size;
+                i = done - 1;
+            }
+            else if (c is 'p' or 's' or 'a' or 'l' && !noBracket && MacroBracket(text, i) is > 0 and var open)
+            {
+                int close = IndexOfCloseBracket(text, open + 1, text.Length);
+                noBracket = close < 0;
+                if (noBracket || close == open + 1 && c != 'p') continue;
+                var content = text[(open + 1)..close];
+                if (c != 'p')
+                {
+                    // the macro stays, with its formula out of reach
+                    if (content.Length > 2) Cover(buffer, open + 1, close, taken, content, content, SubstitutionKind.None, null);
+                }
+                else if (i > done && text[i - 1] == '\\')
+                    buffer[i - 1] = DroppedBackslash;
+                else
+                    Cover(buffer, i, close + 1, taken, text[i..(close + 1)], content.Replace("\\]", "]"), PassSubstitutions(text[(i + 5)..open]), null);
+                done = close + 1;
+                i = done - 1;
+            }
+        }
+
+        done = 0;
+        for (int i = 0; plus && i + 2 < buffer.Length; i++)
+        {
+            if (buffer[i] != '+') continue;
+            bool escaped = i > done && buffer[i - 1] == '\\';
+            int start = AttributesBefore(buffer, i, done, out var attributes);
+            char before = CharBefore(buffer, start);
+            if (attributes is not null && (IsWordChar(before) || before is ';' or ':'))
+            {
+                attributes = null;
+                start = i;
+                before = ']';
+            }
+            if (!escaped && attributes is null && (IsWordChar(before) || before is ';' or ':') || char.IsWhiteSpace(buffer[i + 1])) continue;
+
+            int close = i + 2;
+            while (close < buffer.Length
+                && (buffer[close] != '+' || char.IsWhiteSpace(buffer[close - 1]) || close + 1 < buffer.Length && IsWordChar(buffer[close + 1])))
+                close++;
+            if (close == buffer.Length) break;
+
+            if (escaped)
+            {
+                buffer[i - 1] = DroppedBackslash;
+            }
+            else
+            {
+                if (attributes is not null && before == '\\')
+                {
+                    buffer[start - 1] = DroppedBackslash;
+                    attributes = null;
+                    start = i;
+                }
+                Cover(buffer, start, close + 1, taken, text[start..(close + 1)], Restore(new string(buffer, i + 1, close - i - 1), 0, close - i - 1, written: false),
+                    SubstitutionKind.SpecialCharacters, attributes);
+            }
+            done = close + 1;
+            i = close;
+        }
+        return new string(buffer);
+    }
+
+    /// <summary>The character before <paramref name="i"/>, leaving out a dropped backslash.</summary>
+    private static char CharBefore(char[] buffer, int i)
+    {
+        while (i > 0 && buffer[i - 1] == DroppedBackslash) i--;
+        return i > 0 ? buffer[i - 1] : '\0';
+    }
+
+    /// <summary>The start of the <c>[attributes]</c> right before <paramref name="i"/>, or <paramref name="i"/> when there are none.</summary>
+    private static int AttributesBefore(char[] buffer, int i, int from, out string? attributes)
+    {
+        attributes = null;
+        if (i < from + 3 || buffer[i - 1] != ']') return i;
+        for (int j = i - 2; j >= from && buffer[j] != ']'; j--)
+        {
+            if (buffer[j] != '[') continue;
+            if (j < i - 2) attributes = new string(buffer, j + 1, i - j - 2);
+            return attributes is null ? i : j;
+        }
+        return i;
+    }
+
+    /// <summary>The bracket of the pass or stem macro at <paramref name="i"/>, or -1 when there is none.</summary>
+    private static int MacroBracket(string text, int i)
+    {
+        foreach (var name in PassthroughMacros)
+        {
+            if (string.CompareOrdinal(text, i, name, 0, name.Length) != 0) continue;
+            int j = i + name.Length;
+            while (name == "pass:" && j < text.Length && text[j] is >= 'a' and <= 'z' or ',' or '-') j++;
+            return j < text.Length && text[j] == '[' ? j : -1;
+        }
+        return -1;
+    }
+
+    private static readonly string[] PassthroughMacros = ["pass:", "stem:", "latexmath:", "asciimath:"];
+
+    /// <summary>The substitutions of a pass macro; there one letter can do for a name.</summary>
+    private static SubstitutionKind PassSubstitutions(string names)
+    {
+        var result = SubstitutionKind.None;
+        foreach (var name in names.Split(','))
+        {
+            result |= name switch
+            {
+                "a" => SubstitutionKind.Attributes,
+                "c" or "v" => SubstitutionKind.SpecialCharacters,
+                "m" => SubstitutionKind.Macros,
+                "n" => SubstitutionKind.Normal,
+                "p" => SubstitutionKind.PostReplacements,
+                "q" => SubstitutionKind.Quotes,
+                "r" or "replacements" => SubstitutionKind.Replacements | SubstitutionKind.PostReplacements,
+                _ => BlockAttributes.ParseSubstitutions(name),
+            };
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// A part of the scanned text on its own, with its passthroughs back in it: as they are written, for a text that
+    /// is parsed again, or else only their content.
+    /// </summary>
+    private static string Part(string text, int start, int end, bool written = false)
+        => _scan?.Passthroughs is { Count: > 0 } ? Restore(text, start, end, written) : text[start..end];
+
+    private static string Restore(string text, int start, int end, bool written)
+    {
+        var sb = new StringBuilder(end - start);
+        for (int i = start; i < end; i++)
+        {
+            if (TryGetPassthrough(text, i, end, out var passthrough))
+            {
+                sb.Append(written ? passthrough.Written : passthrough.Content);
+                i += passthrough.Length - 1;
+            }
+            else if (text[i] == DroppedBackslash)
+            {
+                if (written) sb.Append('\\');
+            }
+            else
+            {
+                sb.Append(text[i]);
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>The nodes of a passthrough, for its content with its substitutions.</summary>
+    private static IReadOnlyList<InlineNode> PassthroughNodes(Passthrough passthrough, IReadOnlyDictionary<string, string>? attributes, SourceRange source)
+    {
+        var (id, roles) = SpanAttributes(passthrough.Attributes);
+        var nodes = (passthrough.Substitutions & ~SubstitutionKind.SpecialCharacters) == SubstitutionKind.None
+            ? [new PassthroughInlineNode { Content = passthrough.Content, Substitutions = passthrough.Substitutions, Source = source }]
+            : Parse(passthrough.Content, passthrough.Substitutions, attributes);
+        return id is null && roles is null ? nodes
+            : [new HighlightInlineNode { Children = nodes, Id = id, Roles = roles, Source = source }];
+    }
 
     /// <summary>
     /// The end of the hard break starting at <paramref name="i"/> (past its line feed), or -1.
@@ -123,14 +420,15 @@ internal static class InlineParser
     /// </summary>
     private static int HardBreakEnd(string text, int i, int endIndex)
     {
-        if (_breaks == HardBreaks.None) return -1;
+        var breaks = _scan!.Breaks;
+        if (breaks == HardBreaks.None) return -1;
         int end = -1;
         if (text[i] == ' ' && i + 1 < text.Length && text[i + 1] == '+')
         {
             if (i + 2 < text.Length && text[i + 2] == '\n') end = i + 3;
-            else if (i + 2 == text.Length && _breaks == HardBreaks.Marked) end = i + 2;
+            else if (i + 2 == text.Length && breaks == HardBreaks.Marked) end = i + 2;
         }
-        else if (text[i] == '\n' && _breaks == HardBreaks.Every)
+        else if (text[i] == '\n' && breaks == HardBreaks.Every)
         {
             end = i + 1;
         }
@@ -145,23 +443,22 @@ internal static class InlineParser
 
     private static List<InlineNode> ParseInlines(
         string text, int startIndex, int endIndex,
-        ActiveMarkers activeMarkers, bool doFormatting, bool doMacros, bool doReplacements, bool doPostReplacements,
-        bool doExperimental, IReadOnlyDictionary<string, string>? linkAttributes)
+        ActiveMarkers activeMarkers, SubstitutionKind substitutions, IReadOnlyDictionary<string, string>? attributes)
     {
         if (_inlineDepth >= MaxInlineNestingDepth)
         {
             var plainOnly = new List<InlineNode>();
             int nothingDropped = 0;
             FlushPlain(plainOnly, new StringBuilder(text, startIndex, endIndex - startIndex, endIndex - startIndex),
-                doReplacements, doPostReplacements, text, endIndex, ref nothingDropped);
+                substitutions.HasFlag(SubstitutionKind.Replacements), substitutions.HasFlag(SubstitutionKind.PostReplacements),
+                text, endIndex, ref nothingDropped);
             return plainOnly;
         }
 
         _inlineDepth++;
         try
         {
-            return ParseInlinesCore(text, startIndex, endIndex, activeMarkers, doFormatting, doMacros,
-                doReplacements, doPostReplacements, doExperimental, linkAttributes);
+            return ParseInlinesCore(text, startIndex, endIndex, activeMarkers, substitutions, attributes);
         }
         finally
         {
@@ -176,9 +473,14 @@ internal static class InlineParser
     /// </summary>
     private static List<InlineNode> ParseInlinesCore(
         string text, int startIndex, int endIndex,
-        ActiveMarkers activeMarkers, bool doFormatting, bool doMacros, bool doReplacements, bool doPostReplacements,
-        bool doExperimental, IReadOnlyDictionary<string, string>? linkAttributes)
+        ActiveMarkers activeMarkers, SubstitutionKind substitutions, IReadOnlyDictionary<string, string>? attributes)
     {
+        bool doFormatting = substitutions.HasFlag(SubstitutionKind.InlineFormatting);
+        bool doMacros = substitutions.HasFlag(SubstitutionKind.Macros);
+        bool doReplacements = substitutions.HasFlag(SubstitutionKind.Replacements);
+        bool doPostReplacements = substitutions.HasFlag(SubstitutionKind.PostReplacements);
+        // kbd:[], btn:[] and menu:[] need the :experimental: attribute
+        bool doExperimental = attributes?.ContainsKey("experimental") == true;
         var nodes = new List<InlineNode>();
         var plain = new StringBuilder();
         int dropped = 0; // characters of the source that `plain` leaves out: backslashes, the marks of curly quotes
@@ -209,6 +511,21 @@ internal static class InlineParser
                     Source = RangeWithin(text, i, c == ' ' ? i + 2 : i + 1),
                 });
                 i = breakEnd;
+                continue;
+            }
+
+            // ── Passthroughs, taken out of the text before ─────────────────────
+            if (c == PassthroughMark && TryGetPassthrough(text, i, endIndex, out var passthrough))
+            {
+                FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
+                nodes.AddRange(PassthroughNodes(passthrough, attributes, RangeWithin(text, i, i + passthrough.Length)));
+                i += passthrough.Length;
+                continue;
+            }
+            if (c is DroppedBackslash or Filling)
+            {
+                dropped++;
+                i++;
                 continue;
             }
 
@@ -243,7 +560,7 @@ internal static class InlineParser
                     i = escaped.Start;
                     continue;
                 }
-                if (doFormatting && (next == '+' || next == '<' && i + 2 < endIndex && text[i + 2] == '<'))
+                if (doFormatting && (next == '<' && i + 2 < endIndex && text[i + 2] == '<'))
                 {
                     plain.Append(next);
                     dropped++;
@@ -252,7 +569,7 @@ internal static class InlineParser
                 }
                 // \$$ — escape stem delimiter
                 if (next == '$' && i + 2 < endIndex && text[i + 2] == '$'
-                    && linkAttributes?.ContainsKey("stem") == true)
+                    && attributes?.ContainsKey("stem") == true)
                 {
                     plain.Append("$$");
                     dropped++;
@@ -281,7 +598,7 @@ internal static class InlineParser
 
             // ── $$ inline stem delimiter (only when :stem: is set) ────────
             if (c == '$' && i + 1 < endIndex && text[i + 1] == '$'
-                && linkAttributes?.ContainsKey("stem") == true)
+                && attributes?.ContainsKey("stem") == true)
             {
                 // Look for closing $$
                 int stemStart = i + 2;
@@ -290,7 +607,7 @@ internal static class InlineParser
                 {
                     int nodeStart = i;
                     FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var content = text[stemStart..stemClose];
+                    var content = Part(text, stemStart, stemClose);
                     i = stemClose + 2;
                     nodes.Add(new StemInlineNode { Content = content, StemType = "latexmath", Source = RangeWithin(text, nodeStart, i) });
                     continue;
@@ -304,7 +621,7 @@ internal static class InlineParser
                 int closeIdx = text.IndexOf(">>", i + 2, StringComparison.Ordinal);
                 if (closeIdx > i + 2 && closeIdx < endIndex)
                 {
-                    var inner = text[(i + 2)..closeIdx];
+                    var inner = Part(text, i + 2, closeIdx, written: true);
                     if (inner.Length > 0)
                     {
                         int nodeStart = i;
@@ -349,7 +666,7 @@ internal static class InlineParser
                 int closeIdx = text.IndexOf("]]", i + 2, StringComparison.Ordinal);
                 if (closeIdx > i + 2 && closeIdx + 2 <= endIndex)
                 {
-                    var content = text[(i + 2)..closeIdx];
+                    var content = Part(text, i + 2, closeIdx);
                     if (content.Length > 0)
                     {
                         int nodeStart = i;
@@ -373,93 +690,10 @@ internal static class InlineParser
                 }
             }
 
-            // ── Triple-plus passthrough: +++content+++ ────────────────────────
-            if (doFormatting && c == '+' && i + 2 < endIndex && text[i + 1] == '+' && text[i + 2] == '+')
-            {
-                int close = text.IndexOf("+++", i + 3, StringComparison.Ordinal);
-                if (close >= i + 3 && close + 3 <= endIndex)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var pcontent = text[(i + 3)..close];
-                    i = close + 3;
-                    nodes.Add(new PassthroughInlineNode { Content = pcontent, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Inline passthrough: +content+ (constrained) ─────────────────
-            // The single-plus passthrough is a *constrained* mark: the opening
-            // `+` must sit on a word boundary and not be followed by space, and
-            // the closing `+` must not be preceded by space. This keeps ordinary
-            // prose/maths like `a + b + c`, `1+1`, and `C++` literal instead of
-            // silently swallowing the `+` markers.
-            if (doFormatting && c == '+' && IsConstrainedOpenValid(text, i, endIndex))
-            {
-                int close = FindConstrainedClose(text, '+', i + 1, endIndex);
-                if (close > i + 1)
-                {
-                    int nodeStart = i;
-                    FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                    var pcontent = text[(i + 1)..close];
-                    i = close + 1;
-                    nodes.Add(new PassthroughInlineNode { Content = pcontent, Source = RangeWithin(text, nodeStart, i) });
-                    continue;
-                }
-            }
-
-            // ── Pass macro: pass:[content] or pass:subs[content] ────────────
-            if (doMacros && c == 'p')
-            {
-                var remaining = text.AsSpan(i, Math.Min(6, endIndex - i));
-                if (remaining.StartsWith("pass:", StringComparison.Ordinal))
-                {
-                    // Find the opening bracket to determine if there are substitution names
-                    int openBracket = IndexOf(text, '[', i + 5, endIndex);
-                    if (openBracket >= 0)
-                    {
-                        int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
-                        if (closeBracket >= 0)
-                        {
-                            int nodeStart = i;
-                            var subsText = text[(i + 5)..openBracket];
-                            var content = BracketText(text, openBracket + 1, closeBracket);
-                            var subs = ParseSubstitutionNames(subsText);
-
-                            FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-
-                            i = closeBracket + 1;
-
-                            if (subs != SubstitutionKind.None)
-                            {
-                                // Re-parse content with the requested substitutions.
-                                // Inline children take Source ranges from their own
-                                // (slice-relative) coordinates here; their positions
-                                // are relative to the content slice, not the outer
-                                // text, but they remain non-None.
-                                var doSubFormatting = subs.HasFlag(SubstitutionKind.InlineFormatting);
-                                var doSubMacros = subs.HasFlag(SubstitutionKind.Macros);
-                                var doSubReplacements = subs.HasFlag(SubstitutionKind.Replacements);
-                                var doSubPostReplacements = subs.HasFlag(SubstitutionKind.PostReplacements);
-                                var children = ParseInlines(content, 0, content.Length,
-                                    ActiveMarkers.None, doSubFormatting, doSubMacros, doSubReplacements, doSubPostReplacements, doExperimental, linkAttributes);
-                                nodes.AddRange(children);
-                            }
-                            else
-                            {
-                                nodes.Add(new PassthroughInlineNode { Content = content, Source = RangeWithin(text, nodeStart, i) });
-                            }
-
-                            continue;
-                        }
-                    }
-                }
-            }
-
             // ── Inline macros: link:target[label], mailto:address[label], image:target[alt], anchor:id[reftext] ──
             if (doMacros && (c == 'l' || c == 'm' || c == 'i' || c == 'a'))
             {
-                if (TryParseInlineMacro(text, i, endIndex, linkAttributes, out var macroNode, out var macroEnd))
+                if (TryParseInlineMacro(text, i, endIndex, attributes, out var macroNode, out var macroEnd))
                 {
                     int nodeStart = i;
                     FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
@@ -473,7 +707,7 @@ internal static class InlineParser
             // ── Footnote macro: footnote:[text], footnote:id[text], footnote:id[] ─
             if (doMacros && c == 'f')
             {
-                if (TryParseFootnoteMacro(text, i, endIndex, doFormatting, doMacros, doReplacements, doPostReplacements, doExperimental, linkAttributes, out var footnoteNode, out var fnEnd))
+                if (TryParseFootnoteMacro(text, i, endIndex, substitutions, attributes, out var footnoteNode, out var fnEnd))
                 {
                     int nodeStart = i;
                     FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
@@ -507,7 +741,7 @@ internal static class InlineParser
                 bool isExperimentalMacro = c is 'k' or 'b' or 'm';
                 if (!isExperimentalMacro || doExperimental)
                 {
-                    if (TryParseGenericMacro(text, i, endIndex, linkAttributes, out var genericMacro, out var gmEnd))
+                    if (TryParseGenericMacro(text, i, endIndex, attributes, out var genericMacro, out var gmEnd))
                     {
                         int nodeStart = i;
                         FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
@@ -540,10 +774,8 @@ internal static class InlineParser
                     FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                     int start = i;
                     while (i < endIndex && !char.IsWhiteSpace(text[i]) && text[i] != '[') i++;
-                    var url = text[start..i].TrimEnd('.', ',', ';', ':', '!', ')', '?');
-                    // Rewind so stripped trailing punctuation re-enters the loop as plain text.
-                    i = start + url.Length;
-                    url = LinkTarget(url);
+                    while (text[i - 1] is '.' or ',' or ';' or ':' or '!' or ')' or '?') i--; // the end of the sentence
+                    var url = LinkTarget(Part(text, start, i));
 
                     // Check for [label] suffix
                     if (i < endIndex && text[i] == '[')
@@ -551,7 +783,7 @@ internal static class InlineParser
                         int closeBracket = IndexOfCloseBracket(text, i + 1, endIndex);
                         if (closeBracket > i + 1)
                         {
-                            var label = BracketText(text, i + 1, closeBracket);
+                            var label = BracketText(text, i + 1, closeBracket, written: true);
                             string? window = null;
                             // Strip trailing ^ (opens in new window indicator)
                             if (label.EndsWith('^'))
@@ -630,7 +862,7 @@ internal static class InlineParser
                     if (closeIdx > i + 3 && closeIdx + 3 <= endIndex)
                     {
                         int nodeStart = i;
-                        var inner = text[(i + 3)..closeIdx];
+                        var inner = Part(text, i + 3, closeIdx);
                         var terms = inner.Split(',').Select(t => t.Trim()).ToArray();
                         FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
                         i = closeIdx + 3;
@@ -691,7 +923,7 @@ internal static class InlineParser
                 InlineNode node;
                 if (mark is '^' or '~')
                 {
-                    var content = text[span.Start..span.Close];
+                    var content = Part(text, span.Start, span.Close);
                     var range = RangeWithin(text, span.Start - 1, span.End);
                     node = mark == '^'
                         ? new SuperscriptInlineNode { Content = content, Source = range }
@@ -703,7 +935,7 @@ internal static class InlineParser
                     // a doubled mark can hold a single one of its kind
                     var children = ParseInlines(text, span.Start, span.Close,
                         span.IsDoubled || span.Marker == ActiveMarkers.Quote ? activeMarkers : activeMarkers | span.Marker,
-                        doFormatting, doMacros, doReplacements, doPostReplacements, doExperimental, linkAttributes);
+                        substitutions, attributes);
                     switch (span.Marker)
                     {
                         case ActiveMarkers.Strong: node = new StrongInlineNode { Children = children, Id = id, Roles = roles }; break;
@@ -756,17 +988,19 @@ internal static class InlineParser
         {
             int bracket = i + 1 < endIndex ? text.IndexOf(']', i + 1, endIndex - i - 1) : -1;
             if (bracket <= i + 1 || bracket + 1 >= endIndex) return false;
-            attributes = text[(i + 1)..bracket];
+            attributes = Part(text, i + 1, bracket);
             mark = bracket + 1;
         }
 
+        var scan = _scan!;
+        if (scan.InValue(i) || scan.InValue(mark)) return false;
         char c = text[mark];
         char next = mark + 1 < endIndex ? text[mark + 1] : '\0';
         if (c is '^' or '~')
         {
             for (int j = mark + 1; j < endIndex && !char.IsWhiteSpace(text[j]); j++)
             {
-                if (j == mark + 1 || text[j] != c) continue;
+                if (j == mark + 1 || text[j] != c || scan.InValue(j)) continue;
                 span = new Span(ActiveMarkers.None, attributes, mark + 1, j, j + 1);
                 return true;
             }
@@ -789,7 +1023,7 @@ internal static class InlineParser
         {
             for (int j = mark + 3; j + 1 < endIndex; j++)
             {
-                if (text[j] != c || text[j + 1] != c) continue;
+                if (text[j] != c || text[j + 1] != c || scan.InValue(j)) continue;
                 if (text[mark + 2] == c && j + 2 < endIndex && text[j + 2] == c) j++; // ***x*** is **(*x*)**
                 span = new Span(marker, attributes, mark + 2, j, j + 2);
                 return true;
@@ -801,7 +1035,7 @@ internal static class InlineParser
         // text last, and "<" is "&lt;" and a curly quote "&#8220;" in it.
         int first = mark == single && text[i - 1] == '\\' ? i - 2 : i - 1;
         char before = first < 0 || i == startIndex && c == '#' ? '\0' : text[first];
-        if (IsWordChar(before) || before is ';' or ':' or '}' or '<' or '>' or '&'
+        if (IsWordChar(before) || before is ';' or ':' or '}' || !scan.Raw && before is '<' or '>' or '&' || scan.ValueEndsAt(first + 1)
             || quoted && c != '*'
             || c is '`' or '\'' && before == '`' || c == '`' && before is '"' or '\'')
             return false;
@@ -812,9 +1046,9 @@ internal static class InlineParser
         int limit = c == '#' ? endIndex : text.Length;
         for (int j = start + 1; j + size <= endIndex; j++)
         {
-            if (text[j] != (size == 2 ? '`' : c) || size == 2 && text[j + 1] != c || char.IsWhiteSpace(text[j - 1])) continue;
+            if (text[j] != (size == 2 ? '`' : c) || size == 2 && text[j + 1] != c || char.IsWhiteSpace(text[j - 1]) || scan.InValue(j)) continue;
             char after = j + size < limit ? text[j + size] : '\0';
-            if (IsWordChar(after) || c == '`' && after is '"' or '\'' or '`') continue;
+            if (IsWordChar(after) && !scan.ValueStartsAt(j + size) || c == '`' && after is '"' or '\'' or '`') continue;
             span = new Span(marker, attributes, start, j, j + size);
             return true;
         }
@@ -855,13 +1089,7 @@ internal static class InlineParser
     /// Returns -1 if not found.
     /// </summary>
     private static int IndexOf(string text, char ch, int startIndex, int endIndex)
-    {
-        for (int i = startIndex; i < endIndex; i++)
-        {
-            if (text[i] == ch) return i;
-        }
-        return -1;
-    }
+        => startIndex < endIndex ? text.IndexOf(ch, startIndex, endIndex - startIndex) : -1;
 
     /// <summary>The <c>]</c> that ends a macro's text; one written <c>\]</c> belongs to the text. -1 when there is none.</summary>
     private static int IndexOfCloseBracket(string text, int startIndex, int endIndex)
@@ -873,7 +1101,7 @@ internal static class InlineParser
     }
 
     /// <summary>A macro's text, with <c>\]</c> read as <c>]</c>.</summary>
-    private static string BracketText(string text, int start, int end) => text[start..end].Replace("\\]", "]");
+    private static string BracketText(string text, int start, int end, bool written = false) => Part(text, start, end, written).Replace("\\]", "]");
 
     /// <summary>
     /// Returns true if <paramref name="c"/> is a word character (letter, digit, or underscore).
@@ -937,7 +1165,10 @@ internal static class InlineParser
     // maxLength: expansion stops once the result is longer than this; the rest is copied as
     // written. For a caller that throws away a result over its limit and must not build it first.
     internal static string ExpandAttributes(string text, IReadOnlyDictionary<string, string> attributes, bool incrementCounters = true,
-        int maxLength = int.MaxValue)
+        int maxLength = int.MaxValue) => ExpandAttributes(text, attributes, incrementCounters, maxLength, scan: null);
+
+    private static string ExpandAttributes(string text, IReadOnlyDictionary<string, string> attributes, bool incrementCounters,
+        int maxLength, Scan? scan)
     {
         // Fast path: if no '{' exists, nothing to expand.
         if (!text.Contains('{')) return text;
@@ -1040,7 +1271,7 @@ internal static class InlineParser
                     // Flush preceding plain text as a bulk copy.
                     if (i > segmentStart)
                         sb.Append(text.AsSpan(segmentStart, i - segmentStart));
-                    sb.Append(value);
+                    AppendValue(sb, value, scan);
                     i = close; // loop will increment to close + 1
                     segmentStart = close + 1;
                     continue;
@@ -1057,6 +1288,28 @@ internal static class InlineParser
             sb.Append(text.AsSpan(segmentStart));
 
         return sb.ToString();
+    }
+
+    private static void AppendValue(StringBuilder sb, string value, Scan? scan)
+    {
+        if (value.StartsWith("pass:", StringComparison.Ordinal) && value[^1] == ']' && MacroBracket(value, 0) is > 0 and var open)
+        {
+            // :name: pass:q[...] says which substitutions the value has
+            var content = value[(open + 1)..^1];
+            if (scan is null)
+            {
+                sb.Append(content);
+                return;
+            }
+            var taken = scan.Passthroughs ??= [];
+            var mark = new char[3];
+            Cover(mark, 0, mark.Length, taken, value, content, PassSubstitutions(value[5..open]), null);
+            sb.Append(mark);
+            return;
+        }
+        int start = sb.Length;
+        sb.Append(value);
+        if (scan is not null) (scan.Values ??= []).Add((start, sb.Length));
     }
 
     /// <summary>
@@ -1125,15 +1378,11 @@ internal static class InlineParser
         int targetStart = pos + colonOffset;
 
         // Find the opening bracket within bounds.
-        int openBracket = -1;
-        for (int j = targetStart; j < endIndex; j++)
-        {
-            if (text[j] == '[') { openBracket = j; break; }
-        }
+        int openBracket = IndexOf(text, '[', targetStart, endIndex);
         if (openBracket < 0) return false;
 
         // Target is the text between the colon and the opening bracket.
-        var target = text[targetStart..openBracket];
+        var target = Part(text, targetStart, openBracket);
         if (target.Length == 0 && macroName is "link" or "mailto") return false; // link: and mailto: require a target
         if (macroName == "mailto" && target.Any(char.IsWhiteSpace)) return false; // an address, as Asciidoctor reads it
 
@@ -1141,7 +1390,7 @@ internal static class InlineParser
         int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
         if (closeBracket < 0) return false;
 
-        var bracketContent = BracketText(text, openBracket + 1, closeBracket);
+        var bracketContent = BracketText(text, openBracket + 1, closeBracket, written: macroName is "link" or "mailto");
 
         if (macroName == "link")
         {
@@ -1243,8 +1492,7 @@ internal static class InlineParser
     /// Supported forms: <c>footnote:[text]</c>, <c>footnote:id[text]</c>, <c>footnote:id[]</c>.
     /// </summary>
     private static bool TryParseFootnoteMacro(
-        string text, int pos, int endIndex, bool doFormatting, bool doMacros, bool doReplacements, bool doPostReplacements,
-        bool doExperimental, IReadOnlyDictionary<string, string>? linkAttributes,
+        string text, int pos, int endIndex, SubstitutionKind substitutions, IReadOnlyDictionary<string, string>? attributes,
         out FootnoteInlineNode node, out int endPos)
     {
         node = null!;
@@ -1276,7 +1524,7 @@ internal static class InlineParser
         string? id = idText.Length > 0 ? idText : null;
 
         // Extract bracket content
-        var bracketContent = text[(openBracket + 1)..closeBracket];
+        var bracketContent = Part(text, openBracket + 1, closeBracket, written: true);
 
         if (bracketContent.Length == 0 && id is not null)
         {
@@ -1286,8 +1534,7 @@ internal static class InlineParser
         else
         {
             // Anonymous or named with text
-            var inlines = ParseInlines(bracketContent, 0, bracketContent.Length,
-                ActiveMarkers.None, doFormatting, doMacros, doReplacements, doPostReplacements, doExperimental, linkAttributes);
+            var inlines = Parse(bracketContent, substitutions & ~SubstitutionKind.Attributes, attributes, _scan!.Breaks == HardBreaks.Every);
             node = new FootnoteInlineNode { Id = id, Text = bracketContent, Inlines = inlines };
         }
 
@@ -1326,8 +1573,8 @@ internal static class InlineParser
         int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
         if (closeBracket < 0) return false;
 
-        var target = text[afterColon..openBracket];
-        var label = BracketText(text, openBracket + 1, closeBracket);
+        var target = Part(text, afterColon, openBracket);
+        var label = BracketText(text, openBracket + 1, closeBracket, written: true);
 
         // Split target on '#' for optional fragment
         int hashIdx = target.IndexOf('#');
@@ -1395,7 +1642,7 @@ internal static class InlineParser
         }
         if (openBracket < 0) return false;
 
-        var target = text[afterColon..openBracket];
+        var target = Part(text, afterColon, openBracket);
 
         // Find closing bracket
         int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
@@ -1439,6 +1686,7 @@ internal static class InlineParser
     /// </summary>
     private static int FindMatchingCloseBracket(string text, int openBracket, int endIndex)
     {
+        if (IndexOf(text, ']', openBracket, endIndex) < 0) return -1;
         int depth = 1;
         for (int j = openBracket + 1; j < endIndex; j++)
         {
@@ -1452,36 +1700,7 @@ internal static class InlineParser
         return -1;
     }
 
-    /// <summary>
-    /// Parses a comma-separated list of substitution names (e.g., "quotes,attributes")
-    /// into a <see cref="SubstitutionKind"/> flags value.
-    /// An empty string maps to <see cref="SubstitutionKind.None"/>.
-    /// </summary>
-    private static SubstitutionKind ParseSubstitutionNames(string names)
-    {
-        if (names.Length == 0)
-            return SubstitutionKind.None;
-
-        var result = SubstitutionKind.None;
-        foreach (var part in names.Split(','))
-        {
-            var name = part.Trim();
-            result |= name switch
-            {
-                "quotes" => SubstitutionKind.Quotes,
-                "attributes" => SubstitutionKind.Attributes,
-                "macros" => SubstitutionKind.Macros,
-                "post_replacements" => SubstitutionKind.PostReplacements,
-                "specialcharacters" or "specialchars" => SubstitutionKind.SpecialCharacters,
-                "replacements" => SubstitutionKind.Replacements,
-                "normal" => SubstitutionKind.Normal,
-                "verbatim" => SubstitutionKind.Verbatim,
-                "none" => SubstitutionKind.None,
-                _ => SubstitutionKind.None,
-            };
-        }
-        return result;
-    }
+    private static readonly char[] SpecialCharacters = ['<', '>', '&'];
 
     private static void FlushPlain(
         List<InlineNode> nodes, StringBuilder sb, bool doReplacements, bool doPostReplacements,
@@ -1496,8 +1715,9 @@ internal static class InlineParser
         var text = sb.ToString();
         if (doReplacements || doPostReplacements)
             text = ReplacementsProcessor.Apply(text, doReplacements, doPostReplacements,
-                startsText: startIdx == 0, endsText: currentIndex == sourceText.Length);
-        nodes.Add(new TextInlineNode { Value = text, Source = RangeWithin(sourceText, startIdx, currentIndex) });
+                startsText: startIdx == 0, endsText: currentIndex == sourceText.Length, references: !_scan!.Raw);
+        var range = RangeWithin(sourceText, startIdx, currentIndex);
+        nodes.Add(_scan!.Raw && text.IndexOfAny(SpecialCharacters) >= 0 ? new PassthroughInlineNode { Content = text, Source = range } : new TextInlineNode { Value = text, Source = range });
         sb.Clear();
     }
 

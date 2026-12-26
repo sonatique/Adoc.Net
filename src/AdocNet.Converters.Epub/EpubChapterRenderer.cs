@@ -723,6 +723,7 @@ internal sealed class EpubChapterRenderer
             case HighlightInlineNode n: RenderSpan(sb, "span", n.Id, n.Roles, n.Children); break;
             case SuperscriptInlineNode n: sb.Append("<sup>"); EscapeXmlTo(sb, n.Content); sb.Append("</sup>"); break;
             case SubscriptInlineNode n: sb.Append("<sub>"); EscapeXmlTo(sb, n.Content); sb.Append("</sub>"); break;
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n: EscapeXmlTo(sb, n.Content); break;
             case PassthroughInlineNode n: sb.Append(n.Content); break;
             case IndexTermNode n: EscapeXmlTo(sb, string.Join(", ", n.Terms)); break;
 
@@ -825,9 +826,7 @@ internal sealed class EpubChapterRenderer
 
     private void RenderTextAsInlines(StringBuilder sb, string text)
     {
-        var inlines = InlineParser.Parse(text,
-            SubstitutionKind.Quotes | SubstitutionKind.Replacements | SubstitutionKind.PostReplacements,
-            _document.Attributes);
+        var inlines = InlineParser.ParseLabel(text, _document.Attributes);
         RenderInlines(sb, inlines);
     }
 

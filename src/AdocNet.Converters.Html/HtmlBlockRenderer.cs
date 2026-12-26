@@ -228,10 +228,8 @@ public sealed partial class HtmlRenderer
     /// <summary>Appends text with <paramref name="subs"/> applied; without special characters among them its markup is kept.</summary>
     private void AppendSubstituted(StringBuilder sb, string content, SubstitutionKind subs, FootnoteState footnotes, HtmlRenderState state, string? language = null)
     {
-        if ((subs & ~(SubstitutionKind.Attributes | SubstitutionKind.SpecialCharacters)) == SubstitutionKind.None
-            || !subs.HasFlag(SubstitutionKind.SpecialCharacters))
+        if ((subs & ~(SubstitutionKind.Attributes | SubstitutionKind.SpecialCharacters)) == SubstitutionKind.None)
         {
-            // ponytail: quotes and macros next to raw markup are not applied; the inline renderer always escapes text.
             if (subs.HasFlag(SubstitutionKind.Attributes)) content = ExpandAttributes(content, state.DocumentAttributes);
             if (subs.HasFlag(SubstitutionKind.SpecialCharacters)) AppendCode(sb, content, language);
             else sb.Append(content);

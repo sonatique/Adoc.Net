@@ -21,10 +21,7 @@ public sealed partial class RevealjsRenderer
     /// </summary>
     private void RenderTextAsInlines(StringBuilder sb, string text)
     {
-        var subs = SubstitutionKind.Quotes |
-                   SubstitutionKind.Replacements |
-                   SubstitutionKind.PostReplacements;
-        var inlines = AdocNet.Parser.InlineParser.Parse(text, subs, EmptyAttrs);
+        var inlines = AdocNet.Parser.InlineParser.ParseLabel(text, EmptyAttrs);
         RenderInlines(sb, inlines);
     }
 
@@ -238,6 +235,9 @@ public sealed partial class RevealjsRenderer
                 sb.Append("<sub>");
                 EscapeTo(sb, n.Content);
                 sb.Append("</sub>");
+                break;
+            case PassthroughInlineNode { Substitutions: SubstitutionKind.SpecialCharacters } n:
+                EscapeTo(sb, n.Content);
                 break;
             case PassthroughInlineNode n:
                 sb.Append(n.Content);
