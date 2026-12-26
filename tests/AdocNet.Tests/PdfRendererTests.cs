@@ -1980,6 +1980,15 @@ public class PdfRendererTests
     }
 
     [Test]
+    public void Empty_note_keeps_its_label_in_a_theme()
+    {
+        var font = Path.Combine(FindRepoRoot(), "src", "AdocNet.Converters.Epub", "Resources", "notoserif-regular-latin.ttf");
+        string Drawn(string source) => Regex.Replace(RenderText(source, new PdfRenderOptions { FontPath = font }), "(?s).*?stream\n(.*?)endstream.*", "$1");
+
+        Assert.That(Regex.Matches(Drawn("[NOTE]\n====\n====\n"), " Tj"), Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void Note_in_a_block_has_its_text_beside_its_bar()
     {
         var pdf = RenderText("====\n[NOTE]\n=====\nInside\n=====\n====\n");

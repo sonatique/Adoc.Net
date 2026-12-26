@@ -123,6 +123,18 @@ public class PdfPageLayoutTests
     }
 
     [Test]
+    public void A_block_pushed_past_the_page_end_inside_another_starts_on_the_next_page()
+    {
+        var lines = string.Join("\n\n", Enumerable.Range(1, 60).Select(i => $"Line {i}."));
+        var layout = new PdfRenderer().LayoutPages(AdocParser.Parse($"****\n{lines}\n****\n").Document);
+
+        var placed = layout.Blocks.Where(b => b.Source.Start.Line > 1).ToList();
+        Assert.That(placed.Select(b => b.PageNumber).Distinct().Count(), Is.GreaterThan(1));
+        foreach (var page in placed.GroupBy(b => b.PageNumber))
+            Assert.That(page.Select(b => b.Top), Is.Ordered);
+    }
+
+    [Test]
     public void Blocks_inside_a_sidebar_are_placed_like_the_layout_model_flattens_them()
     {
         var doc = AdocParser.Parse("Before.\n\n****\nInside one.\n\nInside two.\n****\n\nAfter.\n").Document;

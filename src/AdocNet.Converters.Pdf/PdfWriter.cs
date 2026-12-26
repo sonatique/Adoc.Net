@@ -187,7 +187,13 @@ internal sealed partial class PdfWriter
     private readonly Dictionary<string, (string? Family, bool Bold, bool Italic, bool Mono)> _faces = [];
 
     /// <summary>The first mark of a pending top-level block places it (<paramref name="topY"/> in PDF space).</summary>
-    private void Ink(float topY) => Recorder?.Ink(_currentPageNumber, _pageHeight, topY);
+    private void Ink(float topY)
+    {
+        // What closes a page belongs to the blocks around, not to the one about to start on the next page.
+        if (!_closingPage) Recorder?.Ink(_currentPageNumber, _pageHeight, topY);
+    }
+
+    private bool _closingPage;
 
     private float AscentPerEm(string font) =>
         GetEmbeddedFont(font) is { } f && f.UnitsPerEm > 0 ? f.Ascender / (float)f.UnitsPerEm
@@ -642,7 +648,9 @@ internal sealed partial class PdfWriter
     internal void FinishPage()
     {
         if (_currentStream is null) return;
+        _closingPage = true;
         BeforeFinishPage?.Invoke();
+        _closingPage = false;
 
         int? structParents = FinishPageTags();
         var streamContent = LayoutOnly ? "" : _currentStream.ToString();
