@@ -290,4 +290,20 @@ public class AsciidoctorCompatTests
     [TestCase(":toc: macro\n\n[#contents.role]\ntoc::[]\n\n== One",
         "<div class='role' id='contents'><div class='title' id='contentstitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li></ul></div><div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
     public void Contents_stand_where_the_document_says(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Preamble ──────────────────────────────────────────────────────────────
+
+    [TestCase("= Title\n\nPreamble.\n\n== One",
+        "<div id='preamble'><div class='sectionbody'><div class='paragraph'><p>Preamble.</p></div></div></div><div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
+    [TestCase("= Title\n\nOnly text.",
+        "<div class='paragraph'><p>Only text.</p></div>")]
+    [TestCase("Text without a title.\n\n== One",
+        "<div class='paragraph'><p>Text without a title.</p></div><div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
+    [TestCase("= Title\n:doctype: book\n\nText.",
+        "<div id='preamble'><div class='sectionbody'><div class='paragraph'><p>Text.</p></div></div></div>")]
+    [TestCase("= Title\n:toc:\n\nPreamble.\n\n== One",
+        "<div class='toc' id='toc'><div id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li></ul></div><div id='preamble'><div class='sectionbody'><div class='paragraph'><p>Preamble.</p></div></div></div><div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
+    [TestCase("= Title\n:toc: preamble\n\nPreamble.\n\n== One",
+        "<div id='preamble'><div class='sectionbody'><div class='paragraph'><p>Preamble.</p></div></div><div class='toc' id='toc'><div id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li></ul></div></div><div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
+    public void Preamble_has_its_div(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

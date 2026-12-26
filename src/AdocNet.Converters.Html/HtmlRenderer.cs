@@ -271,79 +271,37 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         bool useIconFont = document.Attributes.TryGetValue("icons", out var iconsValue)
             && string.Equals(iconsValue, "font", StringComparison.OrdinalIgnoreCase);
 
-        // Asciidoctor wraps any non-Section content that precedes the first
-        // section in <div id="preamble"><div class="sectionbody">...</div></div>.
-        // Only applies in full-document mode (matches asciidoctor's standalone
-        // HTML output). Skip the preamble wrapper if the document begins with
-        // a section (no preamble content) or if not in full-doc mode.
-        int firstSectionIdx = -1;
-        if (fullDoc)
+        // Asciidoctor wraps the blocks before the first section in <div id="preamble">, when the document has a title
+        // (a book needs none). The TOC is not one of them: it stands above, or at the end when :toc: says preamble.
+        int firstSection = 0;
+        while (firstSection < document.Children.Count && document.Children[firstSection] is not SectionNode { IsDiscrete: false })
+            firstSection++;
+        int first = document.Children.Count > 0 && document.Children[0] is TocNode { Placement: not TocPlacement.Macro } ? 1 : 0;
+        bool isBook = state.DocumentAttributes.TryGetValue("doctype", out var doctype) && string.Equals(doctype, "book", StringComparison.OrdinalIgnoreCase);
+        if (firstSection > first && (document.Title is not null && firstSection < document.Children.Count || isBook))
         {
-            for (int i = 0; i < document.Children.Count; i++)
-            {
-                if (document.Children[i] is SectionNode { IsDiscrete: false })
-                {
-                    firstSectionIdx = i;
-                    break;
-                }
-            }
-        }
-        // The preamble holds children [0..firstSectionIdx) — but the TocNode
-        // doesn't count as preamble body (it's rendered in header or at toc::[]).
-        // If every child before the first section is a TocNode, there's no real
-        // preamble content and the wrapper should be skipped.
-        bool preambleHasBody = false;
-        if (firstSectionIdx > 0)
-        {
-            for (int i = 0; i < firstSectionIdx; i++)
-            {
-                if (document.Children[i] is not TocNode)
-                {
-                    preambleHasBody = true;
-                    break;
-                }
-            }
-        }
-        // Only wrap in <div id="preamble"> when there's BOTH:
-        // - real (non-TOC) preamble content at the start, AND
-        // - at least one section that follows.
-        bool hasPreamble = fullDoc
-            && firstSectionIdx > 0
-            && preambleHasBody;
-
-        if (hasPreamble)
-        {
-            // The preamble holds children [0..firstSectionIdx) (or all children
-            // if no section ever appears). Render those children inside the
-            // preamble wrapper, then render the rest normally.
-            int preambleEnd = firstSectionIdx == -1 ? document.Children.Count : firstSectionIdx;
+            bool tocBelow = first > 0 && ((TocNode)document.Children[0]).Placement == TocPlacement.Preamble;
+            if (first > 0 && !tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, secCtx, state);
             sb.Append("<div id=\"preamble\">\n<div class=\"sectionbody\">\n");
-            var preambleChildren = new List<AstNode>(preambleEnd);
-            for (int i = 0; i < preambleEnd; i++)
-                preambleChildren.Add(document.Children[i]);
-            if (state.EnableIncrementalMarkers)
-                RenderChildBlocksWithMarkers(sb, preambleChildren, useIconFont, footnotes, secCtx, state);
-            else
-                RenderChildBlocks(sb, preambleChildren, useIconFont, footnotes, secCtx, state);
-            sb.Append("</div>\n</div>\n");
-
-            if (firstSectionIdx >= 0)
-            {
-                var rest = new List<AstNode>(document.Children.Count - firstSectionIdx);
-                for (int i = firstSectionIdx; i < document.Children.Count; i++)
-                    rest.Add(document.Children[i]);
-                if (state.EnableIncrementalMarkers)
-                    RenderChildBlocksWithMarkers(sb, rest, useIconFont, footnotes, secCtx, state);
-                else
-                    RenderChildBlocks(sb, rest, useIconFont, footnotes, secCtx, state);
-            }
+            RenderRange(first, firstSection);
+            sb.Append("</div>\n");
+            if (tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, secCtx, state);
+            sb.Append("</div>\n");
+            RenderRange(firstSection, document.Children.Count);
         }
         else
         {
+            RenderRange(0, document.Children.Count);
+        }
+
+        void RenderRange(int from, int to)
+        {
+            var children = new List<AstNode>(to - from);
+            for (int i = from; i < to; i++) children.Add(document.Children[i]);
             if (state.EnableIncrementalMarkers)
-                RenderChildBlocksWithMarkers(sb, document.Children, useIconFont, footnotes, secCtx, state);
+                RenderChildBlocksWithMarkers(sb, children, useIconFont, footnotes, secCtx, state);
             else
-                RenderChildBlocks(sb, document.Children, useIconFont, footnotes, secCtx, state);
+                RenderChildBlocks(sb, children, useIconFont, footnotes, secCtx, state);
         }
 
         // Close the <div id="content"> opened above (full-document mode only).

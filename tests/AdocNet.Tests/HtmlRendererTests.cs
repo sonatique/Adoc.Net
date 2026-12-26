@@ -1212,12 +1212,11 @@ public class HtmlRendererTests
     }
 
     [Test]
-    public void Preamble_wrapper_omitted_in_embedded_mode()
+    public void Preamble_wrapper_emitted_in_embedded_mode()
     {
-        // Asciidoctor's -s (embedded) mode also omits the preamble wrapper.
         var doc = BlockParser.Parse("= Title\n\nIntro.\n\n== Section\n\nText").Document;
         var html = new HtmlRenderer().RenderToString(doc, new HtmlRenderOptions { FullDocument = false });
-        Assert.That(html, Does.Not.Contain("<div id=\"preamble\">"));
+        Assert.That(html, Does.StartWith("<div id=\"preamble\">"));
     }
 
     [Test]
