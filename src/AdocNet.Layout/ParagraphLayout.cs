@@ -12,6 +12,9 @@ public sealed class ParagraphLayout : BlockLayout
     /// </summary>
     public IReadOnlyList<InlineLayout> Inlines { get; }
 
+    /// <summary>The block title, if any.</summary>
+    public string? Title { get; init; }
+
     /// <summary>
     /// Creates a new paragraph layout.
     /// </summary>

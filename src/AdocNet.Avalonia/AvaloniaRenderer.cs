@@ -200,11 +200,11 @@ public class AvaloniaRenderer
         switch (block)
         {
             case ParagraphLayout paragraph:
-                return RenderParagraph(paragraph);
+                return Titled(paragraph.Title, RenderParagraph(paragraph));
             case HeadingLayout heading:
                 return RenderHeading(heading);
             case ListLayout list:
-                return RenderList(list);
+                return Titled(list.Title, RenderList(list));
             case CodeBlockLayout codeBlock:
                 return RenderCodeBlock(codeBlock);
             case AdmonitionLayout admonition:
@@ -212,7 +212,7 @@ public class AvaloniaRenderer
             case TableLayout table:
                 return RenderTable(table);
             case DescriptionListLayout descList:
-                return RenderDescriptionList(descList);
+                return Titled(descList.Title, RenderDescriptionList(descList));
             case ThematicBreakLayout:
                 return RenderThematicBreak();
             case PageBreakLayout:
@@ -233,6 +233,16 @@ public class AvaloniaRenderer
     }
 
     // ── Block rendering ─────────────────────────────────────────────
+
+    /// <summary>The block under its title, or the block itself when it has none.</summary>
+    private static Control Titled(string? title, Control block) => title is null ? block : new StackPanel
+    {
+        Children =
+        {
+            new TextBlock { Text = title, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) },
+            block,
+        },
+    };
 
     private TextBlock RenderParagraph(ParagraphLayout paragraph)
     {

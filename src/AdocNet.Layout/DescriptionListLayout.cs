@@ -17,6 +17,9 @@ public sealed class DescriptionListLayout : BlockLayout
     /// </summary>
     public string? Style { get; init; }
 
+    /// <summary>The block title, if any.</summary>
+    public string? Title { get; init; }
+
     /// <summary>
     /// Creates a new description list layout.
     /// </summary>

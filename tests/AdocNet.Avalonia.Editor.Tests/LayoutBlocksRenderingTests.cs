@@ -26,6 +26,18 @@ public class LayoutBlocksRenderingTests
         (StackPanel)new AvaloniaRenderer { WrapInScrollViewer = false, BaseDirectory = baseDirectory }
             .Render(new LayoutBuilder().Build(AdocParser.Parse(adoc).Document));
 
+    [AvaloniaTest]
+    [TestCase(".Head\nText.", "Head|Text.")]
+    [TestCase(".Head\n* a\n* b", "Head|\u2022|a|\u2022|b")]
+    [TestCase(".Head\nterm:: text", "Head|term|text")]
+    public void A_title_stands_above_its_block_in_one_control(string adoc, string texts)
+    {
+        var block = Render(adoc).Children.Single();
+        var shown = All<TextBlock>(block).ToList();
+        Assert.That(string.Join("|", shown.Select(t => t.Text ?? t.Inlines!.Text)), Is.EqualTo(texts));
+        Assert.That(shown[0].FontWeight, Is.EqualTo(FontWeight.Bold));
+    }
+
     /// <summary>Runs posted UI jobs until <paramref name="done"/> holds (images decode on a worker thread).</summary>
     private static void Settle(Func<bool> done)
     {

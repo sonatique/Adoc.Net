@@ -159,11 +159,9 @@ public class LayoutBuilder
                 BuildSection(section, output);
                 break;
             case ParagraphNode paragraph:
-                AddTitle(paragraph.Title, output);
                 output.Add(BuildParagraph(paragraph));
                 break;
             case ListNode list:
-                AddTitle(list.Title, output);
                 output.Add(BuildList(list));
                 break;
             case DelimitedBlockNode delimited:
@@ -176,7 +174,6 @@ public class LayoutBuilder
                 output.Add(BuildTable(table));
                 break;
             case DescriptionListNode descList:
-                AddTitle(descList.Title, output);
                 output.Add(BuildDescriptionList(descList));
                 break;
             case ThematicBreakNode thematic:
@@ -230,17 +227,7 @@ public class LayoutBuilder
         _keepLineBreaks = paragraph.HasHardbreaks || paragraph.Style is "literal" or "verse";
         var inlines = BuildInlines(paragraph.Inlines, paragraph.Source.Start);
         _keepLineBreaks = keep;
-        return new ParagraphLayout(inlines) { Source = paragraph.Source };
-    }
-
-    /// <summary>The title of a paragraph or a list, as a bold line above it.</summary>
-    private void AddTitle(string? title, List<BlockLayout> output)
-    {
-        if (title is null) return;
-        _unplaced = true;
-        output.Add(new ParagraphLayout(BuildInlines(
-            new InlineNode[] { new StrongInlineNode { Children = new[] { new TextInlineNode { Value = title } } } }, SourcePosition.None)));
-        _unplaced = false;
+        return new ParagraphLayout(inlines) { Title = paragraph.Title, Source = paragraph.Source };
     }
 
     private ListLayout BuildList(ListNode list)
@@ -254,7 +241,7 @@ public class LayoutBuilder
                 items.Add(BuildListItem(item));
             }
         }
-        return new ListLayout(ordered, items) { Source = list.Source };
+        return new ListLayout(ordered, items) { Title = list.Title, Source = list.Source };
     }
 
     private ListItemLayout BuildListItem(ListItemNode item)
@@ -459,7 +446,7 @@ public class LayoutBuilder
                 items.Add(new DescriptionItemLayout(term, desc));
             }
         }
-        return new DescriptionListLayout(items) { Source = descList.Source, Style = descList.Style };
+        return new DescriptionListLayout(items) { Source = descList.Source, Style = descList.Style, Title = descList.Title };
     }
 
     private void BuildToc(TocNode toc, List<BlockLayout> output)

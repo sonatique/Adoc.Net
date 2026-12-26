@@ -162,10 +162,12 @@ public class LayoutBuilderTests
     }
 
     [Test]
-    public void Title_of_a_paragraph_or_list_stands_above_it()
+    public void Title_of_a_paragraph_or_list_belongs_to_it()
     {
-        var blocks = Build(".One\nText.\n\n.Two\n* item").Children;
-        Assert.That(blocks.Select(b => b.GetType().Name), Is.EqualTo(new[] { "ParagraphLayout", "ParagraphLayout", "ParagraphLayout", "ListLayout" }));
+        var blocks = Build(".One\nText.\n\n.Two\n* item\n\n.Three\nterm:: text\n\nPlain.").Children;
+        Assert.That(blocks.Select(b => b switch { ParagraphLayout p => p.Title, ListLayout l => l.Title, DescriptionListLayout d => d.Title, _ => "?" }),
+            Is.EqualTo(new[] { "One", "Two", "Three", null }));
+        Assert.That(blocks.Select(b => b.Source.Start.Line), Is.EqualTo(new[] { 2, 5, 8, 10 }));
     }
 
     // ── Admonitions ─────────────────────────────────────────────────
