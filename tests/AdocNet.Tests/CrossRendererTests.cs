@@ -85,6 +85,18 @@ public class CrossRendererTests
     }
 
     [Test]
+    public void Links_without_a_text_show_their_address_in_every_format()
+    {
+        var doc = ParseDoc(":hide-uri-scheme:\n\nlink:https://a.example[] link:https://a.example[role=r] link:https://a.example[https://a.example]");
+
+        Assert.That(new DocBookRenderer().RenderToString(doc), Does.Contain("<link xl:href=\"https://a.example\">a.example</link> "
+            + "<link xl:href=\"https://a.example\">a.example</link> <link xl:href=\"https://a.example\">"));
+        Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain("<a class=\"bare\" href=\"https://a.example\">a.example</a> "
+            + "<a class=\"bare r\" href=\"https://a.example\">a.example</a> <a href=\"https://a.example\">"));
+        Assert.That(new ManRenderer().RenderToString(doc), Does.Contain("\\fIhttps://a.example\\fP \\fIhttps://a.example\\fP https://a.example (\\fI"));
+    }
+
+    [Test]
     public void Callout_lists_reach_every_format()
     {
         var doc = ParseDoc("----\na <1>\nb <2>\nc <1>\n----\n<1> One\n<2> Two\n\nText.\n\n<.> Own\n+\nMore.");

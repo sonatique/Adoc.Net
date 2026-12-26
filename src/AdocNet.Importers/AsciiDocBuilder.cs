@@ -88,6 +88,9 @@ internal sealed class AsciiDocBuilder
     /// <summary>A macro target/attribute text: <c>]</c> escaped.</summary>
     public static string MacroText(string text) => text.Replace("]", "\\]");
 
+    /// <summary>The text of a link to <paramref name="url"/>, between its brackets.</summary>
+    public static string LinkText(string text, string url) => MacroText(AsciidocText.LinkText(text, url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>A link target usable in a macro (spaces encoded).</summary>
     public static string Target(string url) => url.Trim().Replace(" ", "%20").Replace("[", "%5B").Replace("]", "%5D");
 }

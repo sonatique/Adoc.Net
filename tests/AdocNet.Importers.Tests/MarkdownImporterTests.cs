@@ -115,6 +115,15 @@ public class MarkdownImporterTests
         Assert.That(Text(html), Does.Contain("Price 2 * 3, *not bold*, a_b_c, {attr}, C++, C++ and 1 -> 2."));
     }
 
+    [Test]
+    public void Link_text_with_an_equals_sign_or_a_comma_is_kept()
+    {
+        var adoc = Adoc("[a = \"b\"](https://x.org) [c=d](e.html) [Smith, Joe](mailto:joe@x.org) [f](#g)\n");
+        var html = new HtmlRenderer().RenderToString(AdocNet.Parser.AdocParser.Parse(adoc).Document);
+        Assert.That(Text(html), Does.Contain("a = \"b\" c=d Smith, Joe f"));
+        Assert.That(html, Does.Contain("href=\"mailto:joe@x.org\""));
+    }
+
     // ── Parity: Markdown → AsciiDoc → HTML has the text and structure of Markdown → HTML ──
 
     private static readonly MarkdownPipeline Gfm = new MarkdownPipelineBuilder()

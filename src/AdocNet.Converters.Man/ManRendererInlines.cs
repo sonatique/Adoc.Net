@@ -67,7 +67,7 @@ public sealed partial class ManRenderer
                 break;
 
             case InlineLinkMacroNode n:
-                if (n.Label.Length > 0)
+                if (!n.IsBare && n.Label.Length > 0)
                 {
                     RenderTextAsInlines(sb, n.Label);
                     sb.Append(" (\\fI");

@@ -197,10 +197,12 @@ public sealed partial class RevealjsRenderer
                 sb.Append("</a>");
                 break;
             case InlineLinkMacroNode n:
-                bool isBare = n.Label.Length == 0 || n.Label == n.Url;
-                sb.Append("<a");
-                if (isBare)
-                    sb.Append(" class=\"bare\"");
+                bool isBare = n.IsBare || n.Label.Length == 0;
+                var linkRoles = new List<string>();
+                if (isBare) linkRoles.Add("bare");
+                if (n.Role is not null) linkRoles.Add(n.Role);
+                AppendInlineWithRoles(sb, "a", n.Id, linkRoles);
+                sb.Length--; // the end of the tag comes below
                 sb.Append(" href=\"");
                 EscapeTo(sb, n.Url);
                 sb.Append('"');
@@ -214,10 +216,10 @@ public sealed partial class RevealjsRenderer
                     sb.Append('"');
                 }
                 sb.Append('>');
-                if (n.Label.Length > 0)
-                    RenderTextAsInlines(sb, n.Label);
-                else
+                if (isBare)
                     EscapeTo(sb, MaybeHideUriScheme(n.Url));
+                else
+                    RenderTextAsInlines(sb, n.Label);
                 sb.Append("</a>");
                 break;
             case HighlightInlineNode n:

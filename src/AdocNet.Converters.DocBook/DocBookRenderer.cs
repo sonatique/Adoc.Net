@@ -1254,10 +1254,10 @@ public sealed class DocBookRenderer : DocumentRendererBase
             case InlineLinkMacroNode n:
                 writer.WriteStartElement("link", DocBookNs);
                 writer.WriteAttributeString("xl", "href", XLinkNs, n.Url);
-                if (n.Label.Length > 0)
-                    RenderLabelInlines(writer, n.Label, context);
-                else
+                if (n.IsBare || n.Label.Length == 0)
                     writer.WriteString(MaybeHideUriScheme(n.Url, context));
+                else
+                    RenderLabelInlines(writer, n.Label, context);
                 writer.WriteEndElement();
                 break;
 

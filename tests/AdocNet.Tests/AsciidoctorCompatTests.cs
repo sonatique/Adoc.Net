@@ -400,4 +400,42 @@ public class AsciidoctorCompatTests
     [TestCase("[subs=quotes]\n<u>*x*</u> &amp; <b>\n\n[subs=\"attributes,quotes\"]\n++++\n<u>*x*</u> &copy; _y_\n++++",
         "<div class='paragraph'><p><u><strong>x</strong></u> &amp; <b></p></div><u><strong>x</strong></u> &copy; <em>y</em>")]
     public void Markup_stays_markup_without_special_characters(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("\\link:a[b] \\image:a.png[b] \\xref:a[b] \\icon:a[] \\footnote:[x] \\mailto:a@b.c[x] \\anchor:x[]",
+        "<div class='paragraph'><p>link:a[b] image:a.png[b] xref:a[b] icon:a[] footnote:[x] mailto:a@b.c[x] anchor:x[]</p></div>")]
+    [TestCase("\\[[id]] \\stem:[x] \\indexterm:[x] \\indexterm2:[x] \\((x)) \\(((x))) \\joe@example.org \\<<a>>",
+        "<div class='paragraph'><p>[[id]] stem:[x] indexterm:[x] indexterm2:[x] ((x)) (x) joe@example.org &lt;&lt;a&gt;&gt;</p></div>")]
+    [TestCase(":experimental:\n\n\\kbd:[F1] \\btn:[x] \\menu:F[x]",
+        "<div class='paragraph'><p>kbd:[F1] btn:[x] menu:F[x]</p></div>")]
+    [TestCase("\\https://a.example[c] \\irc://a.example \\<https://a.example> \\link:x y",
+        "<div class='paragraph'><p>https://a.example[c] irc://a.example &lt;https://a.example&gt; \\link:x y</p></div>")]
+    public void A_backslash_keeps_a_macro_as_text(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("link:LICENSE[] link:LICENSE[LICENSE] link:a[role=x] https://example.org[role=q]",
+        "<div class='paragraph'><p><a href='LICENSE' class='bare'>LICENSE</a> <a href='LICENSE'>LICENSE</a> <a href='a' class='bare x'>a</a> <a href='https://example.org' class='bare q'>https://example.org</a></p></div>")]
+    [TestCase("link:a[b,role=x] link:a[b, window=_blank] link:a[\"b, c\",role=\"x y\"] link:a[a,b] link:a[a.b,role=c]",
+        "<div class='paragraph'><p><a href='a' class='x'>b</a> <a href='a' target='_blank' rel='noopener'>b</a> <a href='a' class='x y'>b, c</a> <a href='a'>a,b</a> <a href='a' class='c'>a.b</a></p></div>")]
+    [TestCase("https://example.org[a,role=x] https://example.org[a=b] link:a[x^] link:a[t^,role=z] link:a[t,id=i,title=T]",
+        "<div class='paragraph'><p><a href='https://example.org' class='x'>a</a> <a href='https://example.org' class='bare'>https://example.org</a> <a href='a' target='_blank' rel='noopener'>x</a> <a href='a' class='z' target='_blank' rel='noopener'>t</a> <a href='a' id='i' title='T'>t</a></p></div>")]
+    [TestCase("link:a[t,window=_blank,opts=nofollow] link:a[t,window=w,opts=noopener] link:a[t,opts=nofollow]",
+        "<div class='paragraph'><p><a href='a' target='_blank' rel='nofollow noopener'>t</a> <a href='a' target='w' rel='noopener'>t</a> <a href='a' rel='nofollow'>t</a></p></div>")]
+    [TestCase(":hide-uri-scheme:\n\nlink:https://example.org[] https://example.org[role=q] mailto:a@example.org[Joe,Hi there,Text]",
+        "<div class='paragraph'><p><a href='https://example.org' class='bare'>example.org</a> <a href='https://example.org' class='bare q'>example.org</a> <a href='mailto:a@example.org?subject=Hi%20there&amp;body=Text'>Joe</a></p></div>")]
+    public void A_link_reads_its_attributes(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("ftp://a.example/c irc://b.example/#x file:///a https://a.example?x=1&y=2",
+        "<div class='paragraph'><p><a href='ftp://a.example/c' class='bare'>ftp://a.example/c</a> <a href='irc://b.example/#x' class='bare'>irc://b.example/#x</a> <a href='file:///a' class='bare'>file:///a</a> <a href='https://a.example?x=1&amp;y=2' class='bare'>https://a.example?x=1&amp;y=2</a></p></div>")]
+    [TestCase("<https://a.example/x> https://a.example/c) (https://a.example/c) https://a.example/c; (https://a.example/c); x (https://a.example/c):",
+        "<div class='paragraph'><p><a href='https://a.example/x' class='bare'>https://a.example/x</a> <a href='https://a.example/c' class='bare'>https://a.example/c</a>) (<a href='https://a.example/c' class='bare'>https://a.example/c</a>) <a href='https://a.example/c' class='bare'>https://a.example/c</a>; (<a href='https://a.example/c' class='bare'>https://a.example/c</a>); x (<a href='https://a.example/c' class='bare'>https://a.example/c</a>):</p></div>")]
+    [TestCase("\"https://a.example\" 'https://a.example' |https://a.example| xhttps://a.example [https://a.example] \"https://a.example[x]\"",
+        "<div class='paragraph'><p>'https://a.example' 'https://a.example' |https://a.example| xhttps://a.example [<a href='https://a.example' class='bare'>https://a.example</a>] '<a href='https://a.example'>x</a>'</p></div>")]
+    [TestCase("joe@example.org, x:joe@example.org /joe@example.org joe@example joe@example.c joe@a.example.museum_ j.o+e@example.org.",
+        "<div class='paragraph'><p><a href='mailto:joe@example.org'>joe@example.org</a>, x:joe@example.org /joe@example.org joe@example joe@example.c joe@a.example.museum_ <a href='mailto:j.o+e@example.org'>j.o+e@example.org</a>.</p></div>")]
+    public void An_address_becomes_a_link(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("if [[ -f x ]] && [[ $a ]] then a << b >> c [[1]] <<!x>>",
+        "<div class='paragraph'><p>if [[ -f x ]] &amp;&amp; [[ $a ]] then a &lt;&lt; b &gt;&gt; c [[1]] &lt;&lt;!x&gt;&gt;</p></div>")]
+    [TestCase("((a)) (((b, c))) ((a))) (((a)) \\((a))) x (((d)))) (((e)",
+        "<div class='paragraph'><p>a  a) (a ((a))) x  (((e)</p></div>")]
+    public void Double_brackets_and_angles_in_text(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

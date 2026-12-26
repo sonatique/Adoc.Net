@@ -83,40 +83,27 @@ public sealed partial class HtmlRenderer
 
             case InlineLinkMacroNode linkMacro:
             {
-                // Asciidoctor adds class="bare" when the link macro has no explicit
-                // label (the URL itself becomes the display text).
-                bool isBare = string.IsNullOrEmpty(linkMacro.Label) ||
-                              linkMacro.Label == linkMacro.Url;
+                // Without a text the link shows its address.
+                bool isBare = linkMacro.IsBare || linkMacro.Label.Length == 0;
+                bool nofollow = linkMacro.Options?.Contains("nofollow") == true;
+                bool noopener = linkMacro.Window == "_blank" || linkMacro.Window is not null && linkMacro.Options?.Contains("noopener") == true;
                 sb.Append("<a href=\"");
                 EscapeTo(sb, linkMacro.Url);
                 sb.Append('"');
-                if (linkMacro.Role is not null)
-                {
-                    sb.Append(" class=\"");
-                    EscapeTo(sb, linkMacro.Role);
-                    sb.Append('"');
-                }
-                else if (isBare)
-                {
-                    sb.Append(" class=\"bare\"");
-                }
-                if (linkMacro.Window is not null)
-                {
-                    sb.Append(" target=\"");
-                    EscapeTo(sb, linkMacro.Window);
-                    sb.Append('"');
-                    if (linkMacro.Window == "_blank")
-                        sb.Append(" rel=\"noopener\"");
-                }
+                AppendAttribute(sb, "id", linkMacro.Id);
+                AppendAttribute(sb, "class", !isBare ? linkMacro.Role : linkMacro.Role is null ? "bare" : "bare " + linkMacro.Role);
+                AppendAttribute(sb, "title", linkMacro.Title);
+                AppendAttribute(sb, "target", linkMacro.Window);
+                AppendAttribute(sb, "rel", nofollow ? noopener ? "nofollow noopener" : "nofollow" : noopener ? "noopener" : null);
                 sb.Append('>');
                 if (isBare)
                 {
-                    EscapeTo(sb, linkMacro.Url);
+                    EscapeTo(sb, state.DocumentAttributes.ContainsKey("hide-uri-scheme") ? StripUriScheme(linkMacro.Url) : linkMacro.Url);
                 }
                 else
                 {
-                    var labelInlines = InlineParser.ParseLabel(linkMacro.Label!, state.DocumentAttributes);
-                    RenderInlines(sb, labelInlines, linkMacro.Label!, footnotes, state);
+                    var labelInlines = InlineParser.ParseLabel(linkMacro.Label, state.DocumentAttributes);
+                    RenderInlines(sb, labelInlines, linkMacro.Label, footnotes, state);
                 }
                 sb.Append("</a>");
                 break;
@@ -316,6 +303,14 @@ public sealed partial class HtmlRenderer
                 // Hidden index term: renders nothing
                 break;
         }
+    }
+
+    private static void AppendAttribute(StringBuilder sb, string name, string? value)
+    {
+        if (value is null) return;
+        sb.Append(' ').Append(name).Append("=\"");
+        EscapeAttributeTo(sb, value);
+        sb.Append('"');
     }
 
     private static void OpenSpan(StringBuilder sb, string tag, string? id, IReadOnlyList<string>? roles)

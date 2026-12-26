@@ -65,7 +65,7 @@ internal static class InlineMarkupWriter
                 break;
 
             case InlineLinkMacroNode link:
-                sb.Append("link:").Append(link.Url).Append('[').Append(link.Label).Append(']');
+                sb.Append("link:").Append(link.Url).Append('[').Append(AsciidocText.LinkText(link.Label)).Append(']');
                 break;
 
             case LinkInlineNode bare:

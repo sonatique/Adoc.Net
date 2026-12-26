@@ -46,8 +46,9 @@ internal sealed class BlockAttributes
 
     /// <summary>
     /// Parses a block attribute line. Returns null if the line is not a valid attribute list.
+    /// Without <paramref name="shorthands"/> the first value is a text, where <c>#</c>, <c>.</c> and <c>%</c> mean nothing.
     /// </summary>
-    public static BlockAttributes? Parse(string line)
+    public static BlockAttributes? Parse(string line, bool shorthands = true)
     {
         if (line.Length < 2 || line[0] != '[' || line[^1] != ']')
             return null;
@@ -63,7 +64,7 @@ internal sealed class BlockAttributes
                 result.Named[name] = value;
                 continue;
             }
-            if (position == 0 && !value.Contains(' ') && value.IndexOfAny(ShorthandMarkers) is >= 0 and var marker)
+            if (shorthands && position == 0 && !value.Contains(' ') && value.IndexOfAny(ShorthandMarkers) is >= 0 and var marker)
             {
                 shorthand = value[marker..];
                 value = value[..marker];

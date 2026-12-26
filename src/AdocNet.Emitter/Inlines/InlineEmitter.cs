@@ -252,22 +252,32 @@ internal static class InlineEmitter
 
     private static void EmitLinkMacroAttributes(InlineLinkMacroNode link, EmitContext ctx)
     {
-        // Positional first argument is the label.
-        ctx.Output.Append(link.Label);
+        var attributes = new List<string>();
+        Add("window", link.Window);
+        Add("role", link.Role);
+        Add("id", link.Id);
+        Add("title", link.Title);
+        Add("opts", link.Options is null ? null : string.Join(",", link.Options));
 
-        var hasWindow = !string.IsNullOrEmpty(link.Window);
-        var hasRole = !string.IsNullOrEmpty(link.Role);
-        if (hasWindow)
+        if (!link.IsBare)
         {
-            ctx.Output.Append(", window=");
-            ctx.Output.Append(link.Window);
+            // With an equals sign between them the brackets hold an attribute list: quotes keep the text whole.
+            bool isList = attributes.Count > 0 || link.Label.Contains('=');
+            ctx.Output.Append(isList && link.Label.IndexOfAny(ListCharacters) >= 0 ? Quote(link.Label) : link.Label);
+            if (attributes.Count > 0) ctx.Output.Append(", ");
         }
-        if (hasRole)
+        ctx.Output.Append(string.Join(", ", attributes));
+
+        void Add(string name, string? value)
         {
-            ctx.Output.Append(", role=");
-            ctx.Output.Append(link.Role);
+            if (!string.IsNullOrEmpty(value))
+                attributes.Add(name + "=" + (value!.IndexOfAny(ListCharacters) >= 0 ? Quote(value) : value));
         }
     }
+
+    private static readonly char[] ListCharacters = [',', '=', '"', ' '];
+
+    private static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
 
     private static void EmitInlineImageAttributes(InlineImageNode image, EmitContext ctx) =>
         EmitImageAttributes(image.Alt, image.Width, image.Height, ctx);

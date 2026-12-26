@@ -237,6 +237,15 @@ internal static class AsciidocText
     private static bool IsSpecial(char c) => c == '<' || c == '>' || c == '&';
 
     /// <summary>
+    /// The text of a link. One with an equals sign, or in <c>mailto:</c> with a comma, would be read as an
+    /// attribute list, so it stands in quotes.
+    /// </summary>
+    public static string LinkText(string text, bool isMailto = false)
+        => text.Contains('=') || isMailto && text.Contains(',')
+            ? "\"" + text.Replace("\"", "\\\"") + "\""
+            : text;
+
+    /// <summary>
     /// Turns arbitrary text into an AsciiDoc id: lowercase, non-alphanumerics
     /// collapsed to <c>_</c>, leading digit prefixed. Word bookmark names are
     /// already id-safe, but headings promoted to ids are not.

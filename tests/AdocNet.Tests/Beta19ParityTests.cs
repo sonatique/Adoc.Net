@@ -312,11 +312,10 @@ public class Beta19ParityTests
     }
 
     [Test]
-    public void Regression_link_macro_label_is_entire_bracket_content()
+    public void Link_macro_label_without_an_equals_sign_is_entire_bracket_content()
     {
-        var html = RenderHtml("link:https://example.com[Click here, window=_blank]");
-        // Without :linkattrs:, entire bracket content is the label.
-        Assert.That(html, Does.Contain(">Click here, window=_blank</a>"));
+        var html = RenderHtml("link:https://example.com[Click here, please]");
+        Assert.That(html, Does.Contain(">Click here, please</a>"));
     }
 
     [Test]
@@ -399,11 +398,10 @@ public class Beta19ParityTests
     }
 
     [Test]
-    public void No_linkattrs_treats_bracket_as_plain_label()
+    public void Link_attributes_do_not_need_linkattrs()
     {
         var html = RenderHtml("link:https://example.com[Click, window=_blank]");
-        Assert.That(html, Does.Not.Contain("target="));
-        Assert.That(html, Does.Contain(">Click, window=_blank</a>"));
+        Assert.That(html, Does.Contain("target=\"_blank\" rel=\"noopener\">Click</a>"));
     }
 
     // ── P04 Step 0: Regression tests — rendering attributes II ──────────
