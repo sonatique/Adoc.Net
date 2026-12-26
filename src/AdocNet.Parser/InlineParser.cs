@@ -1182,9 +1182,12 @@ internal static class InlineParser
 
     private static bool IsReferenceStart(char c) => IsWordChar(c) || c is '#' or '/' or '.' or ':' or '{';
 
+    private static readonly string[] SourceExtensions = [".adoc", ".asciidoc", ".asc", ".ad", ".txt"];
+
     /// <summary>
     /// A reference to an id of this document, or to another document: a path before a number sign, and in the
-    /// xref macro also a path with an extension. A path without one is that of an AsciiDoc file.
+    /// xref macro also a path with an extension. A path without one is that of an AsciiDoc file; between angle
+    /// brackets one with any other extension is too, so <c>&lt;&lt;a.b#c&gt;&gt;</c> goes to what is made of a.b.adoc.
     /// </summary>
     private static InlineNode Reference(string target, string label, bool isMacro, BlockAttributes? list)
     {
@@ -1194,9 +1197,11 @@ internal static class InlineParser
         bool hasExtension = path.LastIndexOf('.') is >= 0 and var dot && path.IndexOf('/', dot) < 0;
         if (hash == 0 || hash < 0 && !(isMacro ? hasExtension : path.EndsWith(".adoc", StringComparison.Ordinal)))
             return new CrossReferenceInlineNode { Target = target[(hash + 1)..], Label = text };
+        bool isSource = !isMacro && hasExtension && SourceExtensions.Contains(path[path.LastIndexOf('.')..]);
         return new InterDocumentXrefNode
         {
-            Path = hasExtension ? path : path + ".adoc",
+            Path = isSource || isMacro && hasExtension ? path : path + ".adoc",
+            IsSource = isSource,
             Id = hash >= 0 && hash + 1 < target.Length ? target[(hash + 1)..] : null,
             Label = text,
             Role = list?.Named.GetValueOrDefault("role"),

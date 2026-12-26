@@ -614,4 +614,10 @@ public class AsciidoctorCompatTests
     [TestCase(":imagesdir: img\n\n.T _x_\n[.r]\naudio::a.mp3[autoplay]",
         "<div class='audioblock r'><div class='title'>T <em>x</em></div><div class='content'><audio src='img/a.mp3' controls>\nYour browser does not support the audio tag.\n</audio></div></div>")]
     public void Videos_and_sounds_keep_every_attribute(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── References ────────────────────────────────────────────────────────────
+
+    [TestCase("x <<b.asciidoc#c,t>> <<b.rb#c>> <<b.txt#>> xref:b.asciidoc#c[] xref:b.rb[] <<../b.asc#>>",
+        "<div class='paragraph'><p>x <a href='b.html#c'>t</a> <a href='b.rb.html#c'>b.rb.html</a> <a href='b.html'>b.html</a> <a href='b.asciidoc#c'>b.asciidoc</a> <a href='b.rb'>b.rb</a> <a href='../b.html'>../b.html</a></p></div>")]
+    public void References_know_the_extensions_of_AsciiDoc_files(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

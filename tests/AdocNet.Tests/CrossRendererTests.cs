@@ -181,6 +181,15 @@ public class CrossRendererTests
         Assert.That(new ManRenderer().RenderToString(doc), Does.Contain(".nf\na\nb\n.fi"));
     }
 
+    [Test]
+    public void A_reference_to_an_AsciiDoc_file_goes_to_what_is_made_of_it()
+    {
+        var doc = ParseDoc("<<b.asciidoc#c,t>> xref:b.asciidoc[u]");
+
+        Assert.That(new DocBookRenderer().RenderToString(doc), Does.Contain("href=\"b.xml#c\"").And.Contain("href=\"b.asciidoc\""));
+        Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain("href=\"b.html#c\"").And.Contain("href=\"b.asciidoc\""));
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

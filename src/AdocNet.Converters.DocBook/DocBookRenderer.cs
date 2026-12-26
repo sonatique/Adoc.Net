@@ -1240,7 +1240,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
                 // When no explicit label is given, the label defaults to the .xml
                 // path (matches asciidoctor — the rendered DocBook target is .xml).
                 writer.WriteStartElement("link", DocBookNs);
-                var xmlPath = ConvertAdocExtensionToXml(n.Path);
+                var xmlPath = n.OutputPath(".xml");
                 var href = n.Id is not null ? xmlPath + "#" + n.Id : xmlPath;
                 writer.WriteAttributeString("xl", "href", XLinkNs, href);
                 // Parse the label as inlines so backticks become <literal>, etc.
@@ -1733,18 +1733,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
         {
             RenderInlines(writer, children, context);
         }
-    }
-
-    /// <summary>
-    /// Replaces a trailing `.adoc` extension with `.xml` for inter-document
-    /// xref hrefs (asciidoctor convention: source is .adoc, rendered DocBook
-    /// target is .xml). Leaves the path unchanged if there's no .adoc suffix.
-    /// </summary>
-    private static string ConvertAdocExtensionToXml(string path)
-    {
-        if (path.EndsWith(".adoc", StringComparison.Ordinal))
-            return path[..^5] + ".xml";
-        return path;
     }
 
     /// <summary>

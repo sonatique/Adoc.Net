@@ -122,6 +122,13 @@ internal static class InlineEmitter
                 ctx.Output.Append(">>");
                 break;
 
+            case InterDocumentXrefNode { IsSource: true } source when !source.Path.EndsWith(".adoc", StringComparison.Ordinal):
+                // Only this form takes a file with another extension for AsciiDoc.
+                ctx.Output.Append("<<").Append(source.Path).Append('#').Append(source.Id);
+                if (source.Label is not null) ctx.Output.Append(',').Append(source.Label);
+                ctx.Output.Append(">>");
+                break;
+
             case InterDocumentXrefNode interXref:
                 ctx.Output.Append("xref:");
                 ctx.Output.Append(interXref.Path);

@@ -753,9 +753,7 @@ internal sealed class EpubChapterRenderer
                 break;
             case InterDocumentXrefNode n:
                 {
-                    var href = n.Path.EndsWith(".adoc", StringComparison.Ordinal)
-                        ? n.Path.Substring(0, n.Path.Length - 5) + ".xhtml"
-                        : n.Path;
+                    var href = n.OutputPath(".xhtml");
                     if (n.Id is not null) href += "#" + n.Id;
                     sb.Append("<a href=\"").Append(EscapeXmlAttr(href)).Append("\" class=\"xref\">");
                     if (n.Label is not null) RenderTextAsInlines(sb, n.Label);

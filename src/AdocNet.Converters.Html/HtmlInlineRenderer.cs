@@ -166,13 +166,9 @@ public sealed partial class HtmlRenderer
 
             case InterDocumentXrefNode interXref:
                 {
-                    var href = interXref.Path;
-                    if (href.EndsWith(".adoc", StringComparison.Ordinal))
-                    {
-                        var attributes = state.DocumentAttributes;
-                        href = href[..^5] + (attributes.TryGetValue("relfilesuffix", out var suffix) || attributes.TryGetValue("outfilesuffix", out suffix) ? suffix : ".html");
-                        if (attributes.TryGetValue("relfileprefix", out var prefix)) href = prefix + href;
-                    }
+                    var attributes = state.DocumentAttributes;
+                    var href = interXref.OutputPath(attributes.TryGetValue("relfilesuffix", out var suffix) || attributes.TryGetValue("outfilesuffix", out suffix) ? suffix : ".html");
+                    if (interXref.IsSource && attributes.TryGetValue("relfileprefix", out var prefix)) href = prefix + href;
                     sb.Append("<a href=\"");
                     EscapeTo(sb, interXref.Id is null ? href : href + "#" + interXref.Id);
                     sb.Append('"');

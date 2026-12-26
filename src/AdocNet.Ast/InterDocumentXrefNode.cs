@@ -16,6 +16,16 @@ public sealed class InterDocumentXrefNode : InlineNode
     /// <summary>The target window of the link, from <c>window=</c>.</summary>
     public string? Window { get; init; }
 
+    /// <summary>
+    /// True when the path is that of an AsciiDoc file, so the link goes to what is made of it. The extension
+    /// <c>.adoc</c> says so; in <c>&lt;&lt;path#id&gt;&gt;</c> the other extensions of AsciiDoc files do too.
+    /// </summary>
+    internal bool IsSource { get => _isSource || Path.EndsWith(".adoc", StringComparison.Ordinal); init => _isSource = value; }
+    private readonly bool _isSource;
+
+    /// <summary>The path the link goes to in output whose files end in <paramref name="suffix"/>.</summary>
+    internal string OutputPath(string suffix) => IsSource ? Path[..Path.LastIndexOf('.')] + suffix : Path;
+
     public override AstNodeKind Kind => AstNodeKind.InterDocumentXref;
 
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()

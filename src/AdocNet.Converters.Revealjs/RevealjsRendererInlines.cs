@@ -275,9 +275,7 @@ public sealed partial class RevealjsRenderer
             case InterDocumentXrefNode n:
                 {
                     // .adoc -> .html; append #id when present.
-                    var href = n.Path.EndsWith(".adoc", StringComparison.Ordinal)
-                        ? n.Path.Substring(0, n.Path.Length - 5) + ".html"
-                        : n.Path;
+                    var href = n.OutputPath(".html");
                     if (n.Id is not null)
                         href += "#" + n.Id;
                     sb.Append("<a href=\"");
