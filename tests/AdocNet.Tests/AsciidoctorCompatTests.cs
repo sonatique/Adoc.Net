@@ -571,4 +571,21 @@ public class AsciidoctorCompatTests
     [TestCase("....\n\na\n....\n\n++++\n\n<b>a</b>\n\n++++\n\n[verse]\n____\n\na\n____\n\n[latexmath]\n++++\n\na\n++++",
         "<div class='literalblock'><div class='content'><pre>a</pre></div></div><b>a</b><div class='verseblock'><pre class='content'>a</pre></div><div class='stemblock'><div class='content'>\n\\[a\\]\n</div></div>")]
     public void Blank_lines_around_the_content_of_a_block_are_not_shown(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("= T\n\n:toc:\n\n== A",
+        "<div class='sect1'><h2 id='_a'>A</h2><div class='sectionbody'></div></div>")]
+    [TestCase("= T\n:toc:\n:toclevels: 1\n\n:toc!:\n\n== A\n\n=== B",
+        "<div class='toc' id='toc'><div id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_a'>A</a></li></ul></div><div class='sect1'><h2 id='_a'>A</h2><div class='sectionbody'><div class='sect2'><h3 id='_b'>B</h3></div></div></div>")]
+    [TestCase("= T\n\n:toc: macro\n\n== A\n\ntoc::[]",
+        "<div class='sect1'><h2 id='_a'>A</h2><div class='sectionbody'><!-- toc disabled --></div></div>")]
+    public void Only_the_header_gives_a_table_of_contents(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [Test]
+    public void The_page_keeps_the_place_the_header_gives_the_table_of_contents()
+    {
+        var html = new HtmlRenderer().RenderToString(AdocParser.Parse("= T\n:toc: left\n\n:toc!:\n\n== A").Document, new HtmlRenderOptions { FullDocument = true });
+
+        Assert.That(html, Does.Contain("class=\"article toc2 toc-left\"").And.Contain("<div id=\"toc\" class=\"toc2\">"));
+        Assert.That(html.IndexOf("id=\"toc\"", StringComparison.Ordinal), Is.LessThan(html.IndexOf("id=\"content\"", StringComparison.Ordinal)));
+    }
 }

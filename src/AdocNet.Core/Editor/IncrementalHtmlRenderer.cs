@@ -100,7 +100,7 @@ public sealed class IncrementalHtmlRenderer
     /// </summary>
     private static bool SectionsDependOnThePage(DocumentNode doc)
     {
-        if (doc.Attributes.ContainsKey("sectnums") || doc.Attributes.ContainsKey("toc"))
+        if (doc.Attributes.ContainsKey("sectnums") || doc.Attributes.ContainsKey("toc") || doc.Children.Any(c => c is TocNode))
             return true;
 
         bool blockBefore = false;

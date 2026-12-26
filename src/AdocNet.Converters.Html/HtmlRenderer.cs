@@ -230,17 +230,9 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         //   - at toc::[] location for :toc: macro
         // Only the "in header" case is special-cased here. The TocNode is then
         // skipped during regular content rendering.
-        var tocPosition = document.Attributes.TryGetValue("toc", out var tocAttrVal)
-            ? tocAttrVal.Trim().ToLowerInvariant() : null;
-        bool tocInHeader = fullDoc
-            && tocPosition is not null
-            && tocPosition is "" or "auto" or "left" or "right";
-        TocNode? tocNodeForHeader = null;
-        if (tocInHeader)
-        {
-            foreach (var c in document.Children)
-                if (c is TocNode { Placement: not (TocPlacement.Macro or TocPlacement.Preamble) } t) { tocNodeForHeader = t; break; }
-        }
+        var tocNodeForHeader = fullDoc
+            ? document.Children.OfType<TocNode>().FirstOrDefault(t => t.Placement is not (TocPlacement.Macro or TocPlacement.Preamble))
+            : null;
 
         if (emitTitle)
         {
@@ -260,7 +252,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 if (tocNodeForHeader is not null)
                 {
                     // Class differs by placement: "toc2" for sidebar layouts (left/right).
-                    RenderToc(sb, tocNodeForHeader, footnotes, secCtx, state, tocPosition is "left" or "right" ? "toc2" : "toc");
+                    RenderToc(sb, tocNodeForHeader, footnotes, secCtx, state, tocNodeForHeader.Placement is TocPlacement.Left or TocPlacement.Right ? "toc2" : "toc");
                     state.SkipInlineToc = true;
                 }
                 sb.Append("</div>\n");

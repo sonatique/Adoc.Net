@@ -94,14 +94,8 @@ public sealed partial class HtmlRenderer
             ? dt
             : "article";
         var bodyClass = doctype;
-        if (document.Attributes.TryGetValue("toc", out var tocVal))
-        {
-            var toc = tocVal.Trim().ToLowerInvariant();
-            if (toc == "left")
-                bodyClass += " toc2 toc-left";
-            else if (toc == "right")
-                bodyClass += " toc2 toc-right";
-        }
+        if (document.Children.FirstOrDefault() is TocNode { Placement: TocPlacement.Left or TocPlacement.Right } toc)
+            bodyClass += toc.Placement == TocPlacement.Left ? " toc2 toc-left" : " toc2 toc-right";
         // Body id from :id: document attribute (asciidoctor parity).
         sb.Append("<body class=\"").Append(bodyClass).Append('"');
         if (document.Attributes.TryGetValue("id", out var docId) && !string.IsNullOrWhiteSpace(docId))

@@ -245,43 +245,23 @@ internal static partial class BlockParser
         if (document.Title is not null)
             document.Title = ExpandAttributeValue(document.Title, document.Attributes);
 
+        // Only the header can give a document its table of contents: entries in the body come too late.
+        var tocPlacement = TocPlacementOf(document.Attributes);
+        int tocLevels = int.TryParse(document.Attributes.GetValueOrDefault("toclevels"), out var levels) && levels > 0 ? levels : 2;
+
         var bodyParser = new BodyParser(document, diagnostics, lockedAttributes);
         bodyParser.ParseDocument(LineReader.ForDocument(lines, bodyStart < 0 ? i : bodyStart));
 
-        // Generate TOC node when :toc: attribute is set.
-        if (document.Attributes.ContainsKey("toc"))
+        if (tocPlacement is { } place)
         {
-            // :toc-placement: is the older way to say what :toc: says now; unset it means macro.
-            var tocValue = document.Attributes["toc"];
-            if (tocValue.Length == 0) tocValue = document.Attributes.GetValueOrDefault("toc-placement", "auto");
-            var placement = tocValue switch
-            {
-                "left" => TocPlacement.Left,
-                "right" => TocPlacement.Right,
-                "preamble" => TocPlacement.Preamble,
-                "macro" or "" => TocPlacement.Macro,
-                _ => TocPlacement.Auto,
-            };
-
-            int.TryParse(document.Attributes.GetValueOrDefault("toclevels", "2"), out var tocLevels);
-            if (tocLevels <= 0) tocLevels = 2;
-
             var sections = new List<SectionNode>();
             CollectSections(document.Children, sections, tocLevels);
-
             var entries = BuildTocEntries(sections);
-
-            var tocNode = new TocNode
-            {
-                Placement = placement,
-                Entries = entries,
-            };
-
             // toc::[] shows it where it stands, and only then: with :toc: macro and no macro there is none.
-            if (placement == TocPlacement.Macro)
+            if (place == TocPlacement.Macro)
                 bodyParser.TocEntries.AddRange(entries);
             else
-                document.InsertChild(0, tocNode);
+                document.InsertChild(0, new TocNode { Placement = place, Entries = entries });
         }
 
         // Populate IndexNode entries by collecting all index terms from the document.
@@ -387,6 +367,22 @@ internal static partial class BlockParser
                 CollectSections(section.Children, result, maxLevel);
             }
         }
+    }
+
+    /// <summary>Where the table of contents goes, or null without <c>:toc:</c>.</summary>
+    private static TocPlacement? TocPlacementOf(IReadOnlyDictionary<string, string> attributes)
+    {
+        if (!attributes.TryGetValue("toc", out var value)) return null;
+        // :toc-placement: is the older way to say what :toc: says now; unset it means macro.
+        if (value.Length == 0) value = attributes.GetValueOrDefault("toc-placement", "auto");
+        return value switch
+        {
+            "left" => TocPlacement.Left,
+            "right" => TocPlacement.Right,
+            "preamble" => TocPlacement.Preamble,
+            "macro" or "" => TocPlacement.Macro,
+            _ => TocPlacement.Auto,
+        };
     }
 
     /// <summary>
