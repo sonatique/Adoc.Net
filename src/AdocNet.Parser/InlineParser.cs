@@ -191,15 +191,15 @@ internal static class InlineParser
     {
         for (int i = start; i < end; i++)
             if (buffer[i] != '\n') buffer[i] = Filling;
-        int high = PastLineFeeds(buffer, start + 1), low = PastLineFeeds(buffer, high + 1);
+        // Line feeds stay where they are, for the positions of what follows.
+        int high = Array.FindIndex(buffer, start + 1, c => c != '\n'), low = Array.FindIndex(buffer, high + 1, c => c != '\n');
         buffer[start] = PassthroughMark;
         buffer[high] = (char)('\uE000' + taken.Count / NumberBase);
         buffer[low] = (char)('\uE000' + taken.Count % NumberBase);
         taken.Add(new Passthrough(written, content, substitutions, attributes, end - start));
     }
 
-    // Line feeds stay where they are, for the positions of what follows.
-    private static int PastLineFeeds(ReadOnlySpan<char> text, int i)
+    private static int PastLineFeeds(string text, int i)
     {
         while (i < text.Length && text[i] == '\n') i++;
         return i;
@@ -209,7 +209,7 @@ internal static class InlineParser
     {
         passthrough = default;
         if (text[i] != PassthroughMark || _scan?.Passthroughs is not { } taken) return false;
-        int high = PastLineFeeds(text.AsSpan(), i + 1), low = PastLineFeeds(text.AsSpan(), high + 1);
+        int high = PastLineFeeds(text, i + 1), low = PastLineFeeds(text, high + 1);
         if (low >= end) return false;
         int number = (text[high] - '\uE000') * NumberBase + text[low] - '\uE000';
         if (number < 0 || number >= taken.Count) return false;
