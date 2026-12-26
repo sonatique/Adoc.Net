@@ -1232,15 +1232,6 @@ internal static partial class BlockParser
 
         private void BuildTable(LineReader reader, List<AstNode> into, BlockAttributes meta)
         {
-            TryGetDelimiter(reader.Line, out _, out var terminator);
-            if (Array.IndexOf(reader.Lines, terminator, reader.Position + 1, reader.End - reader.Position - 1) < 0)
-            {
-                var at = reader.Range(reader.Position, reader.Position);
-                Warn($"Unclosed table starting at line {reader.Number(reader.Position)}", at);
-                into.Add(Paragraph([reader.Line], meta, at, style: null));
-                reader.Position++;
-                return;
-            }
             char hint = reader.Line[0];
             var (first, end, source) = ReadDelimited(reader, "table");
             var format = hint switch { ',' => "csv", ':' => "dsv", _ => meta.Named.GetValueOrDefault("format") }

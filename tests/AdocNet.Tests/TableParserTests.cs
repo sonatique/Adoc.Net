@@ -193,24 +193,24 @@ public class TableParserTests
     }
 
     [Test]
-    public void Unclosed_table_produces_warning_and_paragraph()
+    public void Unclosed_table_produces_warning_and_takes_the_rest()
     {
         var result = BlockParser.Parse("|===\n|A |B\n|C |D");
 
         Assert.That(result.Diagnostics, Has.Count.GreaterThanOrEqualTo(1));
         Assert.That(result.Diagnostics[0].Severity, Is.EqualTo(DiagnosticSeverity.Warning));
-        // The |=== line becomes paragraph text when unclosed.
-        Assert.That(result.Document.Children.OfType<ParagraphNode>().Count(), Is.GreaterThanOrEqualTo(1));
+        var table = (TableNode)result.Document.Children.Single();
+        Assert.That(table.Children, Has.Count.EqualTo(2));
     }
 
     [Test]
-    public void Stray_pipe_equals_line_is_paragraph_when_no_closing()
+    public void Stray_pipe_equals_line_is_an_empty_table()
     {
         var result = BlockParser.Parse("|===");
 
         Assert.That(result.Diagnostics, Has.Count.GreaterThanOrEqualTo(1));
         Assert.That(result.Document.Children, Has.Count.EqualTo(1));
-        Assert.That(result.Document.Children[0], Is.InstanceOf<ParagraphNode>());
+        Assert.That(result.Document.Children[0], Is.InstanceOf<TableNode>());
     }
 
     [Test]

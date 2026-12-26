@@ -189,4 +189,8 @@ public class AsciidoctorCompatTests
     [TestCase("term:: one\ntwo\n\n  literal\n\nnext:: three",
         "<div class='dlist'><dl><dt class='hdlist1'>term</dt><dd><p>one\ntwo</p><div class='literalblock'><div class='content'><pre>literal</pre></div></div></dd><dt class='hdlist1'>next</dt><dd><p>three</p></dd></dl></div>")]
     public void Lines_right_below_an_item_join_its_text(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("|===\n|a |b\n\n|c |d",
+        "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 50%;'><col style='width: 50%;'></colgroup><thead><tr><th class='tableblock halign-left valign-top'>a</th><th class='tableblock halign-left valign-top'>b</th></tr></thead><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>c</p></td><td class='tableblock halign-left valign-top'><p class='tableblock'>d</p></td></tr></tbody></table>")]
+    public void Table_without_an_end_takes_the_rest(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }
