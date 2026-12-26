@@ -199,7 +199,7 @@ internal static partial class BlockParser
             {
                 reader.Position++;
                 if (lockedAttributes?.Contains(name!) != true)
-                    document.RemoveAttribute(name!);
+                    UnsetAttribute(document, name!);
                 return true;
             }
             // A malformed entry in the body is text, without a warning.
@@ -369,6 +369,7 @@ internal static partial class BlockParser
                 block.Id = meta.Id;
             }
             block.Reftext = meta.Reftext;
+            block.OwnCaption = meta.Named.GetValueOrDefault("caption");
             block.Roles = meta.Roles;
             return block;
         }

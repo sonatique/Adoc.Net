@@ -328,8 +328,7 @@ public sealed partial class PdfRenderer
     private void RenderTableTitle(PdfWriter w, TableNode table, float firstRowsHeight)
     {
         if (table.Title is null) return;
-        string label = _documentAttributes.TryGetValue("table-caption", out var caption) ? caption : "Table";
-        string title = $"{label} {++_tableCounter}. {table.Title}";
+        string title = BlockCaption.For(table, _documentAttributes, "table-caption", "Table", ref _nextTable) + table.Title;
         int lines = w.WrapText(title, _fontItalic, _smallFontSize, w.ContentWidth).Count;
         float below = _smallFontSize * 0.3f + 4f; // the last line's descenders and a gap
         float height = (lines - 1) * _codeLeading + below + firstRowsHeight;

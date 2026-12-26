@@ -233,4 +233,24 @@ public class AsciidoctorCompatTests
     [TestCase("* one\n+\n.Title\nAttached.",
         "<div class='ulist'><ul><li><p>one</p><div class='paragraph'><div class='title'>Title</div><p>Attached.</p></div></li></ul></div>")]
     public void Titles_on_paragraphs_and_lists(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Captions ──────────────────────────────────────────────────────────────
+
+    [TestCase(":table-caption!:\n\n.Title\n|===\n|a\n|===",
+        "<table class='tableblock frame-all grid-all stretch'><caption class='title'>Title</caption><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>a</p></td></tr></tbody></table>")]
+    [TestCase(":figure-caption: Abb.\n\n.Title\nimage::a.png[A]\n\n.Next\nimage::b.png[B]",
+        "<div class='imageblock'><div class='content'><img src='a.png' alt='A'></div><div class='title'>Abb. 1. Title</div></div><div class='imageblock'><div class='content'><img src='b.png' alt='B'></div><div class='title'>Abb. 2. Next</div></div>")]
+    [TestCase(":example-caption!:\n\n.Title\n====\nText.\n====",
+        "<div class='exampleblock'><div class='title'>Title</div><div class='content'><div class='paragraph'><p>Text.</p></div></div></div>")]
+    [TestCase("[caption=\"Plate A. \"]\n.Title\n|===\n|a\n|===\n\n.Next\n|===\n|b\n|===",
+        "<table class='tableblock frame-all grid-all stretch'><caption class='title'>Plate A. Title</caption><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>a</p></td></tr></tbody></table><table class='tableblock frame-all grid-all stretch'><caption class='title'>Table 1. Next</caption><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>b</p></td></tr></tbody></table>")]
+    [TestCase(":caption: Exhibit:{sp}\n\n.Title\n====\nText.\n====",
+        "<div class='exampleblock'><div class='title'>Exhibit: Title</div><div class='content'><div class='paragraph'><p>Text.</p></div></div></div>")]
+    [TestCase(":listing-caption: Listing\n\n.One\n----\na\n----\n\n.Two\n[source,ruby]\n----\nb\n----\n\n.Three\n....\nc\n....",
+        "<div class='listingblock'><div class='title'>Listing 1. One</div><div class='content'><pre>a</pre></div></div><div class='listingblock'><div class='title'>Listing 2. Two</div><div class='content'><pre class='highlight'><code class='language-ruby' data-lang='ruby'>b</code></pre></div></div><div class='literalblock'><div class='title'>Three</div><div class='content'><pre>c</pre></div></div>")]
+    [TestCase("[NOTE,caption=Take care]\nText.",
+        "<div class='admonitionblock note'><table><tr><td class='icon'><div class='title'>Take care</div></td><td class='content'>\nText.\n</td></tr></table></div>")]
+    [TestCase("[NOTE]\n.Title\n====\nText.\n====\n\n====\n.Title\n=====\nText.\n=====\n====",
+        "<div class='admonitionblock note'><table><tr><td class='icon'><div class='title'>Note</div></td><td class='content'><div class='title'>Title</div><div class='paragraph'><p>Text.</p></div></td></tr></table></div><div class='exampleblock'><div class='content'><div class='exampleblock'><div class='title'>Example 1. Title</div><div class='content'><div class='paragraph'><p>Text.</p></div></div></div></div></div>")]
+    public void Captions_follow_the_document_and_the_block(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

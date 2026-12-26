@@ -426,8 +426,7 @@ public class LayoutBuilder
         CollectOnce();
         if (!_exampleNumbers.TryGetValue(example, out var number))
             return title;
-        var caption = _attributes.TryGetValue("example-caption", out var own) ? own : "Example";
-        return caption + " " + number + ". " + title;
+        return BlockCaption.For(example, _attributes, "example-caption", "Example", ref number) + title;
     }
 
     private IReadOnlyList<CalloutLayout> BuildCallouts(IReadOnlyList<CalloutEntry>? callouts)

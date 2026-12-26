@@ -32,10 +32,10 @@ internal sealed class EpubChapterRenderer
     private readonly DocumentNode _document;
     private readonly bool _sectnumsEnabled;
     private readonly int[] _sectionCounters = new int[6];
-    private int _exampleCounter;
+    private int _nextExample = 1;
     private int _listingCounter;
-    private int _tableCounter;
-    private int _figureCounter;
+    private int _nextTable = 1;
+    private int _nextFigure = 1;
 
     private readonly IStemRenderer? _stemRenderer;
     private readonly EpubImages? _images;
@@ -445,13 +445,13 @@ internal sealed class EpubChapterRenderer
                 break;
 
             case DelimitedBlockKind.Example:
-                _exampleCounter++;
                 sb.Append("<div class=\"example\"");
                 if (block.Id is not null) sb.Append(" id=\"").Append(EscapeXmlAttr(block.Id)).Append('"');
                 sb.Append(">\n");
                 if (block.Title is not null && !block.IsCollapsible)
                 {
-                    sb.Append("<div class=\"example-title\">Example ").Append(_exampleCounter).Append(". ");
+                    sb.Append("<div class=\"example-title\">");
+                    EscapeXmlTo(sb, BlockCaption.For(block, _document.Attributes, "example-caption", "Example", ref _nextExample));
                     RenderTextAsInlines(sb, block.Title);
                     sb.Append("</div>");
                 }
@@ -563,8 +563,8 @@ internal sealed class EpubChapterRenderer
         sb.Append("/>\n");
         if (img.Title is not null)
         {
-            _figureCounter++;
-            sb.Append("<figcaption>Figure ").Append(_figureCounter).Append(". ");
+            sb.Append("<figcaption>");
+            EscapeXmlTo(sb, BlockCaption.For(img, _document.Attributes, "figure-caption", "Figure", ref _nextFigure));
             RenderTextAsInlines(sb, img.Title);
             sb.Append("</figcaption>\n");
         }
@@ -602,8 +602,8 @@ internal sealed class EpubChapterRenderer
         sb.Append("<div class=\"table\">\n");
         if (table.Title is not null)
         {
-            _tableCounter++;
-            sb.Append("<div class=\"table-title\">Table ").Append(_tableCounter).Append(". ");
+            sb.Append("<div class=\"table-title\">");
+            EscapeXmlTo(sb, BlockCaption.For(table, _document.Attributes, "table-caption", "Table", ref _nextTable));
             RenderTextAsInlines(sb, table.Title);
             sb.Append("</div>\n");
         }

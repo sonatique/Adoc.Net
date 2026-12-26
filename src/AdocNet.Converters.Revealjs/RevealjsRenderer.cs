@@ -14,9 +14,10 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     // Per-render mutable state. Reset at the start of each Render() call so
     // multiple invocations on the same renderer produce deterministic output.
-    private int _exampleCounter;
-    private int _tableCounter;
-    private int _figureCounter;
+    private IReadOnlyDictionary<string, string> _attributes = new Dictionary<string, string>();
+    private int _nextExample;
+    private int _nextTable;
+    private int _nextFigure;
     private int _appendixCounter;
     private int _orderedListDepth;
     private bool _sectnumsEnabled;
@@ -51,9 +52,8 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     private void RenderCore(DocumentNode document, Stream output, RenderOptions options)
     {
-        _exampleCounter = 0;
-        _tableCounter = 0;
-        _figureCounter = 0;
+        _attributes = document.Attributes;
+        _nextExample = _nextTable = _nextFigure = 1;
         _appendixCounter = 0;
         _orderedListDepth = 0;
         _sectnumsEnabled = document.Attributes.ContainsKey("sectnums");
@@ -730,11 +730,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
                 {
                     sb.Append("<div class=\"title\">");
                     if (!block.IsCollapsible)
-                    {
-                        sb.Append("Example ");
-                        sb.Append(++_exampleCounter);
-                        sb.Append(". ");
-                    }
+                        EscapeTo(sb, BlockCaption.For(block, _attributes, "example-caption", "Example", ref _nextExample));
                     RenderTextAsInlines(sb, block.Title);
                     sb.Append("</div>\n");
                 }
@@ -952,10 +948,8 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         sb.Append("\">\n");
         if (image.Title is not null)
         {
-            _figureCounter++;
-            sb.Append("<div class=\"title\">Figure ");
-            sb.Append(_figureCounter);
-            sb.Append(". ");
+            sb.Append("<div class=\"title\">");
+            EscapeTo(sb, BlockCaption.For(image, _attributes, "figure-caption", "Figure", ref _nextFigure));
             RenderTextAsInlines(sb, image.Title);
             sb.Append("</div>\n");
         }
@@ -1092,10 +1086,8 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         // Caption: <caption class="title">Table N. <title></caption>.
         if (table.Title is not null)
         {
-            _tableCounter++;
-            sb.Append("<caption class=\"title\">Table ");
-            sb.Append(_tableCounter);
-            sb.Append(". ");
+            sb.Append("<caption class=\"title\">");
+            EscapeTo(sb, BlockCaption.For(table, _attributes, "table-caption", "Table", ref _nextTable));
             RenderTextAsInlines(sb, table.Title);
             sb.Append("</caption>\n");
         }

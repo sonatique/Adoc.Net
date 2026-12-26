@@ -93,8 +93,11 @@ public sealed partial class HtmlRenderer
         switch (block.BlockKind)
         {
             case DelimitedBlockKind.Literal or DelimitedBlockKind.Listing or DelimitedBlockKind.Source:
-                OpenBlock(sb, block, block.BlockKind == DelimitedBlockKind.Literal ? "literalblock" : "listingblock");
-                AppendTitle(sb, block.Title, footnotes, state);
+                bool literal = block.BlockKind == DelimitedBlockKind.Literal;
+                OpenBlock(sb, block, literal ? "literalblock" : "listingblock");
+                if (block.Title is not null)
+                    AppendTitle(sb, block.Title, footnotes, state,
+                        literal ? "" : BlockCaption.For(block, state.DocumentAttributes, "listing-caption", null, ref state.ListingCounter));
                 sb.Append("<div class=\"content\">\n");
                 if (block.BlockKind == DelimitedBlockKind.Source)
                 {
@@ -114,7 +117,8 @@ public sealed partial class HtmlRenderer
             case DelimitedBlockKind.Example:
                 OpenBlock(sb, block, "exampleblock");
                 if (block.Title is not null)
-                    AppendTitle(sb, block.Title, footnotes, state, $"Example {state.ExampleCounter++}. ");
+                    AppendTitle(sb, block.Title, footnotes, state,
+                        BlockCaption.For(block, state.DocumentAttributes, "example-caption", "Example", ref state.ExampleCounter));
                 RenderBlockContent(sb, block, "content", useIconFont, footnotes, secCtx, state);
                 sb.Append("</div>\n");
                 break;

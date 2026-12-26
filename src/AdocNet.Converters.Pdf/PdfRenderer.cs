@@ -98,7 +98,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private IReadOnlyDictionary<string, string> _documentAttributes = new Dictionary<string, string>();
     private int _sectnumMaxLevel = 3;
     private readonly int[] _sectionCounters = new int[6];
-    private int _tableCounter;
+    private int _nextTable;
 
     /// <summary>
     /// Tracks footnotes collected during PDF rendering.
@@ -225,7 +225,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         if (_recorder is not null)
             writer.Recorder = _recorder = new PdfPageRecorder(); // the last pass is the one returned
         _blockDepth = 0;
-        _tableCounter = 0;
+        _nextTable = 1;
 
         writer.ShowPageNumbers = pdfOptions.ShowPageNumbers;
         writer.HeaderTemplate = pdfOptions.HeaderText;

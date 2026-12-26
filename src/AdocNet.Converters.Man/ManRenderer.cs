@@ -11,9 +11,10 @@ public sealed partial class ManRenderer : IDocumentRenderer
 {
     // Per-render mutable state. Reset in Render() so multiple invocations on
     // the same renderer are deterministic.
-    private int _exampleCounter;
+    private int _nextExample;
+    private IReadOnlyDictionary<string, string> _attributes = new Dictionary<string, string>();
 
-    // Serializes concurrent renders on the same instance: _exampleCounter would
+    // Serializes concurrent renders on the same instance: _nextExample would
     // otherwise be clobbered. Use an instance per render for parallelism.
     private readonly object _renderLock = new();
 
@@ -25,7 +26,8 @@ public sealed partial class ManRenderer : IDocumentRenderer
     {
         lock (_renderLock)
         {
-            _exampleCounter = 0;
+            _nextExample = 1;
+            _attributes = document.Attributes;
             var sb = new StringBuilder();
             RenderDocument(sb, document);
             var bytes = Encoding.UTF8.GetBytes(sb.ToString());
@@ -345,10 +347,8 @@ public sealed partial class ManRenderer : IDocumentRenderer
                 if (block.Title is not null)
                 {
                     // Numbered "Example N. <title>" prefix matches Asciidoctor.
-                    _exampleCounter++;
-                    sb.Append(".PP\n\\fBExample ");
-                    sb.Append(_exampleCounter);
-                    sb.Append(". ");
+                    sb.Append(".PP\n\\fB");
+                    sb.Append(EscapeBodyText(BlockCaption.For(block, _attributes, "example-caption", "Example", ref _nextExample)));
                     RenderTextAsInlines(sb, block.Title);
                     sb.Append("\\fP\n");
                 }

@@ -44,7 +44,7 @@ public sealed partial class HtmlRenderer
         // Asciidoctor renders block image titles below the image.
         if (image.Title is not null)
             AppendTitle(sb, image.Title, footnotes, state,
-                $"Figure {state.FigureCounter++}. ");
+                BlockCaption.For(image, state.DocumentAttributes, "figure-caption", "Figure", ref state.FigureCounter));
         sb.Append("</div>\n");
     }
 

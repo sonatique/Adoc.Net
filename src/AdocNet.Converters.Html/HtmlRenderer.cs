@@ -23,9 +23,10 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         public Dictionary<string, string> IdTitles { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, string> TitleIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public IReadOnlyDictionary<string, string> DocumentAttributes { get; set; } = new Dictionary<string, string>();
-        public int TableCounter { get; set; } = 1;
-        public int FigureCounter { get; set; } = 1;
-        public int ExampleCounter { get; set; } = 1;
+        public int TableCounter = 1;
+        public int FigureCounter = 1;
+        public int ExampleCounter = 1;
+        public int ListingCounter = 1;
         public bool EnableSyntaxHighlighting { get; set; }
         public bool EnableIncrementalMarkers { get; set; }
         public bool DataUriEnabled { get; set; }

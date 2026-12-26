@@ -221,7 +221,7 @@ internal static partial class BlockParser
                 {
                     if (lockedAttributes?.Contains(unsetName!) == true)
                         continue;
-                    document.RemoveAttribute(unsetName!);
+                    UnsetAttribute(document, unsetName!);
                     continue;
                 }
                 if (TryParseAttribute(line, lineNumber, diagnostics, out var name, out var value, allowFlagStyle: true))
@@ -2264,6 +2264,15 @@ internal static partial class BlockParser
             // Users can disable via :!smartquotes: in their document.
             ["smartquotes"] = "",
         };
+    }
+
+    private static void UnsetAttribute(DocumentNode document, string name)
+    {
+        // These have a value that no one sets, so unset they stay, empty: a caption without text is none.
+        if (name is "table-caption" or "figure-caption" or "example-caption")
+            document.SetAttribute(name, "");
+        else
+            document.RemoveAttribute(name);
     }
 
     private static void PopulateDefaultAttributes(DocumentNode document)

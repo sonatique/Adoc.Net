@@ -51,9 +51,9 @@ public sealed partial class HtmlRenderer
 
         if (table.Title is not null)
         {
-            var tableCaption = state.DocumentAttributes.TryGetValue("table-caption", out var customTableCaption) ? customTableCaption : "Table";
             sb.Append("<caption class=\"title\">");
-            AppendTitleText(sb, table.Title, footnotes, state, $"{tableCaption} {state.TableCounter++}. ");
+            AppendTitleText(sb, table.Title, footnotes, state,
+                BlockCaption.For(table, state.DocumentAttributes, "table-caption", "Table", ref state.TableCounter));
             sb.Append("</caption>\n");
         }
 
