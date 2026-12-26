@@ -803,9 +803,11 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 w.Tag("Sect", () => RenderSection(w, section, indentLevel, footnotes));
                 break;
             case ParagraphNode paragraph:
+                RenderTitle(w, paragraph.Title);
                 w.Tag("P", () => RenderParagraph(w, paragraph, indentLevel, footnotes));
                 break;
             case ListNode list:
+                RenderTitle(w, list.Title);
                 w.Tag("L", () => RenderList(w, list, indentLevel, footnotes));
                 break;
             case DelimitedBlockNode block:
@@ -821,6 +823,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
                 RenderStemBlock(w, stem, indentLevel, footnotes);
                 break;
             case DescriptionListNode descList:
+                RenderTitle(w, descList.Title);
                 w.Tag("L", () => RenderDescriptionList(w, descList, indentLevel, footnotes));
                 break;
             case AdmonitionNode admonition:
@@ -1043,6 +1046,13 @@ public sealed partial class PdfRenderer : DocumentRendererBase
 
         foreach (var child in section.Children)
             RenderBlock(w, child, indentLevel, footnotes);
+    }
+
+    private void RenderTitle(PdfWriter w, string? title)
+    {
+        if (title is null) return;
+        w.EnsurePage();
+        w.Tag("P", () => w.WriteWrappedText(title, _fontBold, _smallFontSize, _codeLeading));
     }
 
     private void RenderParagraph(PdfWriter w, ParagraphNode paragraph, int indentLevel, FootnoteState footnotes)

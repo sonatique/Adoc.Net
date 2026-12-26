@@ -44,6 +44,7 @@ public sealed partial class HtmlRenderer
     {
         // Asciidoctor always emits a <div class="paragraph"> wrapper around every paragraph.
         OpenBlock(sb, paragraph, "paragraph");
+        AppendTitle(sb, paragraph.Title, footnotes, state);
         sb.Append("<p>");
         AppendParagraphText(sb, paragraph, footnotes, state);
         sb.Append("</p>\n");

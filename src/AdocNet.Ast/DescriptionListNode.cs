@@ -14,10 +14,14 @@ public sealed class DescriptionListNode : BlockNode
     /// </summary>
     public string? Style { get; set; }
 
+    /// <summary>The block title (<c>.Title</c>), or null.</summary>
+    public string? Title { get; init; }
+
     /// <inheritdoc />
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()
     {
         if (Style is not null) yield return new("Style", Style);
+        if (Title is not null) yield return new("Title", Title);
     }
 
     /// <inheritdoc />

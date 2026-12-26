@@ -215,4 +215,22 @@ public class AsciidoctorCompatTests
     [TestCase("[upperroman]\n. one\n.. two",
         "<div class='olist upperroman'><ol class='upperroman' type='I'><li><p>one</p><div class='olist loweralpha'><ol class='loweralpha' type='a'><li><p>two</p></li></ol></div></li></ol></div>")]
     public void Lists_have_the_classes_and_parts_of_asciidoctor(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase(".The *title*\nText.",
+        "<div class='paragraph'><div class='title'>The <strong>title</strong></div><p>Text.</p></div>")]
+    [TestCase(".Title\n* one",
+        "<div class='ulist'><div class='title'>Title</div><ul><li><p>one</p></li></ul></div>")]
+    [TestCase(".Title\n[%hardbreaks]\n. one",
+        "<div class='olist arabic'><div class='title'>Title</div><ol class='arabic'><li><p>one</p></li></ol></div>")]
+    [TestCase(".Title\nterm:: text",
+        "<div class='dlist'><div class='title'>Title</div><dl><dt class='hdlist1'>term</dt><dd><p>text</p></dd></dl></div>")]
+    [TestCase(".Title\n[qanda]\nQuestion:: Answer",
+        "<div class='qlist qanda'><div class='title'>Title</div><ol><li><p><em>Question</em></p><p>Answer</p></li></ol></div>")]
+    [TestCase(".Title\n[horizontal]\nterm:: text",
+        "<div class='hdlist'><div class='title'>Title</div><table><tr><td class='hdlist1'>\nterm\n</td><td class='hdlist2'><p>text</p></td></tr></table></div>")]
+    [TestCase(".Title\n[abstract]\nText.",
+        "<div class='quoteblock abstract'><div class='title'>Title</div><blockquote>\nText.\n</blockquote></div>")]
+    [TestCase("* one\n+\n.Title\nAttached.",
+        "<div class='ulist'><ul><li><p>one</p><div class='paragraph'><div class='title'>Title</div><p>Attached.</p></div></li></ul></div>")]
+    public void Titles_on_paragraphs_and_lists(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

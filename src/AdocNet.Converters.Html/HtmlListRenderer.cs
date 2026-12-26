@@ -23,6 +23,7 @@ public sealed partial class HtmlRenderer
         // IDs and roles go on the outer div, not on the inner <ul>/<ol>.
         var cssClass = ordered ? "olist" : isChecklist ? "ulist checklist" : "ulist";
         OpenBlock(sb, list, style is null ? cssClass : cssClass + " " + style);
+        AppendTitle(sb, list.Title, footnotes, state);
 
         sb.Append(ordered ? "<ol" : "<ul");
         if (isChecklist || style is not null)
@@ -93,6 +94,7 @@ public sealed partial class HtmlRenderer
     {
         bool qanda = list.Style == "qanda", horizontal = list.Style == "horizontal";
         OpenBlock(sb, list, qanda ? "qlist qanda" : horizontal ? "hdlist" : list.Style is null ? "dlist" : "dlist " + list.Style);
+        AppendTitle(sb, list.Title, footnotes, state);
         sb.Append(qanda ? "<ol>\n" : horizontal ? "<table>\n" : "<dl>\n");
         foreach (var child in list.Children)
         {

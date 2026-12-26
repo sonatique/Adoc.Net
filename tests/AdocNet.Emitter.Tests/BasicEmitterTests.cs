@@ -42,6 +42,17 @@ public class BasicEmitterTests
             "Source-anchored emit must reproduce the original source byte-for-byte for any node with a populated SourceRange.");
     }
 
+    [TestCase(".Title\nText.")]
+    [TestCase(".Title\n* one\n.Nested title\n[square]\n** two")]
+    [TestCase(".Title\n[qanda]\nQuestion:: Answer")]
+    [TestCase("* one\n+\n.Title\nText.")]
+    public void Titles_of_paragraphs_and_lists_round_trip(string source)
+    {
+        AssertRoundTrip(source);
+        AssertSourceAnchoredByteIdentical(source);
+        Assert.That(ParseAndEmit(source), Does.Contain(".Title\n"));
+    }
+
     // ── From-AST round-trip — foundation nodes ────────────────────────────
 
     [Test]

@@ -215,9 +215,11 @@ public class LayoutBuilder
                 BuildSection(section, output);
                 break;
             case ParagraphNode paragraph:
+                AddTitle(paragraph.Title, output);
                 output.Add(BuildParagraph(paragraph));
                 break;
             case ListNode list:
+                AddTitle(list.Title, output);
                 output.Add(BuildList(list));
                 break;
             case DelimitedBlockNode delimited:
@@ -230,6 +232,7 @@ public class LayoutBuilder
                 output.Add(BuildTable(table));
                 break;
             case DescriptionListNode descList:
+                AddTitle(descList.Title, output);
                 output.Add(BuildDescriptionList(descList));
                 break;
             case ThematicBreakNode thematic:
@@ -327,6 +330,16 @@ public class LayoutBuilder
         var inlines = BuildInlines(paragraph.Inlines, paragraph.Source.Start);
         _keepLineBreaks = keep;
         return new ParagraphLayout(inlines) { Source = paragraph.Source };
+    }
+
+    /// <summary>The title of a paragraph or a list, as a bold line above it.</summary>
+    private void AddTitle(string? title, List<BlockLayout> output)
+    {
+        if (title is null) return;
+        _unplaced = true;
+        output.Add(new ParagraphLayout(BuildInlines(
+            new InlineNode[] { new StrongInlineNode { Children = new[] { new TextInlineNode { Value = title } } } }, SourcePosition.None)));
+        _unplaced = false;
     }
 
     private ListLayout BuildList(ListNode list)

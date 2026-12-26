@@ -544,7 +544,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             EscapeTo(sb, paragraph.Id);
             sb.Append('"');
         }
-        sb.Append(">\n<p>");
+        sb.Append(">\n");
+        AppendOptionalTitle(sb, paragraph.Title);
+        sb.Append("<p>");
         if (paragraph.Inlines.Count > 0)
             RenderInlines(sb, paragraph.Inlines);
         else
@@ -589,6 +591,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             sb.Append(isChecklist ? "checklist ulist" : "ulist");
         }
         sb.Append("\">\n");
+        AppendOptionalTitle(sb, list.Title);
 
         sb.Append('<').Append(tag);
         if (olStyle is not null)
@@ -1007,7 +1010,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     private void RenderHorizontalDescriptionList(StringBuilder sb, DescriptionListNode list)
     {
-        sb.Append("<div class=\"hdlist\">\n<table>\n");
+        sb.Append("<div class=\"hdlist\">\n");
+        AppendOptionalTitle(sb, list.Title);
+        sb.Append("<table>\n");
         foreach (var child in list.Children)
         {
             if (child is DescriptionItemNode item)
@@ -1039,7 +1044,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
 
     private void RenderQandaDescriptionList(StringBuilder sb, DescriptionListNode list)
     {
-        sb.Append("<div class=\"qanda qlist\">\n<ol>\n");
+        sb.Append("<div class=\"qanda qlist\">\n");
+        AppendOptionalTitle(sb, list.Title);
+        sb.Append("<ol>\n");
         foreach (var child in list.Children)
         {
             if (child is DescriptionItemNode item)
@@ -1246,7 +1253,9 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         // with the inline text wrapped in <p>. Multi-term entries emit one <dt>
         // per term. Nested block content (continuation paragraphs, sub-lists)
         // renders after the <p>, before </dd>.
-        sb.Append("<div class=\"dlist\">\n<dl>\n");
+        sb.Append("<div class=\"dlist\">\n");
+        AppendOptionalTitle(sb, list.Title);
+        sb.Append("<dl>\n");
         foreach (var child in list.Children)
         {
             if (child is DescriptionItemNode item)

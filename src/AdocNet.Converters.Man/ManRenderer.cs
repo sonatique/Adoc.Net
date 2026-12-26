@@ -144,9 +144,9 @@ public sealed partial class ManRenderer : IDocumentRenderer
         switch (node)
         {
             case SectionNode n: RenderSection(sb, n); break;
-            case ParagraphNode n: RenderParagraph(sb, n); break;
-            case ListNode n: RenderList(sb, n); break;
-            case DescriptionListNode n: RenderDescriptionList(sb, n); break;
+            case ParagraphNode n: AppendTitle(sb, n.Title); RenderParagraph(sb, n); break;
+            case ListNode n: AppendTitle(sb, n.Title); RenderList(sb, n); break;
+            case DescriptionListNode n: AppendTitle(sb, n.Title); RenderDescriptionList(sb, n); break;
             case DelimitedBlockNode n: RenderDelimitedBlock(sb, n); break;
             case AdmonitionNode n: RenderAdmonition(sb, n); break;
             case BlockImageNode n: RenderBlockImage(sb, n); break;
@@ -197,6 +197,14 @@ public sealed partial class ManRenderer : IDocumentRenderer
         if (section.TitleInlines.Count > 0)
             return GetInlinesPlainText(section.TitleInlines);
         return section.Title;
+    }
+
+    private void AppendTitle(StringBuilder sb, string? title)
+    {
+        if (title is null) return;
+        sb.Append(".PP\n\\fB");
+        RenderTextAsInlines(sb, title);
+        sb.Append("\\fP\n");
     }
 
     private void RenderParagraph(StringBuilder sb, ParagraphNode paragraph)
@@ -301,12 +309,7 @@ public sealed partial class ManRenderer : IDocumentRenderer
             case DelimitedBlockKind.Source:
             case DelimitedBlockKind.Listing:
             case DelimitedBlockKind.Literal:
-                if (block.Title is not null)
-                {
-                    sb.Append(".PP\n\\fB");
-                    RenderTextAsInlines(sb, block.Title);
-                    sb.Append("\\fP\n");
-                }
+                AppendTitle(sb, block.Title);
                 sb.Append(".nf\n");
                 // Asciidoctor parity: tabs in verbatim content expand to 8 spaces
                 // (default tabsize) so source code aligns the same way in any
@@ -360,12 +363,7 @@ public sealed partial class ManRenderer : IDocumentRenderer
 
             case DelimitedBlockKind.Sidebar:
             case DelimitedBlockKind.Open:
-                if (block.Title is not null)
-                {
-                    sb.Append(".PP\n\\fB");
-                    RenderTextAsInlines(sb, block.Title);
-                    sb.Append("\\fP\n");
-                }
+                AppendTitle(sb, block.Title);
                 sb.Append(".RS\n");
                 foreach (var child in block.Children)
                 {

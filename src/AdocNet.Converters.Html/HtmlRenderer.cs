@@ -447,6 +447,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 if (string.Equals(paragraph.Style, "abstract", StringComparison.OrdinalIgnoreCase))
                 {
                     OpenBlock(sb, paragraph, "quoteblock abstract");
+                    AppendTitle(sb, paragraph.Title, footnotes, state);
                     sb.Append("<blockquote>\n");
                     AppendParagraphText(sb, paragraph, footnotes, state);
                     sb.Append("\n</blockquote>\n</div>\n");

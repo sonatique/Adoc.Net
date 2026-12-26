@@ -154,7 +154,7 @@ internal static class DelimitedBlockEmitter
         ctx.Output.Append("]\n");
     }
 
-    private static void EmitTitle(string? title, EmitContext ctx)
+    internal static void EmitTitle(string? title, EmitContext ctx)
     {
         if (string.IsNullOrEmpty(title)) return;
         ctx.Output.Append('.');

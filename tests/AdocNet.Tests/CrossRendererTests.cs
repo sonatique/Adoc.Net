@@ -3,7 +3,9 @@ using AdocNet.Ast;
 using AdocNet.Converters.DocBook;
 using AdocNet.Converters.Epub;
 using AdocNet.Converters.Html;
+using AdocNet.Converters.Man;
 using AdocNet.Converters.Pdf;
+using AdocNet.Converters.Revealjs;
 using AdocNet.Parser;
 
 namespace AdocNet.Tests;
@@ -55,6 +57,21 @@ public class CrossRendererTests
 
         > A quote
         """;
+
+    [Test]
+    public void Titles_of_paragraphs_and_lists_reach_every_format()
+    {
+        var doc = ParseDoc(".One\nText.\n\n.Two\n* item\n\n.Three\nterm:: text");
+
+        var docBook = new DocBookRenderer().RenderToString(doc);
+        Assert.That(docBook, Does.Match(@"<formalpara>\s*<title>One</title>\s*<para>Text\.</para>\s*</formalpara>"));
+        Assert.That(docBook, Does.Match(@"<itemizedlist>\s*<title>Two</title>").And.Match(@"<variablelist>\s*<title>Three</title>"));
+        foreach (var title in new[] { "One", "Two", "Three" })
+        {
+            Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain($"<div class=\"title\">{title}</div>"));
+            Assert.That(new ManRenderer().RenderToString(doc), Does.Contain($"\\fB{title}\\fP"));
+        }
+    }
 
     // ── Determinism ─────────────────────────────────────────────────────
 

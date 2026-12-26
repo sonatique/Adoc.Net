@@ -34,6 +34,11 @@ public class EpubChapterRendererTests
     // ── Sections ─────────────────────────────────────────────────────────
 
     [Test]
+    public void Titled_paragraph_and_list_show_their_title()
+        => Assert.That(RenderChapter("= Doc\n\n== Chapter\n\n.One\nText.\n\n.Two\n* item"),
+            Does.Contain("<p class=\"title\">One</p>").And.Contain("<p class=\"title\">Two</p>"));
+
+    [Test]
     public void Sect1_renders_as_section_class_sect1_with_h1()
     {
         var html = RenderChapter("= Doc\n\n== First\n\nbody");

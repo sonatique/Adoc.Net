@@ -507,6 +507,7 @@ internal static partial class BlockParser
             {
                 Text = text,
                 Style = style,
+                Title = meta.Title,
                 Inlines = InlineParser.Parse(text, meta.ResolveSubs(Normal) ?? Normal, Attributes, hardbreaks),
                 Source = source,
                 HasHardbreaks = hardbreaks || Attributes.ContainsKey("hardbreaks-option"),
@@ -866,6 +867,7 @@ internal static partial class BlockParser
                 ListKind = type == ListType.Ordered ? ListKind.Ordered : ListKind.Unordered,
                 Start = meta.Named.TryGetValue("start", out var from) && int.TryParse(from, out var number) ? number : null,
                 ListStyle = listStyle,
+                Title = meta.Title,
                 Source = reader.Range(start, start),
             };
             Describe(list, meta);
@@ -958,6 +960,7 @@ internal static partial class BlockParser
             var list = Describe(new DescriptionListNode
             {
                 Style = meta.Style,
+                Title = meta.Title,
                 Source = reader.Range(start, start),
             }, meta);
 

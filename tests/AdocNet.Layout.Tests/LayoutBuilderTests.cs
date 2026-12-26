@@ -161,6 +161,13 @@ public class LayoutBuilderTests
         Assert.That(blocks.Select(b => b.Language), Is.EqualTo(new[] { "java", "java" }));
     }
 
+    [Test]
+    public void Title_of_a_paragraph_or_list_stands_above_it()
+    {
+        var blocks = Build(".One\nText.\n\n.Two\n* item").Children;
+        Assert.That(blocks.Select(b => b.GetType().Name), Is.EqualTo(new[] { "ParagraphLayout", "ParagraphLayout", "ParagraphLayout", "ListLayout" }));
+    }
+
     // ── Admonitions ─────────────────────────────────────────────────
 
     [Test]

@@ -14,6 +14,9 @@ public sealed class ListNode : BlockNode
 
     public string? ListStyle { get; init; }
 
+    /// <summary>The block title (<c>.Title</c>), or null.</summary>
+    public string? Title { get; init; }
+
     public override IEnumerable<KeyValuePair<string, string>> GetProperties()
     {
         yield return new("ListKind", ListKind.ToString());
@@ -21,5 +24,7 @@ public sealed class ListNode : BlockNode
             yield return new("Start", Start.Value.ToString());
         if (ListStyle is not null)
             yield return new("ListStyle", ListStyle);
+        if (Title is not null)
+            yield return new("Title", Title);
     }
 }

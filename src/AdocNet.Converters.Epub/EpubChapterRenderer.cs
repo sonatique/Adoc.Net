@@ -153,9 +153,9 @@ internal sealed class EpubChapterRenderer
         switch (node)
         {
             case SectionNode n: RenderSection(sb, n); break;
-            case ParagraphNode n: RenderParagraph(sb, n, isLastInContainer); break;
-            case ListNode n: RenderList(sb, n); break;
-            case DescriptionListNode n: RenderDescriptionList(sb, n); break;
+            case ParagraphNode n: AppendTitle(sb, n.Title); RenderParagraph(sb, n, isLastInContainer); break;
+            case ListNode n: AppendTitle(sb, n.Title); RenderList(sb, n); break;
+            case DescriptionListNode n: AppendTitle(sb, n.Title); RenderDescriptionList(sb, n); break;
             case DelimitedBlockNode n: RenderDelimitedBlock(sb, n); break;
             case AdmonitionNode n: RenderAdmonition(sb, n); break;
             case BlockImageNode n: RenderImage(sb, n); break;
@@ -243,6 +243,14 @@ internal sealed class EpubChapterRenderer
         s.TitleInlines is { Count: > 0 } ? s.TitleInlines : InlineParser.Parse(s.Title, SubstitutionKind.Normal, new Dictionary<string, string>());
 
     // ── Paragraph ────────────────────────────────────────────────────────
+
+    private void AppendTitle(StringBuilder sb, string? title)
+    {
+        if (title is null) return;
+        sb.Append("<p class=\"title\">");
+        RenderTextAsInlines(sb, title);
+        sb.Append("</p>\n");
+    }
 
     private void RenderParagraph(StringBuilder sb, ParagraphNode p, bool isLast)
     {

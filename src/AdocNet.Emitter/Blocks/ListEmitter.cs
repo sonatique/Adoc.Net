@@ -6,6 +6,7 @@ internal static class ListEmitter
 {
     public static void Emit(ListNode list, EmitContext ctx)
     {
+        DelimitedBlockEmitter.EmitTitle(list.Title, ctx);
         BlockAttributesEmitter.Emit(list, ctx);
 
         // Asciidoctor uses [arabic], [loweralpha], etc. and start=N to control
@@ -70,6 +71,7 @@ internal static class ListEmitter
                 // its attribute line goes immediately above its first item;
                 // without it a `[loweralpha]` sub-list would re-parse as a
                 // plain arabic one.
+                DelimitedBlockEmitter.EmitTitle(subList.Title, ctx);
                 EmitListMetaAttributes(subList, ctx);
                 EmitItems(subList, ctx, depth + 1);
             }
@@ -102,6 +104,7 @@ internal static class ListEmitter
 
     public static void EmitDescription(DescriptionListNode list, EmitContext ctx)
     {
+        DelimitedBlockEmitter.EmitTitle(list.Title, ctx);
         BlockAttributesEmitter.Emit(list, ctx);
 
         if (!string.IsNullOrEmpty(list.Style))

@@ -313,13 +313,18 @@ public sealed class DocBookRenderer : DocumentRendererBase
         // DocBook5 distinguishes <simpara> (inline-only paragraphs) from <para> (can contain
         // nested blocks). Asciidoctor emits <simpara> for body paragraphs since they always
         // hold inline-only content. Match that to keep DocBook output portable to the same
-        // downstream toolchains.
-        writer.WriteStartElement("simpara", DocBookNs);
+        // downstream toolchains. A titled paragraph is a <formalpara> around a <para>.
+        writer.WriteStartElement(node.Title is null ? "simpara" : "formalpara", DocBookNs);
 
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
 
         WriteRoles(writer, node);
+        if (node.Title is not null)
+        {
+            WriteTitle(writer, node.Title, context);
+            writer.WriteStartElement("para", DocBookNs);
+        }
 
         if (node.Inlines.Count > 0)
         {
@@ -330,7 +335,16 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteString(node.Text);
         }
 
-        writer.WriteEndElement(); // simpara
+        if (node.Title is not null) writer.WriteEndElement(); // para
+        writer.WriteEndElement(); // simpara or formalpara
+    }
+
+    private void WriteTitle(XmlWriter writer, string? title, RenderContext context)
+    {
+        if (title is null) return;
+        writer.WriteStartElement("title", DocBookNs);
+        RenderLabelInlines(writer, title, context);
+        writer.WriteEndElement();
     }
 
     private void RenderList(XmlWriter writer, ListNode node, RenderContext context, int orderedDepth = 0)
@@ -373,6 +387,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
             };
             writer.WriteAttributeString("numeration", numeration);
         }
+
+        WriteTitle(writer, node.Title, context);
 
         // Pass the next ordered depth for children: increment only if THIS list is ordered
         var childOrderedDepth = node.ListKind == ListKind.Ordered ? orderedDepth + 1 : orderedDepth;
@@ -954,6 +970,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
         }
 
         writer.WriteStartElement(isQandA ? "qandaset" : "variablelist", DocBookNs);
+        WriteTitle(writer, node.Title, context);
 
         foreach (var child in node.Children)
         {
@@ -971,11 +988,12 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
     private void RenderHorizontalDescriptionList(XmlWriter writer, DescriptionListNode node, RenderContext context)
     {
-        writer.WriteStartElement("informaltable", DocBookNs);
+        writer.WriteStartElement(node.Title is null ? "informaltable" : "table", DocBookNs);
         writer.WriteAttributeString("colsep", "0");
         writer.WriteAttributeString("frame", "none");
         writer.WriteAttributeString("rowsep", "0");
         writer.WriteAttributeString("tabstyle", "horizontal");
+        WriteTitle(writer, node.Title, context);
 
         writer.WriteStartElement("tgroup", DocBookNs);
         writer.WriteAttributeString("cols", "2");
