@@ -445,7 +445,7 @@ internal static partial class BlockParser
     }
 
     private static readonly string[] SectionStyleNames =
-        ["appendix", "glossary", "colophon", "dedication", "preface"];
+        ["appendix", "glossary", "colophon", "dedication", "preface", "bibliography"];
 
     private static bool IsStyleName(string style)
     {
@@ -1007,48 +1007,6 @@ internal static partial class BlockParser
             if (open - space > 1) break;
         }
         return line[..end];
-    }
-
-    // ── Bibliography helpers ──────────────────────────────────────────────
-
-    /// <summary>
-    /// Tries to parse a bibliography entry line: <c>- [[[id]]] text</c> or <c>- [[[id,label]]] text</c>.
-    /// </summary>
-    private static bool TryParseBibliographyEntry(string line, out string refId, out string? label, out string text)
-    {
-        refId = string.Empty;
-        label = null;
-        text = string.Empty;
-
-        // Must start with "- [[["
-        if (!line.StartsWith("- [[[", StringComparison.Ordinal))
-            return false;
-
-        // Find closing ]]]
-        int closeIdx = line.IndexOf("]]]", 5);
-        if (closeIdx < 0)
-            return false;
-
-        var inner = line[5..closeIdx];
-        if (inner.Length == 0)
-            return false;
-
-        // Check for comma-separated label: id,label
-        int commaIdx = inner.IndexOf(',');
-        if (commaIdx >= 0)
-        {
-            refId = inner[..commaIdx].Trim();
-            label = inner[(commaIdx + 1)..].Trim();
-        }
-        else
-        {
-            refId = inner.Trim();
-        }
-
-        // Text after ]]] (with optional leading space)
-        int textStart = closeIdx + 3;
-        text = textStart < line.Length ? line[textStart..].TrimStart() : string.Empty;
-        return true;
     }
 
     /// <summary>

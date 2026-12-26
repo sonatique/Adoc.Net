@@ -58,12 +58,14 @@ internal static class InlineParser
     /// the <c>hardbreaks-option</c> document attribute does the same.
     /// </param>
     /// <param name="passthroughs">True to read passthroughs without macros among the substitutions, as in a label.</param>
+    /// <param name="bibliographyEntry">True when the text can begin with the anchor of a bibliography entry, <c>[[[id,label]]]</c>.</param>
     public static IReadOnlyList<InlineNode> Parse(
         string text,
         SubstitutionKind substitutions,
         IReadOnlyDictionary<string, string>? attributes,
         bool hardbreaks = false,
-        bool passthroughs = false)
+        bool passthroughs = false,
+        bool bibliographyEntry = false)
     {
         if (string.IsNullOrEmpty(text)) return [];
 
@@ -85,6 +87,7 @@ internal static class InlineParser
                 : hardbreaks || attributes?.ContainsKey("hardbreaks-option") == true ? HardBreaks.Every
                 : HardBreaks.Marked,
             Raw = !substitutions.HasFlag(SubstitutionKind.SpecialCharacters),
+            IsBibliographyEntry = bibliographyEntry,
         };
         try
         {
@@ -132,6 +135,9 @@ internal static class InlineParser
 
         /// <summary>The substitutions leave special characters alone: the markup in the text goes to the output.</summary>
         public bool Raw;
+
+        /// <summary>The text is that of an item in a bibliography.</summary>
+        public bool IsBibliographyEntry;
 
         /// <summary>The passthroughs taken out of the text, in the order of their numbers.</summary>
         public List<Passthrough>? Passthroughs;
@@ -624,6 +630,18 @@ internal static class InlineParser
                 nodes.Add(Reference(comma > 0 ? inner[..comma].Trim() : inner.Trim(), label, isMacro: false, null));
                 nodes[^1].Source = RangeWithin(text, i, referenceEnd);
                 i = referenceEnd;
+                continue;
+            }
+
+            // ── The anchor of a bibliography entry: [[[id]]] or [[[id,label]]] shows [id] or [label], and so do its references ──
+            if (doMacros && i == 0 && _scan!.IsBibliographyEntry && c == '[' && TryParseAnchor(text, 1, endIndex, out var entry, out var entryEnd)
+                && entryEnd < endIndex && text[entryEnd] == ']')
+            {
+                var shown = $"[{entry.Reftext ?? entry.Id}]";
+                var range = RangeWithin(text, 0, entryEnd + 1);
+                nodes.Add(new InlineAnchorNode { Id = entry.Id, Reftext = shown, Source = range });
+                nodes.Add(new TextInlineNode { Value = shown, Source = range });
+                i = entryEnd + 1;
                 continue;
             }
 

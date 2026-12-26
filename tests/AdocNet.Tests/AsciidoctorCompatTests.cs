@@ -620,4 +620,20 @@ public class AsciidoctorCompatTests
     [TestCase("x <<b.asciidoc#c,t>> <<b.rb#c>> <<b.txt#>> xref:b.asciidoc#c[] xref:b.rb[] <<../b.asc#>>",
         "<div class='paragraph'><p>x <a href='b.html#c'>t</a> <a href='b.rb.html#c'>b.rb.html</a> <a href='b.html'>b.html</a> <a href='b.asciidoc#c'>b.asciidoc</a> <a href='b.rb'>b.rb</a> <a href='../b.html'>../b.html</a></p></div>")]
     public void References_know_the_extensions_of_AsciiDoc_files(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Bibliographies ────────────────────────────────────────────────────────
+
+    [TestCase("[bibliography]\n== Refs\n\n* [[[a]]] A *b*\n* [[[c,1]]] C\n* plain\n\nSee <<a>> and <<c>>.",
+        "<div class='sect1'><h2 id='_refs'>Refs</h2><div class='sectionbody'><div class='ulist bibliography'><ul class='bibliography'><li><p><a id='a'></a>[a] A <strong>b</strong></p></li><li><p><a id='c'></a>[1] C</p></li><li><p>plain</p></li></ul></div><div class='paragraph'><p>See <a href='#a'>[a]</a> and <a href='#c'>[1]</a>.</p></div></div></div>")]
+    [TestCase("[bibliography]\n== Refs\n\n- [[[a]]]\n- x [[[b]]] y\n- \\[[[c]]] z\n- [[[1a]]] no id\n\npara\n\n- [[[d]]] still an entry",
+        "<div class='sect1'><h2 id='_refs'>Refs</h2><div class='sectionbody'><div class='ulist bibliography'><ul class='bibliography'><li><p><a id='a'></a>[a]</p></li><li><p>x [<a id='b'></a>] y</p></li><li><p>\\[<a id='c'></a>] z</p></li><li><p>[[[1a]]] no id</p></li></ul></div><div class='paragraph'><p>para</p></div><div class='ulist bibliography'><ul class='bibliography'><li><p><a id='d'></a>[d] still an entry</p></li></ul></div></div></div>")]
+    [TestCase("[bibliography]\n== Refs\n\n. [[[a]]] not an entry\n\n* one\n** [[[b]]] nested\n\n=== Below\n\n* [[[c]]] C\n\n== Next\n\n* [[[d]]] D",
+        "<div class='sect1'><h2 id='_refs'>Refs</h2><div class='sectionbody'><div class='olist arabic'><ol class='arabic'><li><p>[<a id='a'></a>] not an entry</p><div class='ulist'><ul><li><p>one</p><div class='ulist'><ul><li><p>[<a id='b'></a>] nested</p></li></ul></div></li></ul></div></li></ol></div><div class='sect2'><h3 id='_below'>Below</h3><div class='ulist'><ul><li><p>[<a id='c'></a>] C</p></li></ul></div></div></div></div><div class='sect1'><h2 id='_next'>Next</h2><div class='sectionbody'><div class='ulist'><ul><li><p>[<a id='d'></a>] D</p></li></ul></div></div></div>")]
+    public void Entries_of_a_bibliography_are_a_list_with_labels(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[bibliography#refs.small]\n.Title\n* [[[d]]] D\n+\nmore\n* [[[e]]] E\n** nested",
+        "<div class='ulist bibliography small' id='refs'><div class='title'>Title</div><ul class='bibliography'><li><p><a id='d'></a>[d] D</p><div class='paragraph'><p>more</p></div></li><li><p><a id='e'></a>[e] E</p><div class='ulist'><ul><li><p>nested</p></li></ul></div></li></ul></div>")]
+    [TestCase("[bibliography]\n== Refs\n\n[square]\n* [[[a]]] A\n\n[bibliography]\n. [[[b]]] B",
+        "<div class='sect1'><h2 id='_refs'>Refs</h2><div class='sectionbody'><div class='ulist square'><ul class='square'><li><p>[<a id='a'></a>] A</p></li></ul></div><div class='olist bibliography'><ol class='bibliography'><li><p><a id='b'></a>[b] B</p></li></ol></div></div></div>")]
+    public void A_bibliography_keeps_the_title_and_the_blocks_of_its_entries(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

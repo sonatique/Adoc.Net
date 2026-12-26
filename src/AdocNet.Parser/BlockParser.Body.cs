@@ -15,7 +15,8 @@ internal static partial class BlockParser
         private readonly HashSet<string> _seenIds = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _idNumbers = new(); // the last number given to a repeated section id
         private readonly List<SectionNode> _openSections = [];
-        private bool _inBibliography;
+        private readonly List<AstNode> _sectionBlocks = []; // of the section that is open
+        private bool _inBibliography; // the section that is open is one
         private int _orderedDepth;
 
         /// <summary>The entries every <c>toc::[]</c> of the document shows; filled once all sections are known.</summary>
@@ -32,7 +33,7 @@ internal static partial class BlockParser
         public void ParseDocument(LineReader reader)
         {
             var meta = new BlockAttributes();
-            var blocks = new List<AstNode>(); // of the section that is open
+            var blocks = _sectionBlocks;
             while (ParseMetadata(reader, meta))
             {
                 if (meta.Style is not ("discrete" or "float") && ParseSection(reader, meta, discrete: false) is { } section)
@@ -836,7 +837,7 @@ internal static partial class BlockParser
             var numbers = new List<int>();
             while (reader.HasMore && MatchCallout(reader.Line) is { Type: ListType.Callout } marker)
             {
-                items.Add(ParseListItem(reader, marker));
+                items.Add(ParseListItem(reader, marker, isEntry: false));
                 numbers.Add(int.TryParse(marker.Term, out var given) ? given : items.Count);
                 if (!reader.SkipBlankLines()) break;
             }
@@ -879,10 +880,8 @@ internal static partial class BlockParser
         private void ParseList(LineReader reader, List<AstNode> into, BlockAttributes meta, ListMarker first)
         {
             var type = first.Type;
-            if (type == ListType.Unordered && (meta.Style == "bibliography" || _inBibliography && meta.Style is null)
-                && ParseBibliography(reader, into)) return;
-
             string? listStyle = meta.Style;
+            if (type == ListType.Unordered && _inBibliography && into == _sectionBlocks) listStyle ??= "bibliography";
             if (type == ListType.Ordered)
             {
                 // The renderers number lists by their depth. Only a marker that asks for another style needs one here.
@@ -912,7 +911,7 @@ internal static partial class BlockParser
 
             while (reader.HasMore && MatchBullet(reader.Line) is var marker && marker.Type == type)
             {
-                var item = ParseListItem(reader, marker);
+                var item = ParseListItem(reader, marker, isEntry: listStyle == "bibliography");
                 list.AddChild(item);
                 EndAt(list, item.Source.End);
                 if (!reader.SkipBlankLines()) break;
@@ -930,7 +929,7 @@ internal static partial class BlockParser
             _ => "arabic",
         };
 
-        private ListItemNode ParseListItem(LineReader reader, ListMarker marker)
+        private ListItemNode ParseListItem(LineReader reader, ListMarker marker, bool isEntry)
         {
             int first = reader.Position++;
             var text = marker.Text!;
@@ -949,7 +948,7 @@ internal static partial class BlockParser
             var item = new ListItemNode
             {
                 Text = text,
-                Inlines = Inlines(text),
+                Inlines = InlineParser.Parse(text, Normal, Attributes, bibliographyEntry: isEntry),
                 Checked = isChecked,
                 Source = end.IsNone ? source : new SourceRange(source.Start, end),
                 ContentStart = start,
@@ -957,39 +956,6 @@ internal static partial class BlockParser
             foreach (var block in blocks)
                 item.AddChild(block);
             return item;
-        }
-
-        /// <summary>
-        /// The entries of a bibliography, <c>* [[[id,label]]] text</c>. False, with nothing read, when the list has others.
-        /// </summary>
-        private bool ParseBibliography(LineReader reader, List<AstNode> into)
-        {
-            int start = reader.Position;
-            var entries = new List<AstNode>();
-            while (reader.HasMore && MatchBullet(reader.Line) is { Type: ListType.Unordered } marker)
-            {
-                if (!TryParseBibliographyEntry("- " + marker.Text, out var id, out var label, out var text))
-                {
-                    reader.Position = start;
-                    return false;
-                }
-                int first = reader.Position++;
-                var body = new ItemText();
-                ParseItemBody(reader, marker, body, out var end);
-                if (body.Text is not null) text += "\n" + body.Text;
-                var source = reader.Range(first, first);
-                entries.Add(new BibliographyEntryNode
-                {
-                    RefId = id,
-                    Label = label,
-                    Text = text,
-                    Inlines = Inlines(text),
-                    Source = end.IsNone ? source : new SourceRange(source.Start, end),
-                });
-                if (!reader.SkipBlankLines()) break;
-            }
-            into.AddRange(entries);
-            return true;
         }
 
         private void ParseDescriptionList(LineReader reader, List<AstNode> into, BlockAttributes meta, ListMarker first)

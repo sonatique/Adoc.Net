@@ -1,8 +1,11 @@
 Document
-  Section Id="_references" Level="1" Title="References"
+  Section Id="_references" Level="1" Title="References" Style="bibliography"
     InlineText Value="References"
-    BibliographyEntry RefId="ref1" Text="Author. _Title of the Book_. Publisher, 2024."
-      InlineText Value="Author. "
-      InlineEmphasis
-        InlineText Value="Title of the Book"
-      InlineText Value=". Publisher, 2024."
+    List ListKind="Unordered" ListStyle="bibliography"
+      ListItem Text="[[[ref1]]] Author. _Title of the Book_. Publisher, 2024."
+        InlineAnchor Id="ref1" Reftext="[ref1]"
+        InlineText Value="[ref1]"
+        InlineText Value=" Author. "
+        InlineEmphasis
+          InlineText Value="Title of the Book"
+        InlineText Value=". Publisher, 2024."

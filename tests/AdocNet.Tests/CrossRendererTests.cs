@@ -190,6 +190,20 @@ public class CrossRendererTests
         Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain("href=\"b.html#c\"").And.Contain("href=\"b.asciidoc\""));
     }
 
+    [Test]
+    public void The_entries_of_a_bibliography_are_shown_in_every_format()
+    {
+        var doc = ParseDoc("[bibliography]\n== Refs\n\n.Books\n* [[[one,1]]] First\n+\nmore\n* plain");
+
+        var docBook = new DocBookRenderer().RenderToString(doc);
+        Assert.That(docBook, Does.Contain("<bibliography xml:id=\"_refs\">"));
+        Assert.That(System.Text.RegularExpressions.Regex.Replace(docBook.Replace(" />", "/>"), @">\s+<", "><"), Does.Contain(
+            "<bibliodiv><title>Books</title><bibliomixed><bibliomisc><anchor xml:id=\"one\" xreflabel=\"[1]\"/>[1] First</bibliomisc>"
+            + "<simpara>more</simpara></bibliomixed><bibliomixed><bibliomisc>plain</bibliomisc></bibliomixed></bibliodiv>"));
+        foreach (var renderer in new IDocumentRenderer[] { new HtmlRenderer(), new RevealjsRenderer(), new ManRenderer() })
+            Assert.That(renderer.RenderToString(doc), Does.Contain("[1] First").And.Contain("more").And.Contain("plain"), renderer.Format);
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

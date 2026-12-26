@@ -12,6 +12,10 @@ public sealed class ListNode : BlockNode
 
     public int? Start { get; init; }
 
+    /// <summary>
+    /// The style of the list, such as <c>square</c> or <c>loweralpha</c>. The entries of a <c>bibliography</c>
+    /// begin with an <see cref="InlineAnchorNode"/> and the text of their label.
+    /// </summary>
     public string? ListStyle { get; init; }
 
     /// <summary>The block title (<c>.Title</c>), or null.</summary>

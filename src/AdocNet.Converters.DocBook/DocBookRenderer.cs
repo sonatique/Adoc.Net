@@ -189,60 +189,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             return;
         }
 
-        // Detect bibliography sections (sections containing BibliographyEntryNode children)
-        bool isBibliography = node.Children.Any(c => c is BibliographyEntryNode);
-
-        // Asciidoctor section element mapping:
-        //   - [appendix]  → <appendix>
-        //   - book doctype, level 1 → <chapter>
-        //   - bibliography children → <bibliography>
-        //   - everything else → <section>
-        bool isBook = context.Document.Attributes.TryGetValue("doctype", out var dt)
-            && string.Equals(dt, "book", StringComparison.OrdinalIgnoreCase);
-        string sectionElement;
-        if (isBibliography)
-            sectionElement = "bibliography";
-        else if (string.Equals(node.Style, "appendix", StringComparison.OrdinalIgnoreCase))
-            sectionElement = "appendix";
-        else if (isBook && node.Level == 1)
-            sectionElement = "chapter";
-        else
-            sectionElement = "section";
-        writer.WriteStartElement(sectionElement, DocBookNs);
-
-        if (node.Id is not null)
-            writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
-
-        WriteRoles(writer, node);
-
-        writer.WriteStartElement("title", DocBookNs);
-        if (node.TitleInlines.Count > 0)
-            RenderInlines(writer, node.TitleInlines, context);
-        else
-            writer.WriteString(node.Title);
-        writer.WriteEndElement(); // title
-
-        if (isBibliography)
-        {
-            // Wrap bibliography entries in <bibliodiv>
-            writer.WriteStartElement("bibliodiv", DocBookNs);
-            foreach (var child in node.Children)
-            {
-                if (child is BibliographyEntryNode entry)
-                    RenderBibliographyEntry(writer, entry, context);
-                else if (child is BlockNode block)
-                    RenderBlock(writer, block, context);
-            }
-            writer.WriteEndElement(); // bibliodiv
-        }
-        else
-        {
-            foreach (var child in node.Children)
-            {
-                if (child is BlockNode block)
-                    RenderBlock(writer, block, context);
-            }
-        }
+        OpenSection(writer, node, context);
 
         // Consume subsequent sibling sections that are subsections (deeper level)
         int currentLevel = node.Level;
@@ -289,8 +236,22 @@ public sealed class DocBookRenderer : DocumentRendererBase
             return;
         }
 
-        // Fallback for sections rendered outside the nesting context (e.g., inside blocks)
-        writer.WriteStartElement("section", DocBookNs);
+        OpenSection(writer, node, context);
+        writer.WriteEndElement(); // section
+    }
+
+    /// <summary>Starts the element of a section and writes its title and its blocks.</summary>
+    private void OpenSection(XmlWriter writer, SectionNode node, RenderContext context)
+    {
+        bool isBook = context.Document.Attributes.TryGetValue("doctype", out var doctype)
+            && string.Equals(doctype, "book", StringComparison.OrdinalIgnoreCase);
+        writer.WriteStartElement(node.Style?.ToLowerInvariant() switch
+        {
+            "appendix" or "bibliography" or "colophon" or "dedication" or "glossary" or "preface" => node.Style.ToLowerInvariant(),
+            _ when node.Children.Any(child => child is BibliographyEntryNode) => "bibliography",
+            _ when isBook && node.Level <= 1 => node.Level == 0 ? "part" : "chapter",
+            _ => "section",
+        }, DocBookNs);
 
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
@@ -304,13 +265,19 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteString(node.Title);
         writer.WriteEndElement(); // title
 
+        bool inEntries = false;
         foreach (var child in node.Children)
         {
+            if (child is BibliographyEntryNode != inEntries)
+            {
+                inEntries = !inEntries;
+                if (inEntries) writer.WriteStartElement("bibliodiv", DocBookNs);
+                else writer.WriteEndElement();
+            }
             if (child is BlockNode block)
                 RenderBlock(writer, block, context);
         }
-
-        writer.WriteEndElement(); // section
+        if (inEntries) writer.WriteEndElement();
     }
 
     private void RenderParagraph(XmlWriter writer, ParagraphNode node, RenderContext context)
@@ -354,8 +321,10 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
     private void RenderList(XmlWriter writer, ListNode node, RenderContext context, int orderedDepth = 0)
     {
+        bool isBibliography = node is { ListKind: ListKind.Unordered, ListStyle: "bibliography" };
         var elementName = node.ListKind switch
         {
+            _ when isBibliography => "bibliodiv",
             ListKind.Ordered => "orderedlist",
             ListKind.Callout => "calloutlist",
             _ => "itemizedlist",
@@ -364,6 +333,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
         if (node.Id is not null)
             writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
+
+        WriteRoles(writer, node);
 
         // Asciidoctor adds mark="none" on <itemizedlist> when the list contains
         // checklist items ([x] / [ ] markers), suppressing the default bullet
@@ -407,6 +378,16 @@ public sealed class DocBookRenderer : DocumentRendererBase
         foreach (var child in node.Children)
         {
             if (child is not ListItemNode item) continue;
+            if (isBibliography)
+            {
+                writer.WriteStartElement("bibliomixed", DocBookNs);
+                writer.WriteStartElement("bibliomisc", DocBookNs);
+                RenderInlines(writer, item.Inlines, context);
+                writer.WriteEndElement(); // bibliomisc
+                RenderItemBlocks(writer, item, context, orderedDepth);
+                writer.WriteEndElement(); // bibliomixed
+                continue;
+            }
             if (node.ListKind != ListKind.Callout)
             {
                 RenderListItem(writer, item, context, childOrderedDepth);
@@ -1304,6 +1285,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             case InlineAnchorNode n:
                 writer.WriteStartElement("anchor", DocBookNs);
                 writer.WriteAttributeString("xml", "id", XmlNs, n.Id);
+                writer.WriteAttributeString("xreflabel", n.Reftext ?? $"[{n.Id}]");
                 writer.WriteEndElement();
                 break;
 

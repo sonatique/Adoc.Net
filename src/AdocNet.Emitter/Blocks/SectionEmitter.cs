@@ -20,8 +20,8 @@ internal static class SectionEmitter
             ctx.Output.Append(section.Style);
             ctx.Output.Append("]\n");
         }
-        // The parser reads [bibliography] only as the trigger for its entries, not as the
-        // section's Style; without the line the entries re-parse as a plain list.
+        // Entries made in code can stand in a section without the style; without the line
+        // they re-parse as a plain list.
         else if (section.Children.Any(child => child is BibliographyEntryNode))
             ctx.Output.Append("[bibliography]\n");
 
