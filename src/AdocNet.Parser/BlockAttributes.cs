@@ -38,6 +38,12 @@ internal sealed class BlockAttributes
     /// <summary>Substitutions to remove from the block's default set (incremental mode only).</summary>
     public SubstitutionKind SubsToRemove { get; set; }
 
+    /// <summary>The <c>.Title</c> line above the block, or its <c>title="..."</c> attribute.</summary>
+    public string? Title { get; set; }
+
+    /// <summary>The text references to the block show, from <c>[[id,text]]</c> or <c>reftext="..."</c>.</summary>
+    public string? Reftext { get; set; }
+
     /// <summary>
     /// Parses a block attribute line. Returns null if the line is not a valid attribute list.
     /// </summary>
@@ -76,7 +82,8 @@ internal sealed class BlockAttributes
             if (positionalIndex == 0 && entry.Length > 1)
             {
                 var shorthandStart = FindFirstShorthandMarker(entry);
-                if (shorthandStart > 0)
+                var equals = FindEqualsOutsideQuotes(entry); // cols="50%,50%" is a name and its value
+                if (shorthandStart > 0 && (equals < 0 || equals > shorthandStart))
                 {
                     result.Positional.Add(entry[..shorthandStart]);
                     positionalIndex++;
@@ -105,6 +112,13 @@ internal sealed class BlockAttributes
             var first = result.Positional[0].Trim();
             result.Style = first.Length > 0 ? first : null;
         }
+
+        if (result.Named.TryGetValue("id", out var id) && id.Length > 0)
+            result.Id = id;
+        if (result.Named.TryGetValue("title", out var title))
+            result.Title = title;
+        if (result.Named.TryGetValue("reftext", out var reftext))
+            result.Reftext = reftext;
 
         // Extract roles from named "role" attribute
         if (result.Named.TryGetValue("role", out var roleValue))
@@ -139,6 +153,48 @@ internal sealed class BlockAttributes
 
         return result;
     }
+
+    /// <summary>
+    /// Adds a further attribute line above the same block: its values replace the earlier ones, its shorthand
+    /// roles and its options add to them, and a line without a style keeps the earlier style.
+    /// </summary>
+    public void Merge(BlockAttributes next)
+    {
+        Style = next.Style ?? Style;
+        for (int i = 0; i < next.Positional.Count; i++)
+        {
+            if (i >= Positional.Count) Positional.Add(next.Positional[i]);
+            else if (i > 0 || next.Positional[i].Length > 0) Positional[i] = next.Positional[i];
+        }
+        foreach (var pair in next.Named)
+            Named[pair.Key] = pair.Value;
+        Id = next.Id ?? Id;
+        Title = next.Title ?? Title;
+        Reftext = next.Reftext ?? Reftext;
+        if (next.Named.ContainsKey("role")) Roles.Clear();
+        Roles.AddRange(next.Roles);
+        foreach (var option in next.Options)
+            if (!HasOption(option)) Options.Add(option);
+        if (next.SubsIsIncremental || next.Subs is not null)
+        {
+            Subs = next.Subs;
+            SubsIsIncremental = next.SubsIsIncremental;
+            SubsToAdd = next.SubsToAdd;
+            SubsToRemove = next.SubsToRemove;
+        }
+    }
+
+    public bool HasOption(string name) => Options.Exists(o => o.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The value at 1-based <paramref name="position"/> of the list, or the named one, which wins.</summary>
+    public string? Value(string name, int position)
+        => Named.TryGetValue(name, out var named) ? named
+            : Positional.Count >= position && Positional[position - 1].Length > 0 ? Positional[position - 1]
+            : null;
+
+    /// <summary>The substitutions of the block, or null when its attribute list does not set any.</summary>
+    public SubstitutionKind? ResolveSubs(SubstitutionKind blockDefault)
+        => SubsIsIncremental ? (blockDefault | SubsToAdd) & ~SubsToRemove : Subs;
 
     private static List<string> SplitRespectingQuotes(string input)
     {
