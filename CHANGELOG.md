@@ -21,6 +21,9 @@ What still differs is in item 14 of `docs/DEFERRED-PARITY-ITEMS.md`.
   `InlineImageNode.Link`; `BlockImageNode.Window`; `TableNode.Width`;
   `TableColumnSpec.IsAutoWidth`; `Options` and `Settings` on `VideoNode` and
   `AudioNode`.
+- **Layout**: `Title` on `ParagraphLayout`, `ListLayout` and
+  `DescriptionListLayout`; `DescriptionItemLayout.Blocks`, the blocks below a
+  description. A renderer of its own has to draw them.
 - **Parser**: the attributes `doctitle`, `pp`, `sectids`, `safe-mode-name`,
   `safe-mode-level` and `safe-mode-<name>`; document titles underlined with `=`;
   `footnoteref:[id,text]`; `%noheader`, `separator=` and `3*|` in tables.
@@ -72,6 +75,8 @@ What still differs is in item 14 of `docs/DEFERRED-PARITY-ITEMS.md`.
   marks, captions, callout numbers, images, icons, videos and sounds.
 - **HTML, PDF, Layout**: `<<id>>` shows the title or reference text of every
   kind of block.
+- **Layout, Avalonia**: blocks below a description, and all terms but the first
+  of several, were not shown.
 - **DocBook**: parts, prefaces, glossaries, colophons and dedications have their
   own element; bibliographies are a `bibliodiv`.
 - **EPUB, Reveal.js, Layout**: entries of a bibliography were not shown.
