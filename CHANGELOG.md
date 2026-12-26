@@ -5,6 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- **PDF**: SVG images are drawn with their strokes, dashes, lines, ellipses,
+  rounded corners, arcs, groups, transforms, markers, `use`, gradients, clip
+  paths, opacity and style sheets (element, class and id selectors). Before,
+  only filled paths, polygons, rectangles and circles were read, so a diagram
+  came out as unlabelled blobs.
+- **PDF**: text in an SVG is text in the PDF, which can be selected and
+  searched. Sans-serif text is Helvetica, or the embedded font of the document
+  in accessible output.
+
+### Changed
+
+- **PDF**: an SVG is cut at its `viewBox` and keeps its proportions when `width`
+  and `height` have others. A file that is not well-formed XML is drawn up to
+  the error.
+- **PDF**: a letter that neither its own font nor the fallback fonts have, such
+  as Chinese in code or in a diagram, is taken from the body font of the theme.
+- **PDF** (`LayoutPages`): the text of an SVG on the title page is listed as
+  `PdfPageText`, and moved shapes are listed where they are drawn.
+
 ## [1.0.61] - 2026-12-24
 
 ### Added
