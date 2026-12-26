@@ -23,7 +23,7 @@ internal static class DocumentEmitter
         bool emittedAnyAttribute = false;
         foreach (var attr in doc.Attributes)
         {
-            if (IsAutoInjectedAttribute(attr.Key)) continue;
+            if (IsAutoInjectedAttribute(attr.Key) || attr.Key == "doctitle" && doc.Title is not null) continue;
             ctx.Output.Append(':');
             ctx.Output.Append(attr.Key);
             ctx.Output.Append(':');

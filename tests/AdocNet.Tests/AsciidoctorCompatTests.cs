@@ -680,4 +680,22 @@ public class AsciidoctorCompatTests
     [TestCase("= T\n:sectanchors: after\n:sectlinks:\n\n== A\n\n[discrete#i.r]\n== B\n\n[float]\n== C\n\n[sect1]\n== D",
         "<div class='sect1'><h2 id='_a'><a class='link' href='#_a'>A</a><a class='anchor' href='#_a'></a></h2><div class='sectionbody'><h2 class='discrete r' id='i'>B</h2><h2 class='float' id='_c'>C</h2></div></div><div class='sect1'><h2 id='_d'><a class='link' href='#_d'>D</a><a class='anchor' href='#_d'></a></h2><div class='sectionbody'></div></div>")]
     public void A_heading_keeps_its_roles_and_its_place_for_the_anchor(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Header, comments, styles ──────────────────────────────────────────────
+
+    [TestCase("////\na\n\nb",
+        "")]
+    [TestCase("x\n\n////\na\n/////\n\nb",
+        "<div class='paragraph'><p>x</p></div>")]
+    [TestCase("====\n////\na\n====\n\nb",
+        "<div class='exampleblock'><div class='content'></div></div><div class='paragraph'><p>b</p></div>")]
+    public void Comment_block_without_an_end_takes_the_rest(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("Red *fox*\n=========\nAnn Lee\n:c: d\n\n{doctitle} {author} {c}",
+        "<div class='paragraph'><p>Red *fox* Ann Lee d</p></div>")]
+    [TestCase("== A\n====\n\nx",
+        "<div class='sect1'><h2 id='_a'>A</h2><div class='sectionbody'><div class='exampleblock'><div class='content'><div class='paragraph'><p>x</p></div></div></div></div></div>")]
+    [TestCase("Y\n=\n\nZ\n-\n\nx",
+        "<div class='sect1'><h2 id='_z'>Z</h2><div class='sectionbody'><div class='paragraph'><p>x</p></div></div></div>")]
+    public void Underlined_title_is_the_title_of_the_document(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

@@ -245,7 +245,7 @@ internal static partial class BlockParser
     /// <summary>The level of a title underlined by the next line, or -1.</summary>
     private static int MatchUnderlinedTitle(string line, string underline)
     {
-        if (underline.Length < 2 || Math.Abs(line.Length - underline.Length) > 1 || line[0] == '.') return -1;
+        if (underline.Length == 0 || Math.Abs(line.Length - underline.Length) > 1 || line[0] == '.') return -1;
         int level = "=-~^+".IndexOf(underline[0]);
         if (level < 0) return -1;
         for (int i = 1; i < underline.Length; i++)

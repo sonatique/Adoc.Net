@@ -144,14 +144,10 @@ internal static partial class BlockParser
             // Block comment in header: skip the entire block comment and stay in header.
             if (IsDelimiterLine(line, '/'))
             {
-                for (int j = i + 1; j < lines.Length; j++)
-                {
-                    if (IsDelimiterLine(lines[j], '/'))
-                    {
-                        i = j;
-                        break;
-                    }
-                }
+                int close = Array.FindIndex(lines, i + 1, other => other.TrimEnd() == line.TrimEnd());
+                if (close < 0)
+                    diagnostics.Add(new(DiagnosticSeverity.Warning, $"Unclosed block comment starting at line {lineNumber}", new SourceRange(new(lineNumber, 1), new(lineNumber, line.Length))));
+                i = close < 0 ? lines.Length : close;
                 continue;
             }
 
@@ -167,10 +163,15 @@ internal static partial class BlockParser
                 continue;
             }
 
-            // Document title: exactly one '=' followed by a space.
-            if (document.Title is null && IsDocTitle(line))
+            // Document title: exactly one '=' followed by a space, or a line of '=' below it.
+            bool isUnderlined = document.Title is null && line[0] != ':' && i + 1 < lines.Length
+                && MatchUnderlinedTitle(line.TrimEnd(), lines[i + 1].TrimEnd()) == 0 && MatchSectionTitle(line, out _) < 0;
+            if (document.Title is null && (isUnderlined || IsDocTitle(line)))
             {
-                document.Title = line[2..].Trim();
+                document.Title = (isUnderlined ? line : line[2..]).Trim();
+                if (isUnderlined) i++;
+                if (lockedAttributes?.Contains("doctitle") != true)
+                    document.SetAttribute("doctitle", ExpandAttributeValue(document.Title, document.Attributes));
                 // Pending [[anchor]] before the title becomes the document id
                 // (asciidoctor writes it as the body id attribute and stores it
                 // as the :id: document attribute).
