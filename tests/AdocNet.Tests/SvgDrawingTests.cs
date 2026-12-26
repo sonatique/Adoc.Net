@@ -35,9 +35,11 @@ public class SvgDrawingTests
 
     /// <summary>End points of the path operators, in the drawing's own coordinates (y down).</summary>
     private static List<(double X, double Y)> Points(string content, double height = 100) =>
-        Regex.Matches(content, @"([-\d.]+) ([-\d.]+) [mlc]\n")
+        Regex.Matches(WithoutClips(content), @"([-\d.]+) ([-\d.]+) [mlc]\n")
             .Select(m => (double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture),
                           height - double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture))).ToList();
+
+    private static string WithoutClips(string content) => Regex.Replace(content, @"(?:[^\n]* (?:m|l|c|re)\n|h\n)+W\*? n\n", "");
 
     private static void AssertPoints(string content, params (double X, double Y)[] expected)
     {
@@ -260,6 +262,18 @@ public class SvgDrawingTests
         Assert.That(Regex.Matches(pdf, @"([\d.]+) 0 0 rg").Select(m => Math.Round(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 255)), Is.EqualTo(new[] { 3, 1, 4 }));
     }
 
+    [Test]
+    public void Stroke_painted_first_leaves_the_fill_on_top()
+    {
+        Assert.That(Regex.Matches(Draw("<path d=\"M1 1H9V9\" stroke=\"red\" style=\"paint-order: stroke\"/>"), @"\n(S|f|B)\n").Select(m => m.Groups[1].Value), Is.EqualTo(new[] { "S", "f" }));
+        // A halo as wide as the letters would hide them.
+        Assert.That(Draw("<text y=\"9\" stroke=\"white\" stroke-width=\"5\" paint-order=\"stroke fill\">x</text>"), Does.Not.Contain(" Tr\n").And.Contain("0 0 0 rg\n"));
+    }
+
+    [Test]
+    public void Dash_offset_is_never_negative() =>
+        Assert.That(Draw("<path d=\"M1 1H9\" stroke=\"red\" stroke-dasharray=\"3 1 1\" stroke-dashoffset=\"-2\"/>"), Does.Contain("[3 1 1] 8 d\n"));
+
     // ── Text ────────────────────────────────────────────────────────────
 
     /// <summary>The text pieces of a page: font, size, position (y down) and what a reader extracts.</summary>
@@ -361,6 +375,17 @@ public class SvgDrawingTests
         Assert.That(DrawText("<g font-size=\"20\"><text y=\"9\" font-size=\"50%\">a<tspan font-size=\"2em\">b</tspan><tspan style=\"font-size:9pt\">c</tspan></text></g>").Select(t => t.Size),
             Is.EqualTo(new[] { 10d, 20d, 12d }));
 
+    [TestCase("bold 12px 'DejaVu Sans Mono', monospace", "F5", 12)]
+    [TestCase("italic 400 0.5em/1.2 sans-serif", "F3", 10)]
+    [TestCase("700 9pt Arial", "F2", 12)]
+    [TestCase("menu", "F1", 20)]
+    public void Font_shorthand_is_read(string font, string expected, double size) =>
+        Assert.That(DrawText($"<g font-size=\"20\"><text y=\"30\" style=\"font: {font}\">a</text></g>").Select(t => (t.Font, t.Size)), Is.EqualTo(new[] { (expected, size) }));
+
+    [Test]
+    public void Inherit_keeps_what_the_parent_has() =>
+        Assert.That(DrawText("<g font-weight=\"bold\" text-anchor=\"end\"><text x=\"50\" y=\"9\" font-weight=\"inherit\" style=\"text-anchor: inherit\">a</text></g>").Select(t => (t.Font, t.X < 50)), Is.EqualTo(new[] { ("F2", true) }));
+
     [Test]
     public void Text_turns_and_grows_with_its_transform()
     {
@@ -424,6 +449,188 @@ public class SvgDrawingTests
     public void Characters_that_are_none_do_no_harm(string text) =>
         Assert.DoesNotThrow(() => Draw($"<text y=\"20\">{text}</text>"));
 
+    // ── Markers, use ────────────────────────────────────────────────────
+
+    private const string Arrow = "<path d=\"M0 0L10 5L0 10Z\"/></marker></defs>";
+
+    [Test]
+    public void Marker_end_points_along_the_line()
+    {
+        const string marker = "<defs><marker id=\"a\" markerUnits=\"userSpaceOnUse\" markerWidth=\"10\" markerHeight=\"10\" refX=\"10\" refY=\"5\" orient=\"auto\">" + Arrow;
+        AssertPoints(Draw(marker + "<path d=\"M10 20 H50\" fill=\"none\" stroke=\"red\" marker-end=\"url(#a)\"/>"), (10, 20), (50, 20), (40, 15), (50, 20), (40, 25));
+        AssertPoints(Draw(marker + "<line x1=\"50\" y1=\"10\" x2=\"50\" y2=\"40\" stroke=\"red\" style=\"marker-end: url('#a')\"/>"), (50, 10), (50, 40), (55, 30), (50, 40), (45, 30));
+        // The end of a curve points away from its last control point.
+        AssertPoints(Draw(marker + "<path d=\"M10 20 C10 20 50 0 50 40\" stroke=\"red\" marker-end=\"url(#a)\"/>"), (10, 20), (50, 40), (55, 30), (50, 40), (45, 30));
+    }
+
+    [Test]
+    public void Marker_grows_with_the_stroke_and_takes_its_colour_from_its_own_place()
+    {
+        var pdf = Draw("<defs fill=\"#0000ff\"><marker id=\"a\" markerWidth=\"10\" markerHeight=\"10\" refX=\"0\" refY=\"5\">" + Arrow +
+                       "<g fill=\"none\" stroke=\"red\" stroke-width=\"2\"><path d=\"M10 20 H50\" marker-end=\"url(#a)\"/></g>");
+        AssertPoints(pdf, (10, 20), (50, 20), (50, 10), (70, 20), (50, 30));
+        Assert.That(pdf, Does.Match(@"0 0 1 rg\n(?:[^\n]* [ml]\n)+h\nf\n"));
+    }
+
+    [Test]
+    public void Marker_start_can_be_turned_around()
+    {
+        var pdf = Draw("<defs><marker id=\"a\" markerUnits=\"userSpaceOnUse\" markerWidth=\"10\" markerHeight=\"10\" refX=\"10\" refY=\"5\" orient=\"auto-start-reverse\">" + Arrow +
+                       "<path d=\"M10 20 H50\" stroke=\"red\" marker-start=\"url(#a)\" marker-end=\"url(#a)\"/>");
+        AssertPoints(pdf, (10, 20), (50, 20), (20, 25), (10, 20), (20, 15), (40, 15), (50, 20), (40, 25));
+    }
+
+    [Test]
+    public void Marker_mid_is_at_every_corner_and_not_inside_an_arc()
+    {
+        const string marker = "<defs><marker id=\"a\" markerUnits=\"userSpaceOnUse\" markerWidth=\"4\" markerHeight=\"4\" viewBox=\"0 0 8 8\" refX=\"4\" refY=\"4\" orient=\"0\"><path d=\"M4 4H8\"/></marker></defs>";
+        AssertPoints(Draw(marker + "<polyline points=\"10,10 30,10 30,40 50,40\" fill=\"none\" stroke=\"red\" marker-mid=\"url(#a)\"/>"),
+            (10, 10), (30, 10), (30, 40), (50, 40), (30, 10), (32, 10), (30, 40), (32, 40));
+        Assert.That(Regex.Matches(Draw(marker + "<path d=\"M20 50 A30 30 0 0 1 80 50 H90\" fill=\"none\" stroke=\"red\" marker-mid=\"url(#a)\"/>"), @"\nf\n").Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Marker_at_a_corner_points_between_its_two_sides()
+    {
+        var pdf = Draw("<defs><marker id=\"a\" markerUnits=\"userSpaceOnUse\" orient=\"auto\" overflow=\"visible\"><path d=\"M0 0H10\"/></marker></defs>" +
+                       "<path d=\"M10 10 H30 V40\" fill=\"none\" stroke=\"red\" marker-mid=\"url(#a)\"/>");
+        AssertPoints(pdf, (10, 10), (30, 10), (30, 40), (30, 10), (37.07, 17.07));
+        Assert.That(Regex.Matches(pdf, "W n").Count, Is.EqualTo(1), "overflow=\"visible\" leaves only the clip of the drawing");
+    }
+
+    [Test]
+    public void Use_draws_a_copy_at_its_place_in_its_style()
+    {
+        var pdf = Draw("<defs><g id=\"box\"><path d=\"M0 0H5\"/></g></defs><use href=\"#box\" x=\"10\" y=\"20\" fill=\"#ff0000\"/><use xlink:href=\"#box\" transform=\"scale(2)\" x=\"3\"/>");
+        AssertPoints(pdf, (10, 20), (15, 20), (6, 0), (16, 0));
+        Assert.That(Regex.Matches(pdf, @"([\d. ]+) rg").Select(m => m.Groups[1].Value), Is.EqualTo(new[] { "1 0 0", "0 0 0" }));
+    }
+
+    [Test]
+    public void Used_symbol_fits_its_view_box_in_the_size_of_the_use()
+    {
+        var pdf = Draw("<symbol id=\"s\" viewBox=\"0 0 10 10\"><path d=\"M0 0H10V10\"/></symbol><use href=\"#s\" x=\"10\" y=\"10\" width=\"40\" height=\"20\"/>");
+        AssertPoints(pdf, (20, 10), (40, 10), (40, 30));
+        Assert.That(pdf, Does.Match(@"\nW n\nq\n|h\nW n\n"), "and is cut there");
+    }
+
+    [TestCase("<use href=\"other.svg#a\"/><use href=\"#missing\"/><use href=\"http://localhost:9/a.svg#b\"/><use/>")]
+    [TestCase("<image href=\"file:///C:/secret.png\" width=\"9\" height=\"9\"/><foreignObject width=\"9\" height=\"9\"><path d=\"M0 0H5\"/></foreignObject>")]
+    public void References_out_of_the_file_draw_nothing(string body) =>
+        AssertPoints(Draw(body + "<path id=\"b\" d=\"M1 1 H5\"/>"), (1, 1), (5, 1));
+
+    [Test]
+    public void Switch_draws_the_first_child_it_can() =>
+        AssertPoints(Draw("<switch><foreignObject/><path d=\"M1 1 H5\"/><path d=\"M2 2 H5\"/></switch>"), (1, 1), (5, 1));
+
+    // ── Gradients ───────────────────────────────────────────────────────
+
+    /// <summary>The gradients a drawing uses: where their coordinates (x, y pairs) are in the drawing, and the shading.</summary>
+    private static List<(List<(double X, double Y)> At, string Shading)> Gradients(string body)
+    {
+        var file = File($"<svg viewBox=\"0 0 100 100\">{body}</svg>");
+        string resources = Regex.Match(file, @"/Type /Page /.*?/Pattern (\d+) 0 R").Groups[1].Value;
+        var result = new List<(List<(double, double)>, string)>();
+        foreach (Match used in Regex.Matches(Content(file), @"/Pattern cs /(P\d+) scn\n"))
+        {
+            string id = Regex.Match(file, $@"\n{resources} 0 obj\n<<.*?/{used.Groups[1].Value} (\d+) 0 R").Groups[1].Value;
+            var pattern = Regex.Match(file, $@"\n{id} 0 obj\n<< /Type /Pattern /PatternType 2 /Shading (\d+) 0 R /Matrix \[(.*?)\] >>");
+            Assert.That(pattern.Success, Is.True, file);
+            var m = Numbers(pattern.Groups[2].Value);
+            string shading = Regex.Match(file, $@"\n{pattern.Groups[1].Value} 0 obj\n(.*?)\nendobj", RegexOptions.Singleline).Groups[1].Value;
+            var c = Numbers(Regex.Match(shading, @"/Coords \[(.*?)\]").Groups[1].Value);
+            result.Add(((c.Length == 4 ? new[] { (c[0], c[1]), (c[2], c[3]) } : [(c[0], c[1]), (c[3], c[4]), (c[3] + c[5], c[4])])
+                .Select(p => (Math.Round(m[0] * p.Item1 + m[2] * p.Item2 + m[4], 2), Math.Round(100 - (m[1] * p.Item1 + m[3] * p.Item2 + m[5]), 2))).ToList(), shading));
+        }
+        return result;
+        static double[] Numbers(string list) => list.Split(' ').Select(n => double.Parse(n, CultureInfo.InvariantCulture)).ToArray();
+    }
+
+    private const string RedToBlue = "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"100%\" style=\"stop-color:#0000ff\"/>";
+
+    [Test]
+    public void Linear_gradient_spans_the_shape()
+    {
+        var (at, shading) = Gradients($"<linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">{RedToBlue}</linearGradient><g transform=\"translate(10 0)\"><rect x=\"10\" y=\"20\" width=\"40\" height=\"30\" fill=\"url(#g)\"/></g>").Single();
+        Assert.That(at, Is.EqualTo(new[] { (20d, 20d), (20d, 50d) }));
+        Assert.That(shading, Does.Contain("/ShadingType 2").And.Contain("/Extend [true true]").And.Contain("/C0 [1 0 0] /C1 [0 0 1]"));
+    }
+
+    [Test]
+    public void Gradient_defaults_run_from_left_to_right() =>
+        Assert.That(Gradients($"<linearGradient id=\"g\">{RedToBlue}</linearGradient><circle cx=\"50\" cy=\"50\" r=\"20\" fill=\"url(#g)\"/>").Single().At,
+            Is.EqualTo(new[] { (30d, 30d), (70d, 30d) }));
+
+    [Test]
+    public void Radial_gradient_in_the_space_of_the_drawing()
+    {
+        var (at, shading) = Gradients($"<radialGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" cx=\"40\" cy=\"30\" r=\"10%\" fx=\"42\" gradientTransform=\"translate(5 0)\">{RedToBlue}</radialGradient><rect x=\"10\" y=\"20\" width=\"40\" height=\"30\" fill=\"url(#g)\"/>").Single();
+        Assert.That(at, Is.EqualTo(new[] { (47d, 30d), (45d, 30d), (55d, 30d) }), "focus, centre, right edge");
+        Assert.That(shading, Does.Contain("/ShadingType 3"));
+    }
+
+    [Test]
+    public void Gradient_takes_what_it_lacks_from_the_one_it_names()
+    {
+        var (at, shading) = Gradients($"<linearGradient id=\"base\" x2=\"0\" y2=\"1\">{RedToBlue}</linearGradient><linearGradient id=\"g\" xlink:href=\"#base\" y2=\"0.5\"/><rect width=\"40\" height=\"30\" fill=\"url(#g)\"/>").Single();
+        Assert.That(at, Is.EqualTo(new[] { (0d, 0d), (0d, 15d) }));
+        Assert.That(shading, Does.Contain("/C0 [1 0 0] /C1 [0 0 1]"));
+    }
+
+    [Test]
+    public void Stops_become_pieces_and_two_at_one_place_a_hard_edge()
+    {
+        string shading = Gradients("<linearGradient id=\"g\"><stop offset=\"0.2\" stop-color=\"#ff0000\"/><stop offset=\"0.6\" stop-color=\"#0000ff\"/><stop offset=\"0.1\" stop-color=\"white\"/><stop offset=\"1\"/></linearGradient><rect width=\"40\" height=\"30\" fill=\"url(#g)\"/>").Single().Shading;
+        Assert.That(shading, Does.Contain("/FunctionType 3").And.Contain("/Bounds [0.2 0.6]").And.Contain("/Encode [0 1 0 1 0 1]"));
+        Assert.That(Regex.Matches(shading, @"/C0 \[(.*?)\] /C1 \[(.*?)\]").Select(m => m.Groups[1].Value + ">" + m.Groups[2].Value), Is.EqualTo(new[] { "1 0 0>1 0 0", "1 0 0>0 0 1", "1 1 1>0 0 0" }));
+    }
+
+    [TestCase("<linearGradient id=\"g\"><stop stop-color=\"#ff0000\"/></linearGradient>", "fill=\"url(#g)\"", "1 0 0")]
+    [TestCase("<linearGradient id=\"g\" x2=\"0\">" + RedToBlue + "</linearGradient>", "fill=\"url(#g)\"", "0 0 1")]
+    [TestCase("<linearGradient id=\"g\"/>", "fill=\"url(#g)\"", null)]
+    [TestCase("", "fill=\"url(#g) #00ff00\"", "0 1 0")]
+    [TestCase("", "fill=\"url(#g)\"", null)]
+    [TestCase("", "fill=\"url(http://localhost:9/x.svg#g)\"", null)]
+    public void Gradient_that_is_none_is_one_colour_or_nothing(string gradient, string fill, string? colour) =>
+        Assert.That(Regex.Match(Draw($"{gradient}<rect width=\"40\" height=\"30\" {fill}/>"), @"([\d. ]+) rg\n") is { Success: true } m ? m.Groups[1].Value : null, Is.EqualTo(colour));
+
+    [Test]
+    public void Gradient_on_a_flat_line_and_on_text_is_its_average_colour()
+    {
+        string gradient = $"<linearGradient id=\"g\">{RedToBlue}</linearGradient>";
+        Assert.That(Draw(gradient + "<path d=\"M0 5H9\" stroke=\"url(#g)\"/>"), Does.Contain("0.5 0 0.5 RG\n"));
+        Assert.That(Draw(gradient + "<text y=\"9\" fill=\"url(#g)\">x</text>"), Does.Contain("0.5 0 0.5 rg\n"));
+        Assert.That(Draw(gradient + "<path d=\"M0 5L9 9\" stroke=\"url(#g)\"/>"), Does.Match(@"/Pattern CS /P\d+ SCN\n"));
+    }
+
+    // ── Clip paths ──────────────────────────────────────────────────────
+
+    [TestCase("<rect x=\"10\" y=\"10\" width=\"20\" height=\"30\"/>", "", "10 90 m\n30 90 l\n30 60 l\n10 60 l\nh\nW n\n")]
+    [TestCase("<rect x=\"10\" y=\"10\" width=\"20\" height=\"30\" fill=\"none\" clip-rule=\"evenodd\"/>", "", "10 90 m\n30 90 l\n30 60 l\n10 60 l\nh\nW* n\n")]
+    [TestCase("<rect x=\"0.5\" width=\"0.5\" height=\"1\"/>", "clipPathUnits=\"objectBoundingBox\"", "25 100 m\n50 100 l\n50 50 l\n25 50 l\nh\nW n\n")]
+    public void Clip_path_cuts_what_uses_it(string clip, string units, string expected)
+    {
+        var pdf = Draw($"<clipPath id=\"c\" {units}>{clip}</clipPath><rect width=\"50\" height=\"50\" clip-path=\"url(#c)\"/><path d=\"M1 1H9\"/>");
+        Assert.That(pdf, Does.Match("q\n" + Regex.Escape(expected) + @"[^qQ]*Q\n[^qQ]*9 99 l\nf\n"));
+    }
+
+    [Test]
+    public void Clip_paths_of_a_group_and_its_child_both_count()
+    {
+        var pdf = Draw("<clipPath id=\"a\"><path d=\"M0 0H50V50Z\"/></clipPath><clipPath id=\"b\"><path d=\"M0 0H20V20Z\"/><circle r=\"5\"/></clipPath>" +
+                       "<g clip-path=\"url(#a)\" transform=\"translate(10 0)\"><path clip-path=\"url(#b)\" d=\"M1 1H9\"/><path d=\"M2 2H9\"/></g>");
+        Assert.That(Regex.Matches(pdf, @"^W n$", RegexOptions.Multiline).Count, Is.EqualTo(3), "a and b, then a for the second shape");
+        AssertPoints(pdf, (11, 1), (19, 1), (12, 2), (19, 2));
+        Assert.That(pdf, Does.Contain("10 100 m\n60 100 l\n60 50 l\nh\nW n\n"));
+    }
+
+    [Test]
+    public void Empty_clip_path_hides_and_a_missing_one_does_not()
+    {
+        Assert.That(Draw("<clipPath id=\"c\"/><path clip-path=\"url(#c)\" d=\"M1 1H9\"/>"), Does.Match(@"q\n0 0 0 0 re\nW n\n[^qQ]*1 99 m\n9 99 l\nf\nQ\n"));
+        AssertPoints(Draw("<path clip-path=\"url(#c)\" d=\"M1 1H9\"/>"), (1, 1), (9, 1));
+    }
+
     // ── Input that cannot be trusted ────────────────────────────────────
 
     [Test]
@@ -452,6 +659,27 @@ public class SvgDrawingTests
     public void Deep_nesting_ends(string open, string close, int count) =>
         Assert.DoesNotThrow(() => Draw(string.Concat(Enumerable.Repeat(open, count)) + "<path d=\"M1 1 H5\"/>" + string.Concat(Enumerable.Repeat(close, count))));
 
+    [TestCase("<g id=\"e0\"><path d=\"M1 1 H5\"/></g>", "<g id=\"e{0}\"><use href=\"#e{1}\"/><use href=\"#e{1}\"/><use href=\"#e{1}\"/></g>", "<use href=\"#e60\"/>", 60)]
+    [TestCase("", "<g id=\"e{0}\"><use href=\"#e{2}\"/></g>", "<use href=\"#e1\"/>", 30_000)]
+    [TestCase("", "<g id=\"e{0}\"><use href=\"#e{0}\"/><path d=\"M1 1 H5\"/><use href=\"#e{0}\"/></g>", "", 2_000)]
+    [TestCase("", "<marker id=\"e{0}\" overflow=\"visible\"><path d=\"M1 1L2 2L3 3L4 4\" marker=\"url(#e{0})\" marker-mid=\"url(#e{1})\"/></marker>", "<path d=\"M1 1L2 2L3 3L4 4\" marker=\"url(#e60)\"/>", 60)]
+    [TestCase("", "<linearGradient id=\"e{0}\" href=\"#e{2}\"/>", "<rect width=\"5\" height=\"5\" fill=\"url(#e1)\"/>", 30_000)]
+    [TestCase("<linearGradient id=\"all\">", "<a/>", "</linearGradient>", 40_000)]
+    [TestCase("", "<clipPath id=\"e{0}\" clip-path=\"url(#e{0})\"><use href=\"#e{0}\"/><path clip-path=\"url(#e{1})\" d=\"M1 1 H5\"/></clipPath><rect width=\"5\" height=\"5\" clip-path=\"url(#e{0})\"/>", "", 5_000)]
+    [TestCase("<style>.a.a.a.a.a.a.a.a.a.a.a.a{fill:red}</style>", "<g class=\"b c d e f g h i j k l m n o p q a\"/><style>*{{stroke-dasharray:1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9}}</style>", "", 20_000)]
+    public void Drawing_that_multiplies_itself_ends(string first, string repeated, string last, int count)
+    {
+        var svg = new StringBuilder("<svg viewBox=\"0 0 100 100\">").Append(first);
+        for (int i = 1; i <= count; i++) svg.AppendFormat(CultureInfo.InvariantCulture, repeated, i, i - 1, i + 1);
+        svg.Append(last);
+        if (first.Contains("\"all\""))
+            for (int i = 0; i < count; i++) svg.Append(CultureInfo.InvariantCulture, $"<linearGradient id=\"g{i}\" href=\"#all\"/><path fill=\"url(#g{i})\" d=\"M1 1 H5\"/>");
+        var time = Stopwatch.StartNew();
+        var file = File(svg.Append("<path d=\"M7 7 H9\"/></svg>").ToString());
+        Assert.That(time.Elapsed, Is.LessThan(TimeSpan.FromSeconds(8)));
+        Assert.That(file, Has.Length.LessThan(60_000_000));
+    }
+
     [TestCase("transform=\"scale(1e300) scale(1e300)\" d=\"M1e999 0 L1e308 -1e308 A1e200 1e-200 0 0 1 NaN 5\"")]
     [TestCase("d=\"M0 0 A0 0 0 0 0 5 5 a1 1 0 2 2 1 1 A\"")]
     [TestCase("d=\"M - L . , e e5 5e 5e+ --1 +-3 ٣ 𝟛\"")]
@@ -464,6 +692,13 @@ public class SvgDrawingTests
         Assert.That(Regex.Matches(pdf, @"^q$", RegexOptions.Multiline).Count, Is.EqualTo(Regex.Matches(pdf, @"^Q$", RegexOptions.Multiline).Count));
     }
 
+    [TestCase("viewBox=\"0 0 1e-300 5\"")]
+    [TestCase("viewBox=\"0 0 5 1e-60\" width=\"5\"")]
+    [TestCase("viewBox=\"0 0 -5 5\" width=\"5\" height=\"5\"")]
+    [TestCase("width=\"0\" height=\"5\"")]
+    public void Drawing_without_a_size_is_none(string root) =>
+        Assert.That(SvgParser.Parse(Encoding.UTF8.GetBytes($"<svg {root}><path d=\"M1 1 H5\"/></svg>")), Is.Null);
+
     [TestCase("<?xml version=\"1.0\" encoding=\"utf-16\"?>")]
     [TestCase("\r\n  <?xml version=\"1.0\"?>")]
     [TestCase("")]
@@ -475,6 +710,15 @@ public class SvgDrawingTests
             var bytes = encoding.GetPreamble().Concat(encoding.GetBytes(svg)).ToArray();
             Assert.That(SvgParser.Parse(bytes)?.Shapes, Has.Count.EqualTo(1), encoding.EncodingName);
         }
+    }
+
+    [TestCase("ISO-8859-1", "é")]
+    [TestCase("windows-1252", "é")]
+    [TestCase("utf-8", "\uFFFD")]
+    public void Declared_single_byte_encoding_is_read(string encoding, string letter)
+    {
+        var bytes = Encoding.Latin1.GetBytes($"<?xml version=\"1.0\" encoding='{encoding}'?><svg viewBox=\"0 0 9 9\"><text>é</text></svg>");
+        Assert.That(SvgParser.Parse(bytes)?.Shapes[0].Text?[0].Text, Is.EqualTo(letter));
     }
 
     [Test]
@@ -538,13 +782,14 @@ public class SvgDrawingTests
     }
 
     [Test]
-    public void Footer_drawing_finds_its_fonts_on_every_page()
+    public void Footer_drawing_finds_its_resources_on_every_page()
     {
         // The footer is drawn when the pages are already written.
-        var (file, _) = Document("<svg viewBox=\"0 0 100 40\"><text x=\"5\" y=\"20\">→</text><text x=\"5\" y=\"20\" font-family=\"serif\">s</text></svg>", titlePage: true);
+        var (file, _) = Document($"<svg viewBox=\"0 0 100 40\"><text x=\"5\" y=\"20\">→</text><text x=\"5\" y=\"20\" font-family=\"serif\">s</text><linearGradient id=\"g\">{RedToBlue}</linearGradient><rect width=\"9\" height=\"9\" opacity=\"0.5\" fill=\"url(#g)\"/></svg>", titlePage: true);
         var pages = Regex.Matches(file, "/Type /Page /.*").Select(m => m.Value).ToList();
         Assert.That(pages, Has.Count.EqualTo(2));
         foreach (Match font in Regex.Matches(file, @"/(F\d+) [\d.]+ Tf"))
             Assert.That(pages, Has.All.Contain($"/{font.Groups[1].Value} "));
+        Assert.That(pages, Has.All.Contain("/ExtGState ").And.All.Contain("/Pattern "));
     }
 }

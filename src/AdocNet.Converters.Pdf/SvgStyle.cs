@@ -2,8 +2,28 @@ using System.Text;
 
 namespace AdocNet.Converters.Pdf;
 
-/// <summary>What a shape is filled or stroked with. A missing paint (null) is <c>none</c>.</summary>
-internal sealed record SvgPaint(PdfColor Color, double Alpha = 1);
+/// <summary>
+/// What a shape is filled or stroked with. A missing paint (null) is <c>none</c>. For a
+/// <paramref name="Gradient"/>, the colour and the opacity are its average.
+/// </summary>
+internal sealed record SvgPaint(PdfColor Color, double Alpha = 1, SvgGradient? Gradient = null)
+{
+    /// <summary>The id in <c>url(#id)</c>, until the parser looks it up; then the paint to take when there is none.</summary>
+    public string? Reference { get; init; }
+    public SvgPaint? Fallback { get; init; }
+}
+
+/// <summary>
+/// A gradient: linear with 4 coordinates (x1 y1 x2 y2), radial with 6 (focus, its radius 0, centre
+/// and radius). They are fractions of the painted shape unless it is <paramref name="userSpace"/>.
+/// </summary>
+internal sealed class SvgGradient(double[] coordinates, List<(double Offset, PdfColor Color)> stops, SvgMatrix transform, bool userSpace)
+{
+    public readonly double[] Coordinates = coordinates;
+    public readonly List<(double Offset, PdfColor Color)> Stops = stops;
+    public readonly SvgMatrix Transform = transform;
+    public readonly bool UserSpace = userSpace;
+}
 
 /// <summary>The kinds of font a drawing can ask for.</summary>
 internal enum SvgFont { Sans, Serif, Monospace }
@@ -22,7 +42,7 @@ internal sealed record SvgStyle
     public SvgPaint? Stroke;
     public PdfColor Color = Black.Color;
     public double FillOpacity = 1, StrokeOpacity = 1;
-    public bool EvenOdd;
+    public bool EvenOdd, StrokeFirst;
     public double StrokeWidth = 1, MiterLimit = 4, DashOffset;
     public int LineCap, LineJoin; // as PDF numbers them
     public IReadOnlyList<double> Dashes = [];
@@ -35,12 +55,16 @@ internal sealed record SvgStyle
     /// <summary>How far below its position the baseline of a text stands, in font sizes.</summary>
     public double BaselineDrop;
 
+    public string? MarkerStart, MarkerMid, MarkerEnd;
+    public bool ClipEvenOdd;
     private double _groupOpacity = 1;
 
     // The element's own.
     private double _opacity = 1;
-    public bool Display = true;
-    public string? Transform;
+    public bool Display = true, Overflow;
+    public string? Transform, ClipPath;
+    public SvgPaint? StopColor = Black;
+    public double StopOpacity = 1;
 
     /// <summary>
     /// The opacity of the element and of every group around it.
@@ -50,10 +74,14 @@ internal sealed record SvgStyle
     internal double Opacity => _groupOpacity * _opacity;
 
     /// <summary>The style of a child before its own properties.</summary>
-    internal SvgStyle ForChild() => this with { _groupOpacity = Opacity, _opacity = 1, Display = true, Transform = null };
+    internal SvgStyle ForChild() => this with { _groupOpacity = Opacity, _opacity = 1, Display = true, Overflow = false, Transform = null, ClipPath = null, StopColor = Black, StopOpacity = 1 };
+
+    /// <summary>This style inside a drawn element: a marker has its properties from its own place in the file, but fades with its line.</summary>
+    internal SvgStyle DrawnIn(SvgStyle element) => this with { _groupOpacity = element.Opacity };
 
     internal void Apply(string name, string value)
     {
+        if (value == "inherit") return; // it starts with what its parent has
         switch (name)
         {
             case "fill": Fill = Paint(value, Fill); break;
@@ -62,6 +90,7 @@ internal sealed record SvgStyle
             case "stroke-opacity": StrokeOpacity = Fraction(value, StrokeOpacity); break;
             case "opacity": _opacity = Fraction(value, _opacity); break;
             case "fill-rule": EvenOdd = value == "evenodd"; break;
+            case "paint-order": StrokeFirst = value.StartsWith("stroke", StringComparison.Ordinal); break;
             case "stroke-width": StrokeWidth = Math.Max(0, Length(value, FontSize, 0, StrokeWidth)); break;
             case "stroke-miterlimit": MiterLimit = Math.Max(1, Length(value, FontSize, 0, MiterLimit)); break;
             case "stroke-dashoffset": DashOffset = Length(value, FontSize, 0, DashOffset); break;
@@ -75,9 +104,22 @@ internal sealed record SvgStyle
             case "visibility": Visible = value == "visible" || (value is not ("hidden" or "collapse") && Visible); break;
             case "display": Display = value != "none"; break;
             case "transform": Transform = value; break;
+            case "overflow": Overflow = value is "visible" or "auto"; break;
+            case "clip-path": ClipPath = Reference(value); break;
+            case "clip-rule": ClipEvenOdd = value == "evenodd"; break;
+            case "marker": MarkerStart = MarkerMid = MarkerEnd = Reference(value); break;
+            case "marker-start": MarkerStart = Reference(value); break;
+            case "marker-mid": MarkerMid = Reference(value); break;
+            case "marker-end": MarkerEnd = Reference(value); break;
+            case "stop-color": StopColor = Paint(value, StopColor); break;
+            case "stop-opacity": StopOpacity = Fraction(value, StopOpacity); break;
             case "font-family": Font = Family(value); break;
-            case "font-weight": Bold = value is "bold" or "bolder" || SvgPath.Numbers(value).FirstOrDefault() >= 600; break;
-            case "font-style": Italic = value is "italic" || value.StartsWith("oblique", StringComparison.Ordinal); break;
+            case "font-weight": Bold = IsBold(value); break;
+            case "font-style": Italic = IsItalic(value); break;
+            case "font" when FontParts(value, out var parts) is >= 0 and var size:
+                (Bold, Italic) = (parts.Take(size).Any(IsBold), parts.Take(size).Any(IsItalic));
+                Font = Family(string.Join(" ", parts.Skip(size + 1)));
+                break;
             case "letter-spacing": LetterSpacing = Length(value, FontSize, 0); break;
             case "text-anchor": Anchor = value switch { "middle" => 0.5, "end" => 1, _ => 0 }; break;
             case "xml:space": KeepSpace = value == "preserve"; break;
@@ -101,7 +143,19 @@ internal sealed record SvgStyle
     internal void ApplyFirst(string name, string value, double parentFontSize)
     {
         if (name == "font-size") FontSize = Math.Max(0, Length(value, parentFontSize, parentFontSize, FontSize));
+        else if (name == "font" && FontParts(value, out var parts) is >= 0 and var size) ApplyFirst("font-size", parts[size], parentFontSize);
         else if (name == "color") Color = Paint(value, null)?.Color ?? Color;
+    }
+
+    private static bool IsBold(string weight) => weight is "bold" or "bolder" || SvgPath.Numbers(weight).FirstOrDefault() >= 600;
+
+    private static bool IsItalic(string style) => style == "italic" || style.StartsWith("oblique", StringComparison.Ordinal);
+
+    /// <summary>The words of <c>font: bold 12px/1.2 Arial</c> and which of them is the size: the number that is no weight. −1 when there is none.</summary>
+    private static int FontParts(string font, out string[] parts)
+    {
+        parts = font.Split([' '], StringSplitOptions.RemoveEmptyEntries);
+        return Array.FindIndex(parts, p => p[0] is (>= '0' and <= '9') or '.' && (!char.IsDigit(p[p.Length - 1]) || p.IndexOf('/') > 0));
     }
 
     /// <summary>The kind of the first family in the list whose name tells.</summary>
@@ -143,9 +197,27 @@ internal sealed record SvgStyle
 
     private static double Fraction(string value, double current) => Math.Max(0, Math.Min(1, Length(value, 0, 1, current)));
 
+    /// <summary>The id in <c>url(#id)</c>; null for a reference to another file, which is never read.</summary>
+    private static string? Reference(string value)
+    {
+        int end = value.IndexOf(')');
+        if (end < 0 || !value.StartsWith("url(", StringComparison.OrdinalIgnoreCase)) return null;
+        string target = value.Substring(4, end - 4).Trim(' ', '"', '\'');
+        return target.StartsWith("#", StringComparison.Ordinal) ? target.Substring(1) : null;
+    }
+
     private SvgPaint? Paint(string value, SvgPaint? current)
     {
         if (value is "none" or "transparent") return null;
+        if (value.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
+        {
+            string fallback = value.Substring(value.IndexOf(')') + 1).Trim();
+            return new SvgPaint(Black.Color)
+            {
+                Reference = Reference(value) ?? "",
+                Fallback = fallback.StartsWith("url(", StringComparison.OrdinalIgnoreCase) ? null : Paint(fallback, null),
+            };
+        }
         if (value.Equals("currentColor", StringComparison.OrdinalIgnoreCase)) return new SvgPaint(Color);
         if (PdfThemeLoader.ParseColor(value) is { } color) return new SvgPaint(color);
         if (value.StartsWith("#", StringComparison.Ordinal))
@@ -175,6 +247,9 @@ internal sealed record SvgStyle
 /// </summary>
 internal sealed record SvgCssRule(string? Type, string? Id, string[] Classes, List<KeyValuePair<string, string>> Declarations)
 {
+    /// <summary>Characters in its declarations: what applying it costs.</summary>
+    internal readonly int Size = Declarations.Sum(d => d.Key.Length + d.Value.Length);
+
     /// <summary>Bounds the work of matching every element against every rule.</summary>
     private const int MaxRules = 1000;
 

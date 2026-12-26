@@ -9,9 +9,11 @@ internal sealed partial class PdfWriter
     // Transparency states, by their definition. The pages share one resource dictionary of them:
     // running content is drawn when its page is already written.
     private readonly Dictionary<string, int> _alphaStates = [];
+    private readonly Dictionary<string, int> _patterns = [];
+    private readonly Dictionary<SvgGradient, int> _shadings = [];
 
     /// <summary>The page resources that the drawings of the document use; empty when there are none.</summary>
-    private string SvgResources() => ResourceEntry("ExtGState", "GS", _alphaStates);
+    private string SvgResources() => ResourceEntry("ExtGState", "GS", _alphaStates) + ResourceEntry("Pattern", "P", _patterns);
 
     private string ResourceEntry(string type, string prefix, Dictionary<string, int> objects) =>
         objects.Count == 0 ? ""
@@ -39,13 +41,35 @@ internal sealed partial class PdfWriter
         _currentStream!.Append("q\n"); // Save graphics state
         if (svg.Clip)
             _currentStream.Append($"{Fmt(x)} {Fmt(y)} {Fmt(width)} {Fmt(height)} re W n\n");
+        SvgParser.SvgClip? clip = null;
         foreach (var shape in svg.Shapes)
         {
+            if (!ReferenceEquals(shape.Clip, clip))
+            {
+                if (clip is not null) _currentStream.Append("Q\n");
+                clip = shape.Clip;
+                if (clip is not null)
+                {
+                    _currentStream.Append("q\n");
+                    AppendClip(clip, toPage);
+                }
+            }
             if (shape.Text is { } text) DrawSvgText(text, toPage * shape.Transform);
             else DrawSvgPath(shape, toPage * shape.Transform);
         }
+        if (clip is not null) _currentStream.Append("Q\n");
         _currentStream.Append("Q\n"); // Restore graphics state
         EndDecoration();
+    }
+
+    private void AppendClip(SvgParser.SvgClip clip, SvgMatrix toPage)
+    {
+        if (clip.Outer is not null) AppendClip(clip.Outer, toPage);
+        var sb = _currentStream!;
+        int start = sb.Length;
+        foreach (var shape in clip.Shapes) SvgPath.AppendPdf(sb, SvgPath.Parse(shape.PathData), toPage * shape.Transform);
+        if (sb.Length == start) sb.Append("0 0 0 0 re\n"); // nothing shows through
+        sb.Append(clip.Shapes.Any(s => s.Style.ClipEvenOdd) ? "W* n\n" : "W n\n");
     }
 
     private void DrawSvgPath(SvgParser.SvgShape shape, SvgMatrix m)
@@ -61,11 +85,22 @@ internal sealed partial class PdfWriter
         bool ownState = sb.Length > start;
         if (ownState) sb.Insert(start, "q\n");
 
-        if (fill) AppendPaint(style.Fill!, stroke: false);
-        if (stroke) AppendPaint(style.Stroke!, stroke: true);
-        SvgPath.AppendPdf(sb, SvgPath.Parse(shape.PathData), m);
-        sb.Append(fill ? stroke ? "B" : "f" : "S").Append(fill && style.EvenOdd ? "*\n" : "\n");
+        var path = SvgPath.Parse(shape.PathData);
+        if (fill) AppendPaint(style.Fill!, stroke: false, path, m);
+        if (stroke) AppendPaint(style.Stroke!, stroke: true, path, m);
+        if (fill && stroke && style.StrokeFirst)
+        {
+            Paint("S\n");
+            stroke = false;
+        }
+        Paint((fill ? stroke ? "B" : "f" : "S") + (fill && style.EvenOdd ? "*\n" : "\n"));
         if (ownState) sb.Append("Q\n");
+
+        void Paint(string operation)
+        {
+            SvgPath.AppendPdf(sb, path, m);
+            sb.Append(operation);
+        }
     }
 
     // ── Text ────────────────────────────────────────────────────────────
@@ -136,7 +171,9 @@ internal sealed partial class PdfWriter
     {
         var style = run.Text.Style;
         double scale = m.Scaling, size = style.FontSize * scale;
-        bool fill = style.Fill is not null, stroke = style is { Stroke: not null, StrokeWidth: > 0 };
+        // ponytail: an outline painted first is a halo around the letters; it is left out, because
+        // writing the text twice would also copy it twice.
+        bool fill = style.Fill is not null, stroke = style is { Stroke: not null, StrokeWidth: > 0 } && !(fill && style.StrokeFirst);
         if (!style.Visible || (!fill && !stroke) || !(size > 0.001) || run.Text.Text.Length == 0) return;
 
         if (m is { A: > 0, B: 0, C: 0 })
@@ -192,14 +229,56 @@ internal sealed partial class PdfWriter
         if (style.LineJoin != 0) sb.Append(style.LineJoin).Append(" j\n");
         else sb.Append(Fine(style.MiterLimit)).Append(" M\n");
         // A pattern finer than the page can show is a solid line, and a burden to viewers.
-        if (style.Dashes.Sum() * scale > 0.01)
-            sb.Append($"[{string.Join(" ", style.Dashes.Select(d => Fine(d * scale)))}] {Fine(style.DashOffset * scale)} d\n");
+        double pattern = 2 * style.Dashes.Sum();
+        if (pattern * scale > 0.02)
+            sb.Append($"[{string.Join(" ", style.Dashes.Select(d => Fine(d * scale)))}] {Fine((style.DashOffset % pattern + pattern) % pattern * scale)} d\n");
     }
 
-    private void AppendPaint(SvgPaint paint, bool stroke)
+    // ponytail: text, which comes without a path, has the average colour of a gradient.
+    private void AppendPaint(SvgPaint paint, bool stroke, List<SvgPath.Segment>? path = null, SvgMatrix m = default)
     {
+        if (paint.Gradient is { } gradient && path is not null)
+        {
+            if (!gradient.UserSpace)
+            {
+                var box = SvgPath.Bounds(path);
+                m *= SvgMatrix.Translate(box.X, box.Y) * SvgMatrix.Scale(box.Width, box.Height);
+            }
+            m *= gradient.Transform;
+            // A line has no height to spread a gradient over.
+            if (Math.Abs(m.Determinant) is > 1e-9 and < 1e12)
+            {
+                if (!_shadings.TryGetValue(gradient, out int shading)) _shadings[gradient] = shading = AllocObject(new PdfObject(Shading(gradient)));
+                int id = SharedObject(_patterns, $"<< /Type /Pattern /PatternType 2 /Shading {shading} 0 R /Matrix [{Fine(m.A)} {Fine(m.B)} {Fine(m.C)} {Fine(m.D)} {Fine(m.E)} {Fine(m.F)}] >>");
+                _currentStream!.Append(stroke ? $"/Pattern CS /P{id} SCN\n" : $"/Pattern cs /P{id} scn\n");
+                return;
+            }
+        }
         var c = paint.Color;
         _currentStream!.Append($"{FmtColor(c.R)} {FmtColor(c.G)} {FmtColor(c.B)} {(stroke ? "RG" : "rg")}\n");
+    }
+
+    private static string Shading(SvgGradient gradient)
+    {
+        var pieces = new List<string>();
+        var bounds = new List<string>();
+        void Piece(double from, PdfColor start, double to, PdfColor end)
+        {
+            if (to - from < 1e-5) return; // two stops at one place: a hard edge
+            if (pieces.Count > 0) bounds.Add(Fine(from));
+            pieces.Add($"<< /FunctionType 2 /Domain [0 1] /C0 [{Rgb(start)}] /C1 [{Rgb(end)}] /N 1 >>");
+        }
+        var stops = gradient.Stops;
+        Piece(0, stops[0].Color, stops[0].Offset, stops[0].Color);
+        for (int i = 1; i < stops.Count; i++) Piece(stops[i - 1].Offset, stops[i - 1].Color, stops[i].Offset, stops[i].Color);
+        var last = stops[stops.Count - 1];
+        Piece(last.Offset, last.Color, 1, last.Color);
+
+        string function = pieces.Count == 1 ? pieces[0]
+            : $"<< /FunctionType 3 /Domain [0 1] /Functions [{string.Join(" ", pieces)}] /Bounds [{string.Join(" ", bounds)}] /Encode [{string.Join(" ", pieces.Select(_ => "0 1"))}] >>";
+        return $"<< /ShadingType {(gradient.Coordinates.Length == 4 ? 2 : 3)} /ColorSpace /DeviceRGB /Coords [{string.Join(" ", gradient.Coordinates.Select(Fine))}] /Function {function} /Extend [true true] >>";
+
+        static string Rgb(PdfColor c) => $"{FmtColor(c.R)} {FmtColor(c.G)} {FmtColor(c.B)}";
     }
 
     /// <summary>A position on the page, bounded to what PDF viewers accept.</summary>

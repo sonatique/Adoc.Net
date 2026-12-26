@@ -61,8 +61,11 @@ internal readonly record struct SvgMatrix(double A, double B, double C, double D
 /// <summary>SVG path data: every command becomes a move, a line, a cubic curve or a close.</summary>
 internal static class SvgPath
 {
-    /// <summary>One piece of a path: <c>M</c>, <c>L</c>, <c>C</c> (with its two control points) or <c>Z</c>, to (X, Y).</summary>
-    internal readonly record struct Segment(char Op, double X1, double Y1, double X2, double Y2, double X, double Y);
+    /// <summary>
+    /// One piece of a path: <c>M</c>, <c>L</c>, <c>C</c> (with its two control points) or <c>Z</c>, to (X, Y).
+    /// <paramref name="Inner"/>: a piece of an arc that goes on, whose end is no corner of the path.
+    /// </summary>
+    internal readonly record struct Segment(char Op, double X1, double Y1, double X2, double Y2, double X, double Y, bool Inner = false);
 
     /// <summary>Reads path data. What is not a command or a number is stepped over, an incomplete command is left out.</summary>
     internal static List<Segment> Parse(string data)
@@ -166,7 +169,7 @@ internal static class SvgPath
             var a = ellipse.Apply(cos1 - t * sin1, sin1 + t * cos1);
             var b = ellipse.Apply(cos2 + t * sin2, sin2 - t * cos2);
             var end = i == pieces ? (x2, y2) : ellipse.Apply(cos2, sin2);
-            yield return new Segment('C', a.X, a.Y, b.X, b.Y, end.Item1, end.Item2);
+            yield return new Segment('C', a.X, a.Y, b.X, b.Y, end.Item1, end.Item2, Inner: i < pieces);
         }
     }
 
@@ -212,6 +215,74 @@ internal static class SvgPath
             Point(s.X, s.Y, s.Op == 'C' ? ' ' : s.Op);
         }
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// The box around a path. ponytail: around the control points of its curves too, so it is too
+    /// large for some; the exact box needs the turning points of each curve.
+    /// </summary>
+    internal static (double X, double Y, double Width, double Height) Bounds(List<Segment> path)
+    {
+        if (path.Count == 0) return default;
+        double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
+        void Add(double x, double y)
+        {
+            (left, right) = (Math.Min(left, x), Math.Max(right, x));
+            (top, bottom) = (Math.Min(top, y), Math.Max(bottom, y));
+        }
+        foreach (var s in path)
+        {
+            Add(s.X, s.Y);
+            if (s.Op != 'C') continue;
+            Add(s.X1, s.Y1);
+            Add(s.X2, s.Y2);
+        }
+        return (left, top, right - left, bottom - top);
+    }
+
+    /// <summary>The corners of a path with the direction, in degrees, of the path there: between the one it comes from and the one it leaves in.</summary>
+    internal static List<(double X, double Y, double Angle)> Corners(List<Segment> path)
+    {
+        var corners = new List<(double X, double Y, double InX, double InY, double OutX, double OutY)>();
+        double x = 0, y = 0;
+        int first = 0; // corner of the subpath
+        void Leave(int corner, double toX, double toY)
+        {
+            var (length, c) = (Length(toX, toY), corners[corner]);
+            if (length > 0) corners[corner] = c with { OutX = toX / length, OutY = toY / length };
+        }
+        for (int i = 0; i < path.Count; i++)
+        {
+            var s = path[i];
+            if (s.Op == 'M')
+            {
+                first = corners.Count;
+                corners.Add((s.X, s.Y, 0, 0, 0, 0));
+            }
+            else
+            {
+                // The control points give the direction of a curve, unless they lie on its ends.
+                var (outX, outY) = s.Op != 'C' ? (s.X - x, s.Y - y) : Length(s.X1 - x, s.Y1 - y) > 0 ? (s.X1 - x, s.Y1 - y) : (s.X2 - x, s.Y2 - y);
+                var (inX, inY) = s.Op != 'C' ? (outX, outY) : Length(s.X - s.X2, s.Y - s.Y2) > 0 ? (s.X - s.X2, s.Y - s.Y2) : (s.X - s.X1, s.Y - s.Y1);
+                if (i == 0 || !path[i - 1].Inner) Leave(corners.Count - 1, outX, outY);
+                if (!s.Inner)
+                {
+                    double length = Length(inX, inY);
+                    corners.Add(length > 0 ? (s.X, s.Y, inX / length, inY / length, 0, 0) : (s.X, s.Y, 0, 0, 0, 0));
+                }
+                if (s.Op == 'Z')
+                {
+                    // Where a closed path ends it also starts.
+                    var (start, end) = (corners[first], corners[corners.Count - 1]);
+                    corners[first] = start with { InX = end.InX, InY = end.InY };
+                    corners[corners.Count - 1] = end with { OutX = start.OutX, OutY = start.OutY };
+                }
+            }
+            (x, y) = (s.X, s.Y);
+        }
+        return corners.ConvertAll(c => (c.X, c.Y, Math.Atan2(c.InY + c.OutY, c.InX + c.OutX) * 180 / Math.PI));
+
+        static double Length(double x, double y) => Math.Sqrt(x * x + y * y) is > 1e-9 and var length ? length : 0;
     }
 
     // ── Numbers ─────────────────────────────────────────────────────────
