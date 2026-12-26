@@ -290,32 +290,50 @@ The "icon was wrong color" thread settled into a repeatable pattern:
 
 ## Parser
 
-### 13. Per-cell alignment specifiers are read as cell content
+### 13. Per-cell alignment specifiers — RESOLVED after v1.0.61
 
-**Symptom.** In a table row, an alignment specifier attached to a cell —
-`|Total >|4'500.00` or the same shape after a line break — leaves the `>` in the
-*previous* cell's text and the following cell is rendered without alignment. The
-same happens for `^` and for the vertical forms (`.^`, `.>`). Span specifiers
-(`2+|`) are recognised in that position, so the gap is specific to alignment.
+A cell specifier counts after any separator (`|Total >|4'500.00`), not only at
+the start of a line, and `TableEmitter` writes it.
+`AdocNet.Importers.Docx` still puts an alignment only into `cols`.
 
-**Root cause.** The table cell scanner only accepts a cell specifier at the
-start of a row line; between two separators it treats the specifier characters
-as content. Asciidoctor accepts a specifier anywhere a cell starts.
+### 14. Differences outside the corpus
 
-**Consequence today.** `AdocNet.Importers.Docx` therefore does not emit per-cell
-alignment: a column-wide alignment derived from the Word cells goes into the
-`cols` attribute instead (`cols="1,>2"`), which the parser does honour. Cell
-alignment that varies within a column is dropped.
+Found by comparing with Asciidoctor 2.0.26 on documents the library was not
+written against.
 
-**Plan.** Extend the cell scanner so a specifier is recognised after any cell
-separator, not only at line start; then have `TableEmitter` stop inserting the
-separator space it currently needs, and let the importer set
-`TableCellNode.Alignment` again. Needs a conformance re-run: table cell parsing
-is on the byte-identical HTML/DocBook path.
+**Deliberate.** The highlight.js class order; `[stem]` over `--` is a formula;
+an `!===` table at the top level has `!` separators; `[source,ruby]` over a
+Markdown fence keeps its language; three dots in the address of a link stay; an
+include outside the folder of the document is refused; a nested appendix is
+numbered after its parent.
 
-**Why deferred.** Touching the cell scanner risks the v1.0 byte-identical
-guarantee across the 36-doc corpus for a presentational attribute; the column
-spec covers the common case.
+**Open, HTML.**
+- Callouts in an indented literal paragraph stay text.
+- The NAME section of a man page document has no wrapper, and the title no
+  "Manual Page".
+- Inline and interactive SVG, image icons for admonitions and callouts,
+  `labelwidth` and `itemwidth` of horizontal lists, `toc::[levels=]`.
+- The text in `^x^` and `~x~`, a link inside the text of a link, and `[x-]`
+  before a passthrough are not formatted.
+- `:xrefstyle:` for blocks with a caption ("Example 1, “Ex”").
+- `:doctitle:` without a title line does not become the title.
+
+**Open, other formats.**
+- EPUB, Reveal.js, man: a reference without a text of its own shows the id, not
+  the title.
+- EPUB, man: the callouts of a listing are not written.
+- EPUB, Reveal.js, Layout: no videos and sounds.
+- PDF: the table of contents stays at the front with `toc::[]`; `width=` of a
+  table is ignored.
+- man: a footnote is `[footnote]`, without a number and a NOTES section.
+
+**Open, parser.**
+- Attributes changed in mid-document: a converter sees the last value only.
+- A source line below a comment line inside a paragraph or an AsciiDoc table
+  cell is counted one too early.
+- The start values `chapter-number` and `appendix-number`.
+
+**Why deferred.** Rare in the documents compared, or in need of new nodes.
 
 ---
 
