@@ -306,4 +306,32 @@ public class AsciidoctorCompatTests
     [TestCase("= Title\n:toc: preamble\n\nPreamble.\n\n== One",
         "<div id='preamble'><div class='sectionbody'><div class='paragraph'><p>Preamble.</p></div></div><div class='toc' id='toc'><div id='toctitle'>Table of Contents</div><ul class='sectlevel1'><li><a href='#_one'>One</a></li></ul></div></div><div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div>")]
     public void Preamble_has_its_div(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    // ── Section ids ───────────────────────────────────────────────────────────
+
+    [TestCase("== A.b-c d_e",
+        "<div class='sect1'><h2 id='_a_b_c_d_e'>A.b-c d_e</h2><div class='sectionbody'></div></div>")]
+    [TestCase("== What's `new` in *2.0*?",
+        "<div class='sect1'><h2 id='_whats_new_in_2_0'>What’s <code>new</code> in <strong>2.0</strong>?</h2><div class='sectionbody'></div></div>")]
+    [TestCase("== C++ & C# / (F#)",
+        "<div class='sect1'><h2 id='_c_c_f'>C++ &amp; C# / (F#)</h2><div class='sectionbody'></div></div>")]
+    [TestCase("== Über Größe: 100 %",
+        "<div class='sect1'><h2 id='_über_größe_100'>Über Größe: 100 %</h2><div class='sectionbody'></div></div>")]
+    [TestCase(":idprefix:\n:idseparator: -\n\n== The {empty}End -- really",
+        "<div class='sect1'><h2 id='the-endreally'>The End — really</h2><div class='sectionbody'></div></div>")]
+    [TestCase(":idprefix: sec.\n\n== A -> B",
+        "<div class='sect1'><h2 id='sec_a_b'>A → B</h2><div class='sectionbody'></div></div>")]
+    [TestCase(":!sectids:\n\n== One",
+        "<div class='sect1'><h2>One</h2><div class='sectionbody'></div></div>")]
+    [TestCase("== One\n\n== One\n\n== One 2",
+        "<div class='sect1'><h2 id='_one'>One</h2><div class='sectionbody'></div></div><div class='sect1'><h2 id='_one_2'>One</h2><div class='sectionbody'></div></div><div class='sect1'><h2 id='_one_2_2'>One 2</h2><div class='sectionbody'></div></div>")]
+    [TestCase("== A https://example.org[link] and <<x,label>>\n\n=== &amp; more",
+        "<div class='sect1'><h2 id='_a_link_and_label'>A <a href='https://example.org'>link</a> and <a href='#x'>label</a></h2><div class='sectionbody'><div class='sect2'><h3 id='_more'>&amp; more</h3></div></div></div>")]
+    [TestCase("== 日本語 テスト",
+        "<div class='sect1'><h2 id='_日本語_テスト'>日本語 テスト</h2><div class='sectionbody'></div></div>")]
+    [TestCase("[discrete]\n== Heading One",
+        "<h2 class='discrete' id='_heading_one'>Heading One</h2>")]
+    [TestCase("== version 1.0.0-beta.1",
+        "<div class='sect1'><h2 id='_version_1_0_0_beta_1'>version 1.0.0-beta.1</h2><div class='sectionbody'></div></div>")]
+    public void Section_ids_are_made_as_in_asciidoctor(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

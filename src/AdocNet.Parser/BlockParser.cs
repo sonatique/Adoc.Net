@@ -269,7 +269,7 @@ internal static partial class BlockParser
             var sections = new List<SectionNode>();
             CollectSections(document.Children, sections, tocLevels);
 
-            var entries = BuildTocEntries(sections, tocLevels, document.Attributes);
+            var entries = BuildTocEntries(sections);
 
             var tocNode = new TocNode
             {
@@ -393,7 +393,7 @@ internal static partial class BlockParser
     /// Builds a nested list of <see cref="TocEntry"/> from a flat list of non-discrete
     /// sections, respecting level hierarchy.
     /// </summary>
-    private static List<TocEntry> BuildTocEntries(List<SectionNode> sections, int maxLevel, IReadOnlyDictionary<string, string>? attributes = null)
+    private static List<TocEntry> BuildTocEntries(List<SectionNode> sections)
     {
         var root = new List<TocEntry>();
         // Stack tracks (level, children-list-of-that-level's-entry) so we can nest.
@@ -406,7 +406,7 @@ internal static partial class BlockParser
             var entry = new TocEntry
             {
                 Level = section.Level,
-                Id = section.Id ?? GenerateSectionId(section.Title, attributes),
+                Id = section.Id ?? "",
                 Title = section.Title,
                 TitleInlines = section.TitleInlines,
                 Children = children,
@@ -2008,9 +2008,9 @@ internal static partial class BlockParser
     }
 
     /// <summary>
-    /// Generates a section ID from its title text, following the Asciidoctor convention.
-    /// Respects <c>:idprefix:</c> (default <c>_</c>) and <c>:idseparator:</c> (default <c>_</c>)
-    /// document attributes for customizing auto-generated IDs.
+    /// Generates a section ID from its title text as Asciidoctor does: the title in lower case, without what is not a
+    /// letter, digit, space, dot or hyphen, and with a separator for each run of spaces, dots and hyphens.
+    /// <c>:idprefix:</c> and <c>:idseparator:</c> (both <c>_</c> by default) change the result.
     /// </summary>
     internal static string GenerateSectionId(string title, IReadOnlyDictionary<string, string>? attributes = null)
     {
@@ -2021,36 +2021,64 @@ internal static partial class BlockParser
             if (attributes.TryGetValue("idprefix", out var pfx))
                 prefix = pfx;
             if (attributes.TryGetValue("idseparator", out var sep))
-                separator = sep;
+                separator = sep.Length > 1 ? sep[..1] : sep;
         }
 
-        var sb = new System.Text.StringBuilder(title.Length + prefix.Length);
-        sb.Append(prefix);
-        bool lastWasSeparator = prefix.Length > 0; // collapse leading separator
-        foreach (var ch in title.ToLowerInvariant())
+        var text = prefix + title.ToLowerInvariant();
+        var sb = new System.Text.StringBuilder(text.Length);
+        bool inSeparator = false;
+        for (int i = 0; i < text.Length; i++)
         {
-            if (char.IsLetterOrDigit(ch))
+            char ch = text[i];
+            bool separates = ch is ' ' or '.' or '-' || separator.Length > 0 && ch == separator[0];
+            if (separates && separator.Length > 0)
+            {
+                if (!inSeparator) sb.Append(separator);
+                inSeparator = true;
+                continue;
+            }
+            if (i < prefix.Length || IsWord(ch) || ch is '.' or '-' || char.IsSurrogate(ch) && char.IsLetter(text, i - (char.IsLowSurrogate(ch) && i > 0 ? 1 : 0))
+                || char.GetUnicodeCategory(ch) is System.Globalization.UnicodeCategory.NonSpacingMark
+                    or System.Globalization.UnicodeCategory.SpacingCombiningMark or System.Globalization.UnicodeCategory.EnclosingMark)
             {
                 sb.Append(ch);
-                lastWasSeparator = false;
+                inSeparator = false;
             }
-            else if (ch is '\'' or '\u2019') // Asciidoctor strips apostrophes (and smart apostrophes)
+        }
+        if (separator.Length > 0 && sb.Length > 0 && sb[^1] == separator[0]) sb.Length--;
+        if (separator.Length > 0 && prefix.Length == 0 && sb.Length > 0 && sb[0] == separator[0]) sb.Remove(0, 1);
+        return sb.ToString();
+    }
+
+    /// <summary>The text of a section title that its id is made of, without marks and character references.</summary>
+    private static string PlainText(IReadOnlyList<InlineNode> inlines)
+    {
+        if (inlines is [TextInlineNode only]) return only.Value;
+        var sb = new System.Text.StringBuilder();
+        Append(inlines);
+        return sb.ToString();
+
+        void Append(IReadOnlyList<InlineNode> nodes)
+        {
+            foreach (var node in nodes)
             {
-                // Apostrophe is simply dropped, not replaced with separator.
-            }
-            else
-            {
-                if (!lastWasSeparator && separator.Length > 0)
+                switch (node)
                 {
-                    sb.Append(separator);
-                    lastWasSeparator = true;
+                    case TextInlineNode text: sb.Append(text.Value); break;
+                    case StrongInlineNode strong: Append(strong.Children); break;
+                    case EmphasisInlineNode emphasis: Append(emphasis.Children); break;
+                    case MonospaceInlineNode monospace: Append(monospace.Children); break;
+                    case HighlightInlineNode highlight: Append(highlight.Children); break;
+                    case SubscriptInlineNode subscript: sb.Append(subscript.Content); break;
+                    case SuperscriptInlineNode superscript: sb.Append(superscript.Content); break;
+                    case PassthroughInlineNode passthrough: sb.Append(passthrough.Content); break;
+                    case InlineLinkMacroNode link: sb.Append(link.Label.Length > 0 ? link.Label : link.Url); break;
+                    case LinkInlineNode url: sb.Append(url.Url); break;
+                    case CrossReferenceInlineNode { Label: { } label }: sb.Append(label); break;
+                    case IndexTermNode { Terms.Count: > 0 } term: sb.Append(term.Terms[0]); break;
                 }
             }
         }
-        // Strip trailing separator.
-        if (separator.Length > 0 && sb.Length > prefix.Length && sb.ToString().EndsWith(separator))
-            sb.Length -= separator.Length;
-        return sb.ToString();
     }
 
     // ── Description list helpers ──────────────────────────────────────────
@@ -2242,6 +2270,7 @@ internal static partial class BlockParser
             ["two-colons"] = "::",
             ["two-semicolons"] = ";;",
             ["cpp"] = "C++",
+            ["sectids"] = "",
             ["asciidoc-version"] = "", // empty — we're not Asciidoctor
             // Smart quotes are enabled by default (matching Asciidoctor).
             // Users can disable via :!smartquotes: in their document.

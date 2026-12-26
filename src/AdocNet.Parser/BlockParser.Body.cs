@@ -13,6 +13,7 @@ internal static partial class BlockParser
     private sealed class BodyParser(DocumentNode document, List<Diagnostic> diagnostics, IReadOnlySet<string>? lockedAttributes)
     {
         private readonly HashSet<string> _seenIds = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _idNumbers = new(); // the last number given to a repeated section id
         private readonly List<SectionNode> _openSections = [];
         private bool _inBibliography;
         private int _orderedDepth;
@@ -94,14 +95,15 @@ internal static partial class BlockParser
             {
                 RegisterId(id, source);
             }
-            else
+            else if (Attributes.ContainsKey("sectids"))
             {
-                id = GenerateSectionId(ExpandAttributeValue(title, Attributes), Attributes);
+                id = GenerateSectionId(PlainText(inlines), Attributes);
                 if (!_seenIds.Add(id))
                 {
                     var separator = Attributes.TryGetValue("idseparator", out var value) ? value : "_";
-                    int n = 2;
+                    int n = _idNumbers.TryGetValue(id, out var last) ? last + 1 : 2;
                     while (!_seenIds.Add($"{id}{separator}{n}")) n++;
+                    _idNumbers[id] = n;
                     id = $"{id}{separator}{n}";
                 }
             }

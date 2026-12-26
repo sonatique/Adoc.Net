@@ -61,7 +61,7 @@ internal static class DocumentEmitter
         "two-colons", "two-semicolons",
         "cpp",
         // Versioning / smartquotes etc.
-        "asciidoc-version", "smartquotes",
+        "asciidoc-version", "smartquotes", "sectids",
         // Date / time
         "docyear", "docdate", "doctime", "docdatetime",
         "localyear", "localdate", "localtime", "localdatetime",
