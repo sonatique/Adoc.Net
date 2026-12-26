@@ -802,22 +802,7 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         AppendOptionalTitle(sb, block.Title);
         sb.Append("<div class=\"content\">\n");
 
-        // Build line-number → callout-numbers map for inline conum markers.
-        Dictionary<int, List<int>>? conumMap = null;
-        if (block.Callouts is { Count: > 0 })
-        {
-            foreach (var entry in block.Callouts)
-            {
-                if (entry.LineNumber < 0) continue;
-                conumMap ??= new();
-                if (!conumMap.TryGetValue(entry.LineNumber, out var nums))
-                {
-                    nums = new();
-                    conumMap[entry.LineNumber] = nums;
-                }
-                nums.Add(entry.Number);
-            }
-        }
+        var callouts = block.Callouts?.Where(c => c.LineNumber >= 0).OrderBy(c => c.Order).ToLookup(c => c.LineNumber);
 
         if (block.BlockKind == DelimitedBlockKind.Source)
         {
@@ -836,13 +821,13 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
             if (_highlightJs)
                 sb.Append(" data-noescape=\"true\"");
             sb.Append('>');
-            AppendVerbatimWithConums(sb, block.Content ?? "", conumMap);
+            AppendVerbatimWithConums(sb, block.Content ?? "", callouts);
             sb.Append("</code></pre>\n");
         }
         else
         {
             sb.Append("<pre>");
-            AppendVerbatimWithConums(sb, block.Content ?? "", conumMap);
+            AppendVerbatimWithConums(sb, block.Content ?? "", callouts);
             sb.Append("</pre>\n");
         }
         sb.Append("</div>\n</div>\n");
@@ -871,12 +856,11 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
     /// Writes verbatim content line by line, appending &lt;b&gt;(N)&lt;/b&gt; markers
     /// after each line that has callout markers (matching Asciidoctor's reveal.js
     /// output, which uses bare &lt;b&gt; rather than &lt;b class=\"conum\"&gt;).
-    /// When <paramref name="conumMap"/> is null, falls back to a single
-    /// EscapeTo of the whole content.
+    /// The comment sign before them is left out.
     /// </summary>
-    private static void AppendVerbatimWithConums(StringBuilder sb, string content, Dictionary<int, List<int>>? conumMap)
+    private static void AppendVerbatimWithConums(StringBuilder sb, string content, ILookup<int, CalloutEntry>? callouts)
     {
-        if (conumMap is null)
+        if (callouts is not { Count: > 0 })
         {
             EscapeTo(sb, content);
             return;
@@ -884,33 +868,17 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         var lines = content.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
-            // Strip trailing comment markers (// or #) when this line carries
-            // a callout marker — Asciidoctor hides the comment that introduced
-            // the marker so only the conum glyph remains.
-            var line = conumMap.ContainsKey(i) ? StripTrailingCommentMarker(lines[i]) : lines[i];
+            if (i > 0) sb.Append('\n');
+            var line = lines[i];
+            string? space = null;
+            if (callouts[i].FirstOrDefault() is { } first) (line, space) = first.WithoutCommentSign(line);
             EscapeTo(sb, line);
-            if (conumMap.TryGetValue(i, out var nums))
+            foreach (var callout in callouts[i])
             {
-                foreach (var num in nums)
-                {
-                    sb.Append(" <b>(");
-                    sb.Append(num);
-                    sb.Append(")</b>");
-                }
+                sb.Append(space ?? callout.Space).Append("<b>(").Append(callout.Number).Append(")</b>");
+                space = null;
             }
-            if (i < lines.Length - 1)
-                sb.Append('\n');
         }
-    }
-
-    private static string StripTrailingCommentMarker(string line)
-    {
-        var trimmed = line.TrimEnd();
-        if (trimmed.EndsWith("//", StringComparison.Ordinal))
-            return trimmed.Substring(0, trimmed.Length - 2);
-        if (trimmed.Length > 0 && trimmed[trimmed.Length - 1] == '#')
-            return trimmed.Substring(0, trimmed.Length - 1);
-        return line;
     }
 
     /// <summary>

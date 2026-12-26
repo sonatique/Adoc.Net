@@ -769,7 +769,7 @@ internal static partial class BlockParser
             if (indent is not null || tabSize > 0)
                 AdjustIndentation(lines, indent is null ? -1 : ParseCount(indent), tabSize);
 
-            var callouts = ReadCallouts(lines);
+            var callouts = HasCalloutSubstitution(meta.Named.GetValueOrDefault("subs")) ? ReadCallouts(lines) : null;
             PreprocessorDirectiveEscapes.Strip(lines);
             into.Add(Describe(new DelimitedBlockNode
             {
@@ -790,6 +790,17 @@ internal static partial class BlockParser
 
         // ── Callouts ───────────────────────────────────────────────────────────
 
+        // SubstitutionKind has no value for callouts: subs= without them, or with -callouts, leaves the markers in the text.
+        private static bool HasCalloutSubstitution(string? subs)
+        {
+            if (subs is null) return true;
+            var names = subs.Split(',').Select(s => s.Trim()).ToList();
+            bool incremental = names.Exists(n => n.Length > 0 && (n[0] is '+' or '-' || n[^1] == '+'));
+            return incremental ? !names.Exists(n => n is "-callouts" or "-verbatim") : names.Contains("verbatim")
+                // They are looked for in the escaped text.
+                || names.Contains("callouts") && names.Exists(n => n is "specialchars" or "specialcharacters");
+        }
+
         /// <summary>
         /// Takes the callout markers off the lines of a listing: one entry without text for each, in the order of the
         /// lines, or null without markers.
@@ -797,14 +808,17 @@ internal static partial class BlockParser
         private static List<CalloutEntry>? ReadCallouts(string[] lines)
         {
             List<CalloutEntry>? callouts = null;
+            var markers = new List<(int Number, string Marker)>();
             int automatic = 1;
             for (int i = 0; i < lines.Length; i++)
             {
-                if (lines[i].IndexOf('<') < 0) continue;
-                lines[i] = StripCalloutMarker(lines[i], out var numbers);
-                if (numbers is null) continue;
-                foreach (var number in numbers)
-                    (callouts ??= []).Add(new CalloutEntry { Number = number == -1 ? automatic++ : number, Text = "", LineNumber = i });
+                lines[i] = TakeCallouts(lines[i], markers);
+                for (int m = markers.Count - 1; m >= 0; m--)
+                {
+                    var (number, marker) = markers[m];
+                    (callouts ??= []).Add(new CalloutEntry { Number = number == -1 ? automatic++ : number, Text = "", LineNumber = i, Marker = marker, Order = callouts?.Count ?? 0 });
+                }
+                markers.Clear();
             }
             callouts?.Sort((a, b) => a.Number != b.Number ? a.Number.CompareTo(b.Number) : a.LineNumber.CompareTo(b.LineNumber));
             return callouts;
@@ -834,9 +848,13 @@ internal static partial class BlockParser
                 for (int i = 0; i < items.Count; i++)
                 {
                     int marked = callouts.FindIndex(i, c => c.Number == numbers[i]);
-                    int line = marked < 0 ? -1 : callouts[marked].LineNumber;
-                    if (marked >= 0) callouts.RemoveAt(marked);
-                    callouts.Insert(i, new CalloutEntry { Number = numbers[i], Text = items[i].Text, Inlines = items[i].Inlines, LineNumber = line });
+                    var marker = marked < 0 ? null : callouts[marked];
+                    if (marker is not null) callouts.RemoveAt(marked);
+                    callouts.Insert(i, new CalloutEntry
+                    {
+                        Number = numbers[i], Text = items[i].Text, Inlines = items[i].Inlines,
+                        LineNumber = marker?.LineNumber ?? -1, Marker = marker?.Marker, Order = marker?.Order ?? 0,
+                    });
                 }
                 return;
             }

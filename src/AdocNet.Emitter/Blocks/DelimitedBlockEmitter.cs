@@ -85,9 +85,9 @@ internal static class DelimitedBlockEmitter
     {
         if (block.Callouts is not { Count: > 0 } callouts) return block.Content!;
         var lines = block.Content!.Split('\n');
-        foreach (var co in callouts)
+        foreach (var co in callouts.OrderBy(c => c.Order))
             if (co.LineNumber >= 0 && co.LineNumber < lines.Length)
-                lines[co.LineNumber] += " <" + co.Number + ">";
+                lines[co.LineNumber] += co.Marker ?? " <" + co.Number + ">";
         return string.Join("\n", lines);
     }
 

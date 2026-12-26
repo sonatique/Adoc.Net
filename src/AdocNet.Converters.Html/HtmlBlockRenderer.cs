@@ -377,20 +377,31 @@ public sealed partial class HtmlRenderer
     private void RenderVerbatimContent(StringBuilder sb, DelimitedBlockNode block, FootnoteState footnotes, HtmlRenderState state,
         string? language = null, HashSet<int>? highlightLines = null)
     {
-        var callouts = block.Callouts?.Where(c => c.LineNumber >= 0).ToLookup(c => c.LineNumber, c => c.Number);
+        var callouts = block.Callouts?.Where(c => c.LineNumber >= 0).OrderBy(c => c.Order).ToLookup(c => c.LineNumber);
+        var content = block.Content ?? string.Empty;
         if (callouts is not { Count: > 0 } && highlightLines is not { Count: > 0 })
         {
-            AppendVerbatim(sb, block, footnotes, state, language);
+            AppendVerbatim(sb, content, block.Substitutions, footnotes, state, language);
             return;
         }
 
+        // With font icons a number is an icon, and the comment sign before it is left out.
+        bool iconsFont = state.DocumentAttributes.GetValueOrDefault("icons") == "font";
+        string[] lines;
+        string[]? spaces = null;
+        if (iconsFont && callouts is not null)
+        {
+            lines = content.Split('\n');
+            spaces = new string[lines.Length];
+            for (int i = 0; i < lines.Length; i++)
+                if (callouts[i].FirstOrDefault() is { } first)
+                    (lines[i], spaces[i]) = first.WithoutCommentSign(lines[i]);
+            content = string.Join("\n", lines);
+        }
+
         var html = new StringBuilder();
-        AppendVerbatim(html, block, footnotes, state, language);
-        // With :icons: font, Asciidoctor renders conums as an icon span
-        // plus a bold marker; otherwise as a bold marker only.
-        bool iconsFont = state.DocumentAttributes.TryGetValue("icons", out var iconsVal)
-            && string.Equals(iconsVal, "font", StringComparison.Ordinal);
-        var lines = html.ToString().Split('\n');
+        AppendVerbatim(html, content, block.Substitutions, footnotes, state, language);
+        lines = html.ToString().Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
             if (i > 0) sb.Append('\n');
@@ -399,20 +410,24 @@ public sealed partial class HtmlRenderer
             sb.Append(lines[i]);
             if (isHighlighted) sb.Append("</span>");
             if (callouts is null) continue;
-            foreach (var num in callouts[i])
-                sb.Append(iconsFont
-                    ? $" <i class=\"conum\" data-value=\"{num}\"></i><b>({num})</b>"
-                    : $" <b class=\"conum\">({num})</b>");
+            var space = spaces?.ElementAtOrDefault(i);
+            foreach (var callout in callouts[i])
+            {
+                sb.Append(space ?? callout.Space);
+                space = null;
+                sb.Append(iconsFont ? $"<i class=\"conum\" data-value=\"{callout.Number}\"></i><b>({callout.Number})</b>"
+                    : callout.IsXml ? $"&lt;!--<b class=\"conum\">({callout.Number})</b>--&gt;"
+                    : $"<b class=\"conum\">({callout.Number})</b>");
+            }
         }
     }
 
-    private void AppendVerbatim(StringBuilder sb, DelimitedBlockNode block, FootnoteState footnotes, HtmlRenderState state, string? language)
+    private void AppendVerbatim(StringBuilder sb, string content, SubstitutionKind? substitutions, FootnoteState footnotes, HtmlRenderState state, string? language)
     {
-        var content = block.Content ?? string.Empty;
-        if ((block.Substitutions ?? SubstitutionKind.Verbatim) == SubstitutionKind.Verbatim)
+        if ((substitutions ?? SubstitutionKind.Verbatim) == SubstitutionKind.Verbatim)
             AppendCode(sb, content, language);
         else
-            AppendSubstituted(sb, content, block.Substitutions!.Value, footnotes, state, language);
+            AppendSubstituted(sb, content, substitutions!.Value, footnotes, state, language);
     }
 
     // Cached, compiled once. The previous static Regex.Replace(text, pattern, …)

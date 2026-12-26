@@ -1044,101 +1044,45 @@ internal static partial class BlockParser
     // ── Callout helpers ───────────────────────────────────────────────────────
 
     /// <summary>
-    /// Strips a callout marker from the end of a source line.
-    /// Recognizes: <c>// &lt;N&gt;</c>, <c># &lt;N&gt;</c>, <c>&lt;!-- &lt;N&gt; --&gt;</c>.
-    /// Returns the line unchanged if no marker is found.
+    /// Takes the callout markers off the end of a line, <c>&lt;1&gt;</c>, <c>&lt;.&gt;</c> or <c>&lt;!--1--&gt;</c>, with at most
+    /// one space between them, and puts them into <paramref name="markers"/> from the last to the first (-1 stands
+    /// for a dot). A backslash before a marker keeps it as text and is taken out.
     /// </summary>
-    private static string StripCalloutMarker(string line)
-        => StripCalloutMarker(line, out _);
-
-    /// <summary>
-    /// Strips a callout marker from the end of a source line and outputs the callout numbers found.
-    /// </summary>
-    private static string StripCalloutMarker(string line, out List<int>? calloutNumbers)
+    private static string TakeCallouts(string line, List<(int Number, string Marker)> markers)
     {
-        calloutNumbers = null;
-
-        // Try XML-style: <!-- <N> -->
-        int xmlEnd = line.LastIndexOf("-->", StringComparison.Ordinal);
-        if (xmlEnd >= 0)
+        int end = line.Length; // the markers are taken from here on
+        bool? xml = null;
+        for (int close = end; close > 0 && line[close - 1] == '>';)
         {
-            int xmlStart = line.LastIndexOf("<!--", xmlEnd, StringComparison.Ordinal);
-            if (xmlStart >= 0)
+            int last = close - 1;
+            bool isXml = last >= 2 && line[last - 1] == '-' && line[last - 2] == '-';
+            if (isXml) last -= 2;
+            int first = last;
+            while (first > 0 && line[first - 1] is >= '0' and <= '9') first--;
+            bool isDot = first == last && first > 0 && line[first - 1] == '.';
+            if (isDot) first--;
+            int number = -1;
+            // More digits than an int holds are text.
+            if (!isDot && !int.TryParse(line[first..last], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out number)
+                || xml is not null && xml != isXml)
+                break;
+            string opening = isXml ? "<!--" : "<";
+            int open = first - opening.Length;
+            if (open < 0 || string.CompareOrdinal(line, open, opening, 0, opening.Length) != 0) break;
+            if (open > 0 && line[open - 1] == '\\')
             {
-                var inner = line[(xmlStart + 4)..xmlEnd].Trim();
-                if (TryParseCalloutNumber(inner, out int num))
-                {
-                    calloutNumbers = [num];
-                    return line[..xmlStart].TrimEnd();
-                }
+                line = line.Remove(open - 1, 1);
+                end--;
+                break;
             }
+            xml = isXml;
+            int space = open;
+            while (space > 0 && line[space - 1] is ' ' or '\t') space--;
+            markers.Add((number, line[space..close]));
+            end = close = space;
+            if (open - space > 1) break;
         }
-
-        // Try C-style: // <N>  — preserve the "//" comment prefix
-        int cIdx = line.LastIndexOf("// <", StringComparison.Ordinal);
-        if (cIdx >= 0 && line.Length > cIdx + 4)
-        {
-            var tail = line[(cIdx + 3)..].TrimEnd();
-            if (TryParseCalloutNumber(tail, out int num))
-            {
-                calloutNumbers = [num];
-                return line[..(cIdx + 2)].TrimEnd();  // keep "//"
-            }
-        }
-
-        // Try hash-style: # <N>  — preserve the "#" comment prefix
-        int hIdx = line.LastIndexOf("# <", StringComparison.Ordinal);
-        if (hIdx >= 0 && line.Length > hIdx + 3)
-        {
-            var tail = line[(hIdx + 2)..].TrimEnd();
-            if (TryParseCalloutNumber(tail, out int num))
-            {
-                calloutNumbers = [num];
-                return line[..(hIdx + 1)].TrimEnd();  // keep "#"
-            }
-        }
-
-        // Try bare callout markers at end of line: text <N> or text <.>
-        var trimmed = line.TrimEnd();
-        bool stripped = false;
-        while (trimmed.EndsWith('>'))
-        {
-            int openAngle = trimmed.LastIndexOf('<');
-            if (openAngle < 0) break;
-            var candidate = trimmed[openAngle..];
-            if (!TryParseCalloutNumber(candidate, out int num)) break;
-            calloutNumbers ??= [];
-            calloutNumbers.Add(num);
-            trimmed = trimmed[..openAngle].TrimEnd();
-            stripped = true;
-        }
-        if (stripped) return trimmed;
-
-        return line;
-    }
-
-    /// <summary>
-    /// Tries to parse a callout number reference like <c>&lt;1&gt;</c>.
-    /// Returns -1 for auto-numbering (<c>&lt;.&gt;</c>).
-    /// </summary>
-    private static bool TryParseCalloutNumber(string s, out int number)
-    {
-        number = 0;
-        if (s.Length < 3 || s[0] != '<' || s[^1] != '>') return false;
-        var inner = s[1..^1];
-        if (inner == ".")
-        {
-            number = -1; // auto-numbering sentinel
-            return true;
-        }
-        // Restrict to ASCII digits: char.IsDigit accepts Unicode digits (e.g. Arabic-Indic or
-        // fullwidth) that int.Parse rejects with FormatException, and a long run of ASCII digits
-        // overflows int. Use a range check plus TryParse so neither can throw out of the parser.
-        for (int i = 0; i < inner.Length; i++)
-            if (inner[i] is < '0' or > '9') return false;
-        if (!int.TryParse(inner, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out number))
-            return false;
-        return true;
+        return line[..end];
     }
 
     // ── Bibliography helpers ──────────────────────────────────────────────

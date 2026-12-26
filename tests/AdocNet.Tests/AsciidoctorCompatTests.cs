@@ -553,4 +553,12 @@ public class AsciidoctorCompatTests
     [TestCase(":icons:\n:iconsdir: ic\n:icontype: svg\n\nicon:a_b[]",
         "<div class='paragraph'><p><span class='icon'><img src='ic/a_b.svg' alt='a b'></span></p></div>")]
     public void Icons_have_every_attribute_of_their_brackets(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("----\na # <1>\nb #<2>\nc<1>\nd   <1><2> <.>\ne <!--3--><!--.-->\nf \\<1>\ng \\<1> <2>\nh <1>  <2>\ni <1> x\n----",
+        "<div class='listingblock'><div class='content'><pre>a # <b class='conum'>(1)</b>\nb #<b class='conum'>(2)</b>\nc<b class='conum'>(1)</b>\nd   <b class='conum'>(1)</b><b class='conum'>(2)</b> <b class='conum'>(1)</b>\ne &lt;!--<b class='conum'>(3)</b>--&gt;&lt;!--<b class='conum'>(2)</b>--&gt;\nf &lt;1&gt;\ng &lt;1&gt; <b class='conum'>(2)</b>\nh &lt;1&gt;  <b class='conum'>(2)</b>\ni &lt;1&gt; x</pre></div></div>")]
+    [TestCase(":icons: font\n\n[source,ruby]\n----\na # <1>\nb //<2> <3>\nc -- <.>\nd ;; <.>\ne <!--3-->\nf #  <1>\ng\n----",
+        "<div class='listingblock'><div class='content'><pre class='highlight'><code class='language-ruby' data-lang='ruby'>a <i class='conum' data-value='1'></i><b>(1)</b>\nb <i class='conum' data-value='2'></i><b>(2)</b> <i class='conum' data-value='3'></i><b>(3)</b>\nc <i class='conum' data-value='1'></i><b>(1)</b>\nd <i class='conum' data-value='2'></i><b>(2)</b>\ne <i class='conum' data-value='3'></i><b>(3)</b>\nf #  <i class='conum' data-value='1'></i><b>(1)</b>\ng</code></pre></div></div>")]
+    [TestCase("[subs=attributes+]\n----\na <1>\n----\n\n[subs=specialchars]\n----\na <1>\n----\n\n[subs=\"-callouts\"]\n----\na <1>\n----\n\n[subs=\"attributes,callouts\"]\n----\na <1>\n----",
+        "<div class='listingblock'><div class='content'><pre>a <b class='conum'>(1)</b></pre></div></div><div class='listingblock'><div class='content'><pre>a &lt;1&gt;</pre></div></div><div class='listingblock'><div class='content'><pre>a &lt;1&gt;</pre></div></div><div class='listingblock'><div class='content'><pre>a <1></pre></div></div>")]
+    public void Callout_markers_are_shown_as_they_are_written(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

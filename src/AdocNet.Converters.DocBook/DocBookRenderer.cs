@@ -1508,7 +1508,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
 
         // Build a map: lineNumber → list of callout entries for that line
         var lineCallouts = new Dictionary<int, List<CalloutEntry>>();
-        foreach (var c in callouts)
+        foreach (var c in callouts.OrderBy(c => c.Order))
         {
             if (c.LineNumber >= 0)
             {
@@ -1560,11 +1560,11 @@ public sealed class DocBookRenderer : DocumentRendererBase
             var line = lines[i];
             if (lineCallouts.TryGetValue(i, out var entries))
             {
-                // Strip trailing comment-only text (e.g. "//") before inserting <co>
-                var trimmedLine = StripTrailingCommentMarker(line);
-                writer.WriteString(trimmedLine);
+                var (text, space) = entries[0].WithoutCommentSign(line);
+                writer.WriteString(text);
                 foreach (var entry in entries)
                 {
+                    writer.WriteString(entry == entries[0] ? space : entry.Space);
                     writer.WriteStartElement("co", DocBookNs);
                     var id = $"CO{_calloutGroup}-{++_calloutCount}";
                     _calloutIds[entry.Number] = _calloutIds.TryGetValue(entry.Number, out var ids) ? ids + " " + id : id;
@@ -1622,20 +1622,6 @@ public sealed class DocBookRenderer : DocumentRendererBase
         _calloutGroup++;
         _calloutCount = 0;
         _calloutIds.Clear();
-    }
-
-    /// <summary>
-    /// Strips trailing comment-only markers (e.g. "//" or "#") from a source line
-    /// where callout markers were previously attached.
-    /// </summary>
-    private static string StripTrailingCommentMarker(string line)
-    {
-        var trimmed = line.TrimEnd();
-        if (trimmed.EndsWith("//", StringComparison.Ordinal))
-            return trimmed[..^2];
-        if (trimmed.EndsWith('#'))
-            return trimmed[..^1];
-        return line;
     }
 
     /// <summary>

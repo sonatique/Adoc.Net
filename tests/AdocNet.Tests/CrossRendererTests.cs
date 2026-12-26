@@ -160,6 +160,16 @@ public class CrossRendererTests
         Assert.That(Encoding.ASCII.GetString(new PdfRenderer().RenderToBytes(doc)), Does.Contain("b.html"));
     }
 
+    [Test]
+    public void The_comment_sign_before_a_callout_is_left_out_in_DocBook_and_slides()
+    {
+        var doc = ParseDoc("----\na # <1>\nb ;;<2><3>\nc<1>\nd <!--2-->\n----");
+
+        Assert.That(new DocBookRenderer().RenderToString(doc), Does.Contain("a <co xml:id=\"CO1-1\" />\nb <co xml:id=\"CO1-2\" /><co xml:id=\"CO1-3\" />\n"
+            + "c<co xml:id=\"CO1-4\" />\nd <co xml:id=\"CO1-5\" />"));
+        Assert.That(new RevealjsRenderer().RenderToString(doc), Does.Contain("<pre>a <b>(1)</b>\nb <b>(2)</b><b>(3)</b>\nc<b>(1)</b>\nd <b>(2)</b></pre>"));
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

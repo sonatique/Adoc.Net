@@ -44,6 +44,7 @@ public class BasicEmitterTests
 
     [TestCase("----\na // <1>\nb <1> <2>\n----\n<1> One\n<2> Two")]
     [TestCase("----\na <1>\n----\n<1> One\n+\nMore.")]
+    [TestCase("----\na#<2><.>\nb   <!--1-->\n----\n<1> One\n<2> Two")]
     [TestCase("Text.\n\n[.role]\n<.> One\n<.> Two")]
     public void Callouts_round_trip(string source) => AssertRoundTrip(source);
 
