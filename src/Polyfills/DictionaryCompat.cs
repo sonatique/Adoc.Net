@@ -23,6 +23,12 @@ namespace System.Collections.Generic
             where TKey : notnull
             => dictionary.TryGetValue(key, out var value) ? value : defaultValue;
 
+        /// <summary>Returns the value for the given key, or <c>default</c> if not found (IReadOnlyDictionary overload).</summary>
+        public static TValue GetValueOrDefault<TKey, TValue>(
+            this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key)
+            where TKey : notnull
+            => dictionary.TryGetValue(key, out var value) ? value : default!;
+
         /// <summary>Returns the value for the given key, or <paramref name="defaultValue"/> if not found (IReadOnlyDictionary overload).</summary>
         public static TValue GetValueOrDefault<TKey, TValue>(
             this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key, TValue defaultValue)

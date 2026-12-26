@@ -1455,9 +1455,9 @@ public class LayoutBuilderTests
         _ => Array.Empty<BlockLayout>(),
     }).Prepend(block));
 
-    [TestCase("[format=csv]\n|===\na, bb *c*,\"d,e\",,a\n|===", "a@1-1 bb c@4-9 d,e@12-14 @1-18 a@18-18")]
+    [TestCase("[format=csv]\n|===\na, bb *c*,\"d,e\",,a\n|===", "a@1-1 bb c@4-9 d,e@12-14 @17-17 a@18-18")]
     [TestCase("[format=dsv]\n|===\na:b c\n|===", "a@1-1 b c@3-5")]
-    [TestCase("[format=csv]\n|===\n\"a \"\"b\"\"\",b\n|===", "a \"b\"@1-11 b@1-11")]
+    [TestCase("[format=csv]\n|===\n\"a \"\"b\"\"\",b\n|===", "a \"b\"@2-8 b@11-11")]
     public void Separated_cells_are_placed_where_their_text_is(string text, string cells)
     {
         var row = Build(text).Children.OfType<TableLayout>().Single().Rows.Single();

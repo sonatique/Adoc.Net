@@ -1257,16 +1257,17 @@ internal static partial class BlockParser
         {
             char hint = reader.Line[0];
             var (first, end, source) = ReadDelimited(reader, "table");
-            var format = hint switch { ',' => "csv", ':' => "dsv", _ => meta.Named.GetValueOrDefault("format") }
-                is { } name ? name.ToLowerInvariant() : null;
+            string name = hint switch { ',' => "csv", ':' => "dsv", _ => meta.Named.GetValueOrDefault("format")?.ToLowerInvariant() ?? "psv" };
+            if (name is not ("csv" or "tsv" or "dsv")) name = "psv";
+            string? separator = meta.Named.GetValueOrDefault("separator");
+            if (separator == "\\t") separator = "\t";
+            if (string.IsNullOrEmpty(separator))
+                separator = name switch { "csv" => ",", "tsv" => "\t", "dsv" => ":", _ => hint == '!' ? "!" : "|" };
+            var format = new TableFormat(name == "tsv" ? "csv" : name, separator!,
+                ParseColumnSpecs(meta.Named.GetValueOrDefault("cols")), meta.HasOption("header"), meta.HasOption("noheader"));
             // The table parser counts lines from the start of the array it is given.
             var tableDiagnostics = new List<Diagnostic>();
-            bool header = meta.HasOption("header"), footer = meta.HasOption("footer"), autoWidth = meta.HasOption("autowidth");
-            string? columns = meta.Named.GetValueOrDefault("cols"), stripes = meta.Named.GetValueOrDefault("stripes"),
-                grid = meta.Named.GetValueOrDefault("grid"), frame = meta.Named.GetValueOrDefault("frame");
-            var table = format is "csv" or "dsv" or "tsv"
-                ? ParseSeparatedTableContent(reader.Lines, first, end, format, header, autoWidth, footer, columns, stripes, grid, frame, Attributes)
-                : ParseTableContent(reader.Lines, first, end, header, autoWidth, footer, columns, stripes, grid, frame, format, Attributes, tableDiagnostics, hint == '!' ? '!' : '|');
+            var table = ParseTable(reader.Lines, first, end, meta, format, Attributes, tableDiagnostics);
 
             var origin = new SourcePosition(reader.Number(first - 1) - (first - 1), 1);
             if (origin.Line != 1)

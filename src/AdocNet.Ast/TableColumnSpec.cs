@@ -2,7 +2,12 @@ namespace AdocNet.Ast;
 
 public sealed class TableColumnSpec
 {
+    /// <summary>The width relative to the other columns.</summary>
     public required int Width { get; init; }
+
+    /// <summary>True for a column as wide as its content needs, <c>~</c> in the column spec.</summary>
+    public bool IsAutoWidth { get; init; }
+
     public TableAlignment Alignment { get; init; } = TableAlignment.Left;
     public TableVerticalAlignment VerticalAlignment { get; init; } = TableVerticalAlignment.Top;
 
