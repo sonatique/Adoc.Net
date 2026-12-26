@@ -271,9 +271,7 @@ public class LayoutBuilder
                 });
                 break;
             case DelimitedBlockKind.Quote:
-                var quoted = delimited.Inlines.Count == 0 ? BuildBlocks(delimited.Children)
-                    : new BlockLayout[] { new ParagraphLayout(BuildInlines(delimited.Inlines, delimited.Source.Start)) { Source = delimited.Source } };
-                output.Add(new QuoteLayout(quoted)
+                output.Add(new QuoteLayout(BuildContent(delimited))
                 {
                     Attribution = delimited.Attribution,
                     Citation = delimited.CitationSource,
@@ -289,19 +287,20 @@ public class LayoutBuilder
                 });
                 break;
             case DelimitedBlockKind.Example:
-                output.Add(new ExampleLayout(BuildBlocks(delimited.Children)) { Title = ExampleTitle(delimited), Source = delimited.Source });
+                output.Add(new ExampleLayout(BuildContent(delimited)) { Title = ExampleTitle(delimited), Source = delimited.Source });
                 break;
             case DelimitedBlockKind.Sidebar:
-                output.Add(new SidebarLayout(BuildBlocks(delimited.Children)) { Title = delimited.Title, Source = delimited.Source });
+                output.Add(new SidebarLayout(BuildContent(delimited)) { Title = delimited.Title, Source = delimited.Source });
                 break;
             case DelimitedBlockKind.Open:
-                foreach (var child in delimited.Children)
-                {
-                    BuildBlock(child, output);
-                }
+                output.AddRange(BuildContent(delimited));
                 break;
         }
     }
+
+    /// <summary>The blocks between the delimiters, or the paragraph that a style (<c>[sidebar]</c>) makes a block.</summary>
+    private IReadOnlyList<BlockLayout> BuildContent(DelimitedBlockNode block) => block.Inlines.Count == 0 ? BuildBlocks(block.Children)
+        : new BlockLayout[] { new ParagraphLayout(BuildInlines(block.Inlines, block.Source.Start)) { Source = block.Source } };
 
     /// <summary>
     /// A titled example's caption, number and title ("Example 1. Results"), as Asciidoctor writes it;

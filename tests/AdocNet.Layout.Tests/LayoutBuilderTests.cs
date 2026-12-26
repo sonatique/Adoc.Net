@@ -172,6 +172,21 @@ public class LayoutBuilderTests
         Assert.That(((CodeBlockLayout)items[1].Blocks.Single()).Text, Is.EqualTo("code"));
     }
 
+    [TestCase("example")]
+    [TestCase("sidebar")]
+    [TestCase("quote")]
+    [TestCase("open")]
+    public void A_paragraph_styled_as_a_block_keeps_its_text(string style)
+    {
+        var block = Build($"Above.\n\n[{style}]\nSome *text*.").Children[1];
+        var paragraph = (ParagraphLayout)(block switch
+        {
+            ExampleLayout x => x.Blocks.Single(), SidebarLayout x => x.Blocks.Single(), QuoteLayout x => x.Blocks.Single(), _ => block,
+        });
+        Assert.That(PlainText(paragraph), Is.EqualTo("Some text."));
+        Assert.That(paragraph.Inlines[1].Source.Start, Is.EqualTo(new SourcePosition(4, 6)));
+    }
+
     [Test]
     public void Title_of_a_paragraph_or_list_belongs_to_it()
     {
