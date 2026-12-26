@@ -1396,7 +1396,7 @@ internal static class InlineParser
 
     /// <summary>
     /// Tries to parse a footnote macro at position <paramref name="pos"/> in <paramref name="text"/>.
-    /// Supported forms: <c>footnote:[text]</c>, <c>footnote:id[text]</c>, <c>footnote:id[]</c>.
+    /// Supported forms: <c>footnote:[text]</c>, <c>footnote:id[text]</c>, <c>footnote:id[]</c>, <c>footnoteref:[id,text]</c>.
     /// </summary>
     private static bool TryParseFootnoteMacro(
         string text, int pos, int endIndex, SubstitutionKind substitutions, IReadOnlyDictionary<string, string>? attributes,
@@ -1405,44 +1405,38 @@ internal static class InlineParser
         node = null!;
         endPos = pos;
 
-        var span = text.AsSpan(pos, Math.Min(10, endIndex - pos));
-        if (!span.StartsWith("footnote:", StringComparison.Ordinal)) return false;
+        const string Name = "footnote", OldName = "footnoteref:[";
+        if (string.CompareOrdinal(text, pos, Name, 0, Name.Length) != 0) return false;
+        bool isOld = string.CompareOrdinal(text, pos, OldName, 0, OldName.Length) == 0;
+        int openBracket = isOld ? pos + OldName.Length - 1 : pos + Name.Length + 1;
+        if (openBracket >= endIndex || text[openBracket - 1] != ':') return false;
+        while (!isOld && openBracket < endIndex && (IsWordChar(text[openBracket]) || text[openBracket] == '-')) openBracket++;
+        if (openBracket >= endIndex || text[openBracket] != '[') return false;
 
-        // Ensure it's not a block macro (footnote::)
-        int afterColon = pos + 9; // position after "footnote:"
-        if (afterColon < endIndex && text[afterColon] == ':') return false;
-
-        // Find the opening bracket
-        int openBracket = -1;
-        for (int j = afterColon; j < endIndex; j++)
-        {
-            if (text[j] == '[') { openBracket = j; break; }
-            // Only allow word characters in the ID
-            if (!char.IsLetterOrDigit(text[j]) && text[j] != '_' && text[j] != '-') return false;
-        }
-        if (openBracket < 0) return false;
-
-        // Find the closing bracket (handle nested brackets for inline content)
-        int closeBracket = FindMatchingCloseBracket(text, openBracket, endIndex);
+        int closeBracket = FindFootnoteEnd(text, openBracket, endIndex);
         if (closeBracket < 0) return false;
 
-        // Extract ID (between colon and bracket) — empty string means anonymous
-        var idText = text[afterColon..openBracket];
-        string? id = idText.Length > 0 ? idText : null;
-
-        // Extract bracket content
-        var bracketContent = Part(text, openBracket + 1, closeBracket, written: true);
-
-        if (bracketContent.Length == 0 && id is not null)
+        var id = isOld ? "" : text[(pos + Name.Length + 1)..openBracket];
+        var content = BracketText(text, openBracket + 1, closeBracket, written: true);
+        if (isOld)
         {
-            // Back-reference: footnote:id[]
+            // The older form has the id in the brackets: footnoteref:[id,text], and footnoteref:[id] to show it again.
+            int comma = content.IndexOf(',');
+            id = comma < 0 ? content : content[..comma];
+            content = comma < 0 ? "" : content[(comma + 1)..];
+        }
+
+        if (content.Length == 0)
+        {
+            if (id.Length == 0) return false;
             node = new FootnoteInlineNode { Id = id, Text = null, Inlines = [] };
         }
         else
         {
-            // Anonymous or named with text
-            var inlines = Parse(bracketContent, substitutions & ~SubstitutionKind.Attributes, attributes, _scan!.Breaks == HardBreaks.Every);
-            node = new FootnoteInlineNode { Id = id, Text = bracketContent, Inlines = inlines };
+            // The text is one line, so it has no hard line break either.
+            content = content.Trim().Replace('\n', ' ');
+            var inlines = Parse(content, substitutions & ~SubstitutionKind.Attributes, attributes);
+            node = new FootnoteInlineNode { Id = id.Length > 0 ? id : null, Text = content, Inlines = inlines };
         }
 
         endPos = closeBracket + 1;
@@ -1556,20 +1550,33 @@ internal static class InlineParser
     }
 
     /// <summary>
-    /// Finds the matching closing bracket ']' for an opening bracket at <paramref name="openBracket"/>,
-    /// handling nested bracket pairs.
+    /// The <c>]</c> that ends a footnote: the first that is not written <c>\]</c> and does not belong to a macro
+    /// or to the roles before a mark, as in <c>link:a[b]</c> and <c>[.role]#text#</c>. -1 when there is none.
     /// </summary>
-    private static int FindMatchingCloseBracket(string text, int openBracket, int endIndex)
+    private static int FindFootnoteEnd(string text, int openBracket, int endIndex)
     {
-        if (IndexOf(text, ']', openBracket, endIndex) < 0) return -1;
-        int depth = 1;
+        int wordStart = openBracket + 1, close = 0, depth = 0;
+        bool hasColon = false;
         for (int j = openBracket + 1; j < endIndex; j++)
         {
-            if (text[j] == '[') depth++;
-            else if (text[j] == ']')
+            switch (text[j])
             {
-                depth--;
-                if (depth == 0) return j;
+                case ']' when text[j - 1] != '\\':
+                    if (depth-- == 0) return j;
+                    break;
+                case '[' when text[j - 1] != '\\':
+                    if (close <= j) close = IndexOfCloseBracket(text, j + 1, endIndex);
+                    if (close < 0) return -1;
+                    if (hasColon && j > wordStart) depth++;
+                    else if (close + 1 < endIndex && text[close + 1] is '#' or '*' or '_' or '`' or '^' or '~') j = close;
+                    break;
+                case ':':
+                    hasColon = true;
+                    break;
+                case ' ' or '\n':
+                    wordStart = j + 1;
+                    hasColon = false;
+                    break;
             }
         }
         return -1;

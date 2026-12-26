@@ -32,7 +32,7 @@ internal static class InlineEmitter
                 break;
 
             case TextInlineNode text:
-                ctx.Output.Append(text.Value);
+                ctx.Output.Append(ctx.InFootnote ? text.Value.Replace("\\]", "]").Replace("]", "\\]") : text.Value);
                 break;
 
             case StrongInlineNode strong:
@@ -141,10 +141,13 @@ internal static class InlineEmitter
                 if (footnote.Id is not null)
                     ctx.Output.Append(footnote.Id);
                 ctx.Output.Append('[');
+                bool nested = ctx.InFootnote;
+                ctx.InFootnote = true;
                 if (footnote.Inlines.Count > 0)
                     EmitAll(footnote.Inlines, ctx);
                 else if (footnote.Text is not null)
-                    ctx.Output.Append(footnote.Text);
+                    Emit(new TextInlineNode { Value = footnote.Text }, ctx);
+                ctx.InFootnote = nested;
                 ctx.Output.Append(']');
                 break;
 

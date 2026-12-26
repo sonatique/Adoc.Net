@@ -132,26 +132,11 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         private int _nextNumber = 1;
 
         /// <summary>
-        /// Registers a footnote and returns its display number.
-        /// For back-references (Text is null), looks up the existing number.
-        /// For named footnotes with same ID, reuses the same number.
-        /// </summary>
-        /// <summary>
         /// Registers a footnote and returns its display number plus whether this
         /// is a back-reference to an already-defined footnote.
         /// </summary>
         public (int Number, bool IsBackReference) Register(FootnoteInlineNode node)
         {
-            // Back-reference: look up existing
-            if (node.Text is null && node.Id is not null)
-            {
-                foreach (var (num, id, _) in Footnotes)
-                {
-                    if (id == node.Id) return (num, true);
-                }
-                // If not found, treat as new (shouldn't happen with valid docs)
-            }
-
             // Named footnote: check if ID already seen
             if (node.Id is not null)
             {

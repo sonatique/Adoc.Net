@@ -588,4 +588,16 @@ public class AsciidoctorCompatTests
         Assert.That(html, Does.Contain("class=\"article toc2 toc-left\"").And.Contain("<div id=\"toc\" class=\"toc2\">"));
         Assert.That(html.IndexOf("id=\"toc\"", StringComparison.Ordinal), Is.LessThan(html.IndexOf("id=\"content\"", StringComparison.Ordinal)));
     }
+
+    // ── Footnotes ─────────────────────────────────────────────────────────────
+
+    [TestCase("a footnote:[one\ntwo *three\nfour* +\nfive \\]\n ]",
+        "<div class='paragraph'><p>a <sup class='footnote'>[<a class='footnote' id='_footnoteref_1' href='#_footnotedef_1' title='View footnote.'>1</a>]</sup></p></div><div id='footnotes'><hr><div class='footnote' id='_footnotedef_1'><a href='#_footnoteref_1'>1</a>. one two <strong>three four</strong> + five ]\n</div></div>")]
+    [TestCase("a footnote:x[link:a[b] [.r]#c# https://a.b[d] <<e>> [1] f] footnote:x[]",
+        "<div class='paragraph'><p>a <sup class='footnote' id='_footnote_x'>[<a class='footnote' id='_footnoteref_1' href='#_footnotedef_1' title='View footnote.'>1</a>]</sup> f] <sup class='footnoteref'>[<a class='footnote' href='#_footnotedef_1' title='View footnote.'>1</a>]</sup></p></div><div id='footnotes'><hr><div class='footnote' id='_footnotedef_1'><a href='#_footnoteref_1'>1</a>. <a href='a'>b</a> <span class='r'>c</span> <a href='https://a.b'>d</a> <a href='#e'>[e]</a> [1\n</div></div>")]
+    [TestCase("a footnoteref:[x,one,two] footnoteref:[x] footnoteref:[]",
+        "<div class='paragraph'><p>a <sup class='footnote' id='_footnote_x'>[<a class='footnote' id='_footnoteref_1' href='#_footnotedef_1' title='View footnote.'>1</a>]</sup> <sup class='footnoteref'>[<a class='footnote' href='#_footnotedef_1' title='View footnote.'>1</a>]</sup> footnoteref:[]</p></div><div id='footnotes'><hr><div class='footnote' id='_footnotedef_1'><a href='#_footnoteref_1'>1</a>. one,two\n</div></div>")]
+    [TestCase("a footnote:x[] footnote:[] \\footnote:[b]",
+        "<div class='paragraph'><p>a <sup class='footnoteref red' title='Unresolved footnote reference.'>[x]</sup> footnote:[] footnote:[b]</p></div>")]
+    public void Footnotes_as_Asciidoctor_reads_them(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

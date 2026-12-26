@@ -196,6 +196,12 @@ public sealed partial class HtmlRenderer
             case FootnoteInlineNode when state.ReferenceDepth > 0:
                 break; // its title has the footnote already
 
+            case FootnoteInlineNode { Text: null, Inlines.Count: 0, Id: { } unknown } when !footnotes.Footnotes.Any(f => f.Id == unknown):
+                sb.Append("<sup class=\"footnoteref red\" title=\"Unresolved footnote reference.\">[");
+                EscapeTo(sb, unknown);
+                sb.Append("]</sup>");
+                break;
+
             case FootnoteInlineNode footnote:
             {
                 var (num, isBackRef) = footnotes.Register(footnote);
