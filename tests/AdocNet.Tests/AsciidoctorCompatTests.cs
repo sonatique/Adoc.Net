@@ -698,4 +698,16 @@ public class AsciidoctorCompatTests
     [TestCase("Y\n=\n\nZ\n-\n\nx",
         "<div class='sect1'><h2 id='_z'>Z</h2><div class='sectionbody'><div class='paragraph'><p>x</p></div></div></div>")]
     public void Underlined_title_is_the_title_of_the_document(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("|===\n// c\n|a |b\n// |x\n\n// y\n|c\n// z\n|d\n// w\n|===",
+        "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 50%;'><col style='width: 50%;'></colgroup><thead><tr><th class='tableblock halign-left valign-top'>a</th><th class='tableblock halign-left valign-top'>b</th></tr></thead><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>c</p></td><td class='tableblock halign-left valign-top'><p class='tableblock'>d</p></td></tr></tbody></table>")]
+    [TestCase("|===\na|\n----\nx\n// y\nz\n----\n|===",
+        "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><div class='content'><div class='listingblock'><div class='content'><pre>x\nz</pre></div></div></div></td></tr></tbody></table>")]
+    [TestCase(",===\na,\"b\n// x\nc\"\n// y\n,===",
+        "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 50%;'><col style='width: 50%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>a</p></td><td class='tableblock halign-left valign-top'><p class='tableblock'>b\nc</p></td></tr></tbody></table>")]
+    public void Comments_in_a_table_are_not_shown(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("|===\n|a +\n\nb\n|===",
+        "<table class='tableblock frame-all grid-all stretch'><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'>a<br></p><p class='tableblock'>b</p></td></tr></tbody></table>")]
+    public void Blank_line_after_a_hard_break_ends_the_paragraph_of_a_cell(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

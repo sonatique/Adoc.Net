@@ -78,15 +78,16 @@ internal static partial class BlockParser
 
         public void Read()
         {
-            int at = first;
-            while (at < end && lines[at].Length == 0) at++;
+            int at = PastComments(first), top = at;
+            while (at < end && lines[at].Length == 0) at = PastComments(at + 1);
             // The first line is a header when a blank line follows it and none stands before it.
-            bool implicitHeader = at == first && !format.Header && !format.NoHeader;
+            bool implicitHeader = at == top && !format.Header && !format.NoHeader;
             int gapEnd = -1; // the line after the blank lines below the first line, while no cell has started there
 
             for (int index = 0; at < end; index++)
             {
-                int number = at++;
+                int number = at;
+                at = PastComments(at + 1);
                 string line = lines[number];
                 int from = 0;
                 if (index > 0 && line.Length == 0)
@@ -124,12 +125,22 @@ internal static partial class BlockParser
                 }
                 else
                 {
-                    while (at < end && lines[at].Length == 0) at++;
+                    while (at < end && lines[at].Length == 0) at = PastComments(at + 1);
                 }
             }
 
             HasHeader = Rows.Count > 0 && (format.Header || implicitHeader);
             Report();
+        }
+
+        /// <summary>
+        /// The next line that is no comment. A comment is not in the table, whatever the cell holds.
+        /// ponytail: a block below it in the same AsciiDoc cell has a source line one too early.
+        /// </summary>
+        private int PastComments(int line)
+        {
+            while (line < end && IsLineComment(lines[line])) line++;
+            return line;
         }
 
         /// <summary>Reads the cells of a line from <paramref name="from"/> on. True when quotes are open at its end.</summary>
@@ -308,7 +319,9 @@ internal static partial class BlockParser
             {
                 while (column > 0 && Array.IndexOf(CellSpace, lines[line][column - 1]) >= 0) column--;
                 if (column > 0 || line == 0) return new SourcePosition(line + 1, Math.Max(1, column));
-                column = lines[--line].Length;
+                do line--;
+                while (line > 0 && IsLineComment(lines[line]));
+                column = lines[line].Length;
             }
         }
     }

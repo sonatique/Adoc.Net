@@ -46,13 +46,15 @@ public sealed class TableCellNode : AstNode
             bool nothing = Text.Length == 0 || ContentStyle == TableCellStyle.AsciiDoc && !Source.Equals(default(SourceRange));
             return nothing ? [] : [[new TextInlineNode { Value = Text }]];
         }
-        if (ContentStyle == TableCellStyle.Literal || !Inlines.Any(i => i is TextInlineNode text && text.Value.Contains("\n\n")))
-            return [Inlines];
+        if (ContentStyle == TableCellStyle.Literal) return [Inlines];
         var paragraphs = new List<IReadOnlyList<InlineNode>>();
         var current = new List<InlineNode>();
         foreach (var inline in Inlines)
         {
-            if (inline is not TextInlineNode { Value: var value } || !value.Contains("\n\n"))
+            var value = (inline as TextInlineNode)?.Value ?? "";
+            // A hard line break has the line end before the text in it.
+            if (value.StartsWith("\n", StringComparison.Ordinal) && current.Count > 0 && current[^1] is HardBreakInlineNode) value = "\n" + value;
+            if (!value.Contains("\n\n"))
             {
                 current.Add(inline);
                 continue;
