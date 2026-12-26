@@ -2269,6 +2269,7 @@ internal static partial class BlockParser
             ["asterisk"] = "*",
             ["two-colons"] = "::",
             ["two-semicolons"] = ";;",
+            ["pp"] = "++",
             ["cpp"] = "C++",
             ["sectids"] = "",
             ["asciidoc-version"] = "", // empty — we're not Asciidoctor

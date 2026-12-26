@@ -1,3 +1,4 @@
+using System.Globalization;
 using AdocNet;
 using AdocNet.Ast;
 using AdocNet.Internal.Compatibility;
@@ -48,6 +49,20 @@ public static class AdocParser
 
         var allDiagnostics = new List<Diagnostic>();
         var sourceText = text;
+
+        // The document can ask for the safe mode, as in ifeval::[{safe-mode-level} < 20] around an include.
+        var safeMode = options.SafeMode.ToString().ToLowerInvariant();
+        var attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["safe-mode-name"] = safeMode,
+            ["safe-mode-level"] = ((int)options.SafeMode).ToString(CultureInfo.InvariantCulture),
+            ["safe-mode-" + safeMode] = "",
+        };
+        if (options.Attributes is not null)
+        {
+            foreach (var kvp in options.Attributes)
+                attributes[kvp.Key] = kvp.Value;
+        }
         string? frontMatterContent = null;
 
         // Number of leading lines removed by front-matter stripping. Top-level
@@ -87,7 +102,7 @@ public static class AdocParser
 
             var expandResult = IncludeExpander.Expand(
                 sourceText, baseDir, reader: options.IncludeReader, maxDepth: effectiveMaxDepth,
-                attributes: options.Attributes, allowUriRead: options.AllowUriRead, safeMode: options.SafeMode,
+                attributes: attributes, allowUriRead: options.AllowUriRead, safeMode: options.SafeMode,
                 sourceFile: options.SourceFilePath);
             sourceText = expandResult.Text;
             allDiagnostics.AddRange(expandResult.Diagnostics);
@@ -108,11 +123,8 @@ public static class AdocParser
         // Build a complete attribute context: defaults (lowest priority) + external (API-provided).
         // These are passed to the preprocessor so ifdef/ifndef/ifeval can reference them.
         var condAttrs = BlockParser.GetDefaultAttributes();
-        if (options.Attributes is not null)
-        {
-            foreach (var kvp in options.Attributes)
-                condAttrs[kvp.Key] = kvp.Value;
-        }
+        foreach (var kvp in attributes)
+            condAttrs[kvp.Key] = kvp.Value;
         var (filteredText, condDiagnostics, filteredOrigins) = ConditionalPreprocessor.Process(
             sourceText, lineOrigins, condAttrs);
         sourceText = filteredText;
@@ -126,7 +138,7 @@ public static class AdocParser
         // ── Block + inline parsing ────────────────────────────────────────
         // Pass LockedAttributes so document-defined attributes whose names are locked
         // by the host cannot override them (the BlockParser honours this set).
-        var parseResult = BlockParser.Parse(sourceText, options.Attributes, options.LockedAttributes);
+        var parseResult = BlockParser.Parse(sourceText, attributes, options.LockedAttributes);
         // BlockParser diagnostics count in the fully-expanded+filtered text. Report
         // them in original-source coordinates (matching asciidoctor) so file:line is
         // directly usable even when an include precedes the diagnostic (issue #67).

@@ -59,7 +59,7 @@ internal static class DocumentEmitter
         "backslash", "backtick", "vbar",
         "amp", "lt", "gt", "asterisk",
         "two-colons", "two-semicolons",
-        "cpp",
+        "pp", "cpp",
         // Versioning / smartquotes etc.
         "asciidoc-version", "smartquotes", "sectids",
         // Date / time
@@ -68,7 +68,7 @@ internal static class DocumentEmitter
     };
 
     private static bool IsAutoInjectedAttribute(string name)
-        => AutoInjectedAttributes.Contains(name);
+        => AutoInjectedAttributes.Contains(name) || name.StartsWith("safe-mode-", StringComparison.Ordinal);
 
     public static void EmitBlocks(IReadOnlyList<AstNode> blocks, EmitContext ctx)
     {

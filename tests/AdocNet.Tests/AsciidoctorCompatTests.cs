@@ -334,4 +334,8 @@ public class AsciidoctorCompatTests
     [TestCase("== version 1.0.0-beta.1",
         "<div class='sect1'><h2 id='_version_1_0_0_beta_1'>version 1.0.0-beta.1</h2><div class='sectionbody'></div></div>")]
     public void Section_ids_are_made_as_in_asciidoctor(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("C{pp} and {cpp}.",
+        "<div class='paragraph'><p>C++ and C++.</p></div>")]
+    public void Predefined_attributes_have_their_value(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

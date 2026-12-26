@@ -35,6 +35,17 @@ public class PublicApiTests
         Assert.That(result.Document.Children, Is.Empty);
     }
 
+    [TestCase(SafeMode.Safe, "safe 1", "included")]
+    [TestCase(SafeMode.Secure, "secure 20", "left out")]
+    public void A_document_can_ask_for_the_safe_mode(SafeMode mode, string shown, string kept)
+    {
+        var document = AdocParser.Parse(
+            "{safe-mode-name} {safe-mode-level}\n\nifeval::[{safe-mode-level} < 20]\nincluded\nendif::[]\nifeval::[{safe-mode-level} >= 20]\nleft out\nendif::[]",
+            new ParseOptions { SafeMode = mode }).Document;
+        var html = new HtmlRenderer().RenderToString(document);
+        Assert.That(html, Does.Contain($"<p>{shown}</p>").And.Contain($"<p>{kept}</p>"));
+    }
+
     [Test]
     public void Parse_null_throws_ArgumentNullException()
     {
