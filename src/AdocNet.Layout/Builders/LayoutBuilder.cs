@@ -41,14 +41,11 @@ public class LayoutBuilder
     /// <summary>The number of each titled example block, in document order ("Example 2.").</summary>
     private readonly Dictionary<DelimitedBlockNode, int> _exampleNumbers = new();
 
-    /// <summary>The number before each numbered section's title ("1.2. "), as the PDF converter numbers them.</summary>
-    private readonly Dictionary<SectionNode, string> _sectionNumbers = new();
-
     /// <summary>
-    /// The document whose sections are still to number: the first heading numbers them all, so a
+    /// What stands before the titles of the sections ("1.2. "): the first heading numbers them all, so a
     /// build of some children (each child of an incremental render) counts the whole document.
     /// </summary>
-    private DocumentNode? _unnumbered;
+    private Lazy<SectionNumbers>? _sectionNumbers;
 
     /// <summary>
     /// The document whose cross reference texts and example numbers are still to collect: the first
@@ -87,8 +84,7 @@ public class LayoutBuilder
         _references = new();
         _exampleNumbers.Clear();
         _uncollected = document;
-        _sectionNumbers.Clear();
-        _unnumbered = document;
+        _sectionNumbers = new(() => new SectionNumbers(document));
 
         var blocks = new List<BlockLayout>();
         foreach (var child in children)
@@ -106,8 +102,7 @@ public class LayoutBuilder
         _references = new();
         _exampleNumbers.Clear();
         _uncollected = null;
-        _sectionNumbers.Clear();
-        _unnumbered = null;
+        _sectionNumbers = null;
         return new DocumentLayout(document.Title, blocks);
     }
 
@@ -213,7 +208,7 @@ public class LayoutBuilder
     private void BuildSection(SectionNode section, List<BlockLayout> output)
     {
         var inlines = BuildInlines(section.TitleInlines, HeadingContentOrigin(section));
-        if (SectionNumber(section) is { } number)
+        if (_sectionNumbers?.Value.Before(section) is { } number)
         {
             var numbered = new List<InlineLayout>(inlines.Count + 1) { new TextRun(number) };
             numbered.AddRange(inlines);
@@ -224,49 +219,6 @@ public class LayoutBuilder
         foreach (var child in section.Children)
         {
             BuildBlock(child, output);
-        }
-    }
-
-    /// <summary>The number shown before a section's title ("1.2. "), or null; numbers the document on first use.</summary>
-    private string? SectionNumber(SectionNode section)
-    {
-        if (_unnumbered is { } document)
-        {
-            _unnumbered = null;
-            var (enabled, levels) = Sectnums(document.Attributes);
-            NumberSections(document.Children, enabled, levels, new int[6]);
-        }
-        return _sectionNumbers.TryGetValue(section, out var number) ? number : null;
-    }
-
-    /// <summary>Whether <c>:sectnums:</c> is set and how deep it numbers (<c>:sectnumlevels:</c>, 3 by default), read as the PDF converter reads them.</summary>
-    private static (bool Enabled, int Levels) Sectnums(IReadOnlyDictionary<string, string> attributes)
-        => (attributes.ContainsKey("sectnums"),
-            attributes.TryGetValue("sectnumlevels", out var levels) && int.TryParse(levels, out var parsed) && parsed >= 0 ? parsed : 3);
-
-    /// <summary>
-    /// Numbers the sections in document order as the PDF converter does: a section's own <c>:sectnums:</c>
-    /// state wins over the document's, and discrete headings and levels past <c>:sectnumlevels:</c> get no number.
-    /// </summary>
-    private void NumberSections(IEnumerable<AstNode> nodes, bool enabled, int levels, int[] counters)
-    {
-        foreach (var node in nodes)
-        {
-            if (node is not SectionNode section)
-                continue;
-            if ((section.SectnumsEnabled ?? enabled) && !section.IsDiscrete
-                && section.Level >= 1 && section.Level <= levels && section.Level <= counters.Length)
-            {
-                var at = section.Level - 1;
-                counters[at]++;
-                for (var i = at + 1; i < counters.Length; i++)
-                    counters[i] = 0;
-                var number = new System.Text.StringBuilder();
-                for (var i = 0; i <= at; i++)
-                    number.Append(counters[i]).Append('.');
-                _sectionNumbers[section] = number.Append(' ').ToString();
-            }
-            NumberSections(section.Children, enabled, levels, counters);
         }
     }
 
@@ -516,7 +468,7 @@ public class LayoutBuilder
             return;
 
         var items = new List<ListItemLayout>();
-        BuildTocEntries(toc.Entries, items, Sectnums(_attributes), "");
+        BuildTocEntries(toc.Entries, items);
         output.Add(new HeadingLayout(2, new InlineLayout[] { new TextRun("Table of Contents") })
         {
             Source = toc.Source,
@@ -524,19 +476,11 @@ public class LayoutBuilder
         output.Add(new ListLayout(false, items) { Source = toc.Source });
     }
 
-    /// <summary>
-    /// The entries, numbered as the PDF converter numbers its table of contents when <c>:sectnums:</c>
-    /// is set: each entry by its place among its siblings, under its parent's number ("1.2. ").
-    /// </summary>
-    private static void BuildTocEntries(IReadOnlyList<TocEntry> entries, List<ListItemLayout> items, (bool Enabled, int Levels) sectnums, string parent)
+    private void BuildTocEntries(IReadOnlyList<TocEntry> entries, List<ListItemLayout> items)
     {
-        var counter = 0;
         foreach (var entry in entries)
         {
-            counter++;
-            var numbered = sectnums.Enabled && entry.Level <= sectnums.Levels;
-            var number = numbered ? parent + counter + "." : "";
-            var title = new TextRun(numbered ? number + " " + entry.Title : entry.Title);
+            var title = new TextRun(_sectionNumbers?.Value.Before(entry) + entry.Title);
             var inlines = new InlineLayout[]
             {
                 string.IsNullOrEmpty(entry.Id) ? title : new LinkRun("#" + entry.Id, new InlineLayout[] { title }),
@@ -545,7 +489,7 @@ public class LayoutBuilder
             if (entry.Children.Count > 0)
             {
                 var childItems = new List<ListItemLayout>();
-                BuildTocEntries(entry.Children, childItems, sectnums, number);
+                BuildTocEntries(entry.Children, childItems);
                 nestedBlocks.Add(new ListLayout(false, childItems));
             }
             items.Add(new ListItemLayout(inlines, nestedBlocks));

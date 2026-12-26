@@ -354,6 +354,16 @@ public class LayoutBuilderTests
     }
 
     [Test]
+    public void Special_sections_and_appendixes_are_numbered_as_Asciidoctor_does()
+    {
+        var layout = Build("= Doc\n:sectnums:\n:toc: macro\n\ntoc::[]\n\n== One\n\n[glossary]\n== Two\n\n[appendix]\n== Three\n\n=== Four\n");
+        var titles = new[] { "1. One", "Two", "Appendix A: Three", "A.1. Four" };
+
+        Assert.That(layout.Children.OfType<HeadingLayout>().Skip(1).Select(h => PlainText(h.Inlines)), Is.EqualTo(titles));
+        Assert.That(TocEntries(layout.Children.OfType<ListLayout>().First()).Select(e => PlainText(e.Children)), Is.EqualTo(titles));
+    }
+
+    [Test]
     public void Headings_have_no_numbers_without_sectnums()
     {
         var layout = Build("= Doc\n:toc: macro\n\ntoc::[]\n\n== Alpha\n");

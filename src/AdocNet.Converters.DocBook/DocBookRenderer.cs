@@ -265,6 +265,8 @@ public sealed class DocBookRenderer : DocumentRendererBase
             writer.WriteString(node.Title);
         writer.WriteEndElement(); // title
 
+        int intro = isBook ? node.PartIntroLength : 0;
+        if (intro > 0) writer.WriteStartElement("partintro", DocBookNs);
         bool inEntries = false;
         foreach (var child in node.Children)
         {
@@ -276,6 +278,7 @@ public sealed class DocBookRenderer : DocumentRendererBase
             }
             if (child is BlockNode block)
                 RenderBlock(writer, block, context);
+            if (--intro == 0) writer.WriteEndElement(); // partintro
         }
         if (inEntries) writer.WriteEndElement();
     }
@@ -712,6 +715,20 @@ public sealed class DocBookRenderer : DocumentRendererBase
             case DelimitedBlockKind.Verse:
                 writer.WriteStartElement("literallayout", DocBookNs);
                 writer.WriteString(node.ShownContent);
+                writer.WriteEndElement();
+                break;
+
+            case DelimitedBlockKind.Open when node.Style == "partintro":
+                writer.WriteStartElement("partintro", DocBookNs);
+                if (node.Id is not null)
+                    writer.WriteAttributeString("xml", "id", XmlNs, node.Id);
+                WriteRoles(writer, node);
+                WriteTitle(writer, node.Title, context);
+                foreach (var child in node.Children)
+                {
+                    if (child is BlockNode block)
+                        RenderBlock(writer, block, context);
+                }
                 writer.WriteEndElement();
                 break;
 

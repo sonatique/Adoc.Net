@@ -9,7 +9,7 @@ namespace AdocNet.Converters.Html;
 
 public sealed partial class HtmlRenderer
 {
-    private void RenderTable(StringBuilder sb, TableNode table, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderTable(StringBuilder sb, TableNode table, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         sb.Append("<table");
         if (table.Id is not null)
@@ -58,7 +58,7 @@ public sealed partial class HtmlRenderer
         {
             sb.Append("<thead>\n");
             if (table.Children[0] is TableRowNode headerRow)
-                RenderTableRow(sb, headerRow, "th", table, useIconFont, footnotes, secCtx, state);
+                RenderTableRow(sb, headerRow, "th", table, useIconFont, footnotes, state);
             sb.Append("</thead>\n");
             startRow = 1;
         }
@@ -73,7 +73,7 @@ public sealed partial class HtmlRenderer
             for (int i = startRow; i < endRow; i++)
             {
                 if (table.Children[i] is TableRowNode row)
-                    RenderTableRow(sb, row, "td", table, useIconFont, footnotes, secCtx, state);
+                    RenderTableRow(sb, row, "td", table, useIconFont, footnotes, state);
             }
             sb.Append("</tbody>\n");
         }
@@ -82,7 +82,7 @@ public sealed partial class HtmlRenderer
         {
             sb.Append("<tfoot>\n");
             if (table.Children[^1] is TableRowNode footerRow)
-                RenderTableRow(sb, footerRow, "td", table, useIconFont, footnotes, secCtx, state);
+                RenderTableRow(sb, footerRow, "td", table, useIconFont, footnotes, state);
             sb.Append("</tfoot>\n");
         }
 
@@ -90,7 +90,7 @@ public sealed partial class HtmlRenderer
     }
 
     private void RenderTableRow(StringBuilder sb, TableRowNode row, string cellTag,
-        TableNode table, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+        TableNode table, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         sb.Append("<tr>\n");
         int cellIndex = 0;
@@ -144,7 +144,7 @@ public sealed partial class HtmlRenderer
                 if (cellTag == "th")
                     RenderInlines(sb, cell.Inlines, cell.Text, footnotes, state);
                 else
-                    RenderCellContent(sb, cell, useIconFont, footnotes, secCtx, state);
+                    RenderCellContent(sb, cell, useIconFont, footnotes, state);
 
                 sb.Append("</");
                 sb.Append(effectiveTag);
@@ -155,7 +155,7 @@ public sealed partial class HtmlRenderer
     }
 
     private void RenderCellContent(StringBuilder sb, TableCellNode cell, bool useIconFont, FootnoteState footnotes,
-        SectionNumberingContext secCtx, HtmlRenderState state)
+        HtmlRenderState state)
     {
         if (cell.ContentStyle == TableCellStyle.AsciiDoc && (cell.Children.Count > 0 || cell.Paragraphs().Count == 0))
         {
@@ -163,7 +163,7 @@ public sealed partial class HtmlRenderer
             int earlier = footnotes.Footnotes.Count;
             sb.Append("<div class=\"content\">");
             foreach (var block in cell.Children)
-                RenderBlock(sb, block, useIconFont, footnotes, secCtx, state);
+                RenderBlock(sb, block, useIconFont, footnotes, state);
             RenderFootnotesSection(sb, footnotes, state, earlier);
             if (sb[sb.Length - 1] == '\n') sb.Length--;
             sb.Append("</div>");

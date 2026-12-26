@@ -74,7 +74,7 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private void RenderDelimitedBlock(StringBuilder sb, DelimitedBlockNode block, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderDelimitedBlock(StringBuilder sb, DelimitedBlockNode block, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         // Collapsible blocks wrap in <details>/<summary>.
         if (block.IsCollapsible)
@@ -86,7 +86,7 @@ public sealed partial class HtmlRenderer
             sb.Append("<summary class=\"title\">");
             AppendTitleText(sb, block.Title ?? "Details", footnotes, state);
             sb.Append("</summary>\n<div class=\"content\">\n");
-            RenderChildBlocks(sb, block.Children, useIconFont, footnotes, secCtx, state);
+            RenderChildBlocks(sb, block.Children, useIconFont, footnotes, state);
             sb.Append("</div>\n</details>\n");
             return;
         }
@@ -120,12 +120,12 @@ public sealed partial class HtmlRenderer
                 if (block.Title is not null)
                     AppendTitle(sb, block.Title, footnotes, state,
                         BlockCaption.For(block, state.DocumentAttributes, "example-caption", "Example", ref state.ExampleCounter));
-                RenderBlockContent(sb, block, "content", useIconFont, footnotes, secCtx, state);
+                RenderBlockContent(sb, block, "content", useIconFont, footnotes, state);
                 sb.Append("</div>\n");
                 break;
 
             case DelimitedBlockKind.Quote:
-                RenderQuote(sb, block, "quoteblock", useIconFont, footnotes, secCtx, state);
+                RenderQuote(sb, block, "quoteblock", useIconFont, footnotes, state);
                 break;
 
             case DelimitedBlockKind.Sidebar:
@@ -133,7 +133,7 @@ public sealed partial class HtmlRenderer
                 OpenBlock(sb, block, "sidebarblock");
                 sb.Append("<div class=\"content\">\n");
                 AppendTitle(sb, block.Title, footnotes, state);
-                RenderContent(sb, block, useIconFont, footnotes, secCtx, state);
+                RenderContent(sb, block, useIconFont, footnotes, state);
                 sb.Append("</div>\n</div>\n");
                 break;
 
@@ -144,12 +144,12 @@ public sealed partial class HtmlRenderer
             case DelimitedBlockKind.Open:
                 if (string.Equals(block.Style, "abstract", StringComparison.OrdinalIgnoreCase))
                 {
-                    RenderQuote(sb, block, "quoteblock abstract", useIconFont, footnotes, secCtx, state);
+                    RenderQuote(sb, block, "quoteblock abstract", useIconFont, footnotes, state);
                     break;
                 }
                 OpenBlock(sb, block, block.Style is null ? "openblock" : "openblock " + block.Style);
                 AppendTitle(sb, block.Title, footnotes, state);
-                RenderBlockContent(sb, block, "content", useIconFont, footnotes, secCtx, state);
+                RenderBlockContent(sb, block, "content", useIconFont, footnotes, state);
                 sb.Append("</div>\n");
                 break;
 
@@ -166,31 +166,31 @@ public sealed partial class HtmlRenderer
         }
     }
 
-    private void RenderBlockContent(StringBuilder sb, DelimitedBlockNode block, string cssClass, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderBlockContent(StringBuilder sb, DelimitedBlockNode block, string cssClass, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         sb.Append("<div class=\"").Append(cssClass).Append("\">\n");
-        RenderContent(sb, block, useIconFont, footnotes, secCtx, state);
+        RenderContent(sb, block, useIconFont, footnotes, state);
         sb.Append("</div>\n");
     }
 
     /// <summary>Renders the blocks inside a block, or its text when it is a paragraph with a style (<c>[quote]</c>, <c>[sidebar]</c>).</summary>
-    private void RenderContent(StringBuilder sb, DelimitedBlockNode block, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderContent(StringBuilder sb, DelimitedBlockNode block, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         if (block.Content is null || block.Children.Count > 0)
         {
-            RenderChildBlocks(sb, block.Children, useIconFont, footnotes, secCtx, state);
+            RenderChildBlocks(sb, block.Children, useIconFont, footnotes, state);
             return;
         }
         RenderInlines(sb, InlineParser.Parse(block.Content, block.Substitutions ?? SubstitutionKind.Normal, state.DocumentAttributes), block.Content, footnotes, state);
         sb.Append('\n');
     }
 
-    private void RenderQuote(StringBuilder sb, DelimitedBlockNode block, string cssClass, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderQuote(StringBuilder sb, DelimitedBlockNode block, string cssClass, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         OpenBlock(sb, block, cssClass);
         AppendTitle(sb, block.Title, footnotes, state);
         sb.Append("<blockquote>\n");
-        RenderContent(sb, block, useIconFont, footnotes, secCtx, state);
+        RenderContent(sb, block, useIconFont, footnotes, state);
         sb.Append("</blockquote>\n");
         AppendAttribution(sb, block);
         sb.Append("</div>\n");
@@ -292,7 +292,7 @@ public sealed partial class HtmlRenderer
         sb.Append(useIconFont ? "</table>\n</div>\n" : "</ol>\n</div>\n");
     }
 
-    private void RenderAdmonition(StringBuilder sb, AdmonitionNode admonition, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderAdmonition(StringBuilder sb, AdmonitionNode admonition, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         var typeLower = admonition.AdmonitionType.ToLowerInvariant();
         OpenBlock(sb, admonition, "admonitionblock " + typeLower);
@@ -325,7 +325,7 @@ public sealed partial class HtmlRenderer
         {
             // Block admonition -- render children.
             foreach (var child in admonition.Children)
-                RenderBlock(sb, child, useIconFont, footnotes, secCtx, state);
+                RenderBlock(sb, child, useIconFont, footnotes, state);
         }
         else
         {

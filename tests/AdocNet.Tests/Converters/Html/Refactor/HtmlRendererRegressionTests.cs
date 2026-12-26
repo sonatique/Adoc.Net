@@ -110,14 +110,14 @@ public class HtmlRendererRegressionTests
     }
 
     [Test]
-    public void HtmlSectionRenderer_Level0_BookDoctype_GeneratesH1WithPartPrefix()
+    public void HtmlSectionRenderer_Level0_BookDoctype_GeneratesH1()
     {
         var doc = new DocumentNode();
         doc.SetAttribute("doctype", "book");
         doc.AddChild(new SectionNode { Level = 0, Title = "Getting Started" });
         var html = Render(doc);
 
-        Assert.That(html, Does.Contain("<h1>Part I. Getting Started</h1>"));
+        Assert.That(html, Does.Contain("<h1 class=\"sect0\">Getting Started</h1>"));
     }
 
     [Test]
@@ -125,12 +125,14 @@ public class HtmlRendererRegressionTests
     {
         var doc = new DocumentNode();
         doc.SetAttribute("doctype", "book");
+        doc.SetAttribute("partnums", "");
+        doc.SetAttribute("part-signifier", "Part");
         doc.AddChild(new SectionNode { Level = 0, Title = "Basics" });
         doc.AddChild(new SectionNode { Level = 0, Title = "Advanced" });
         var html = Render(doc);
 
-        Assert.That(html, Does.Contain("<h1>Part I. Basics</h1>"));
-        Assert.That(html, Does.Contain("<h1>Part II. Advanced</h1>"));
+        Assert.That(html, Does.Contain("<h1 class=\"sect0\">Part I: Basics</h1>"));
+        Assert.That(html, Does.Contain("<h1 class=\"sect0\">Part II: Advanced</h1>"));
     }
 
     [Test]
@@ -162,7 +164,7 @@ public class HtmlRendererRegressionTests
         doc.AddChild(new SectionNode { Level = 0, Title = "Solo" });
         var html = Render(doc);
 
-        Assert.That(html, Does.Contain("<h1>Solo</h1>"));
+        Assert.That(html, Does.Contain("<h1 class=\"sect0\">Solo</h1>"));
         Assert.That(html, Does.Not.Contain("Part"));
     }
 

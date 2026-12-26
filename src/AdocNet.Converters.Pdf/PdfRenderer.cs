@@ -92,12 +92,9 @@ public sealed partial class PdfRenderer : DocumentRendererBase
     private bool _hasTrueTypeBodyFont;
     private string? _runningContentStartAt;
 
-    // ── Section numbering ──────────────────────────────────────────────
-    private bool _sectnumsEnabled;
+    private SectionNumbers? _sectionNumbers;
     private bool _useIconAdmonitions;
     private IReadOnlyDictionary<string, string> _documentAttributes = new Dictionary<string, string>();
-    private int _sectnumMaxLevel = 3;
-    private readonly int[] _sectionCounters = new int[6];
     private int _nextTable;
 
     /// <summary>
@@ -256,6 +253,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         _baseLineHeight = pdfOptions.LineSpacing;
         _fontKeysByPath.Clear(); // font keys belong to this pass's writer
         _references = new ReferenceTexts(context.Document);
+        _sectionNumbers = new SectionNumbers(context.Document);
         _hasTrueTypeBodyFont = false;
         _runningContentStartAt = pdfOptions.RunningContentStartAt;
 
@@ -435,14 +433,6 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         _fontAwesomeRegular = _useIconAdmonitions
             ? TryLoadEmbeddedFont(writer, "AdocNet.Converters.Pdf.Resources.fa-regular.ttf", "FAR")
             : null;
-
-        // Section numbering
-        _sectnumsEnabled = context.Document.Attributes.ContainsKey("sectnums");
-        _sectnumMaxLevel = 3;
-        if (context.Document.Attributes.TryGetValue("sectnumlevels", out var snl)
-            && int.TryParse(snl, out var snlv) && snlv >= 0)
-            _sectnumMaxLevel = Math.Min(snlv, _sectionCounters.Length); // one counter per level
-        Array.Clear(_sectionCounters, 0, _sectionCounters.Length);
 
         // New for each pass: with a table of contents the document is laid out twice, and a
         // state kept on the context gave the second pass the footnotes of the first.
@@ -631,7 +621,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             var toc1 = MetricsFor(w, _fontRegular, _bodyFontSize, _tocLineHeight);
             w.SetCursor(NextBlockTop(w) - toc1.FirstOffset);
         }
-        w.Tag("TOC", () => RenderTocEntries(w, toc.Entries, 0, parentNumber: ""));
+        w.Tag("TOC", () => RenderTocEntries(w, toc.Entries, 0));
         w.LinkColor = savedLinkColor;
         if (_prawnMetrics)
         {
@@ -647,7 +637,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         }
     }
 
-    private void RenderTocEntries(PdfWriter w, IReadOnlyList<TocEntry> entries, int depth, string parentNumber)
+    private void RenderTocEntries(PdfWriter w, IReadOnlyList<TocEntry> entries, int depth)
     {
         // Asciidoctor-pdf TOC line spacing measured at ~18.5pt baseline-to-baseline
         // for 10.5pt body (factor ~1.76). Theme says toc.line-height: 1.4 but the
@@ -656,19 +646,9 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             ? MetricsFor(w, _fontRegular, _bodyFontSize, _tocLineHeight).Advance
             : _bodyFontSize * 1.76f;
 
-        int counter = 0;
         foreach (var entry in entries)
         {
-            counter++;
             var tocItem = w.BeginTag("TOCI");
-            // Compute the section number prefix when :sectnums: is enabled.
-            // Concatenates parent + counter, e.g. "1.", "1.1.", "1.1.1.".
-            string numberPrefix = "";
-            if (_sectnumsEnabled && entry.Level <= _sectnumMaxLevel)
-                numberPrefix = parentNumber.Length > 0
-                    ? $"{parentNumber}{counter}. "
-                    : $"{counter}. ";
-
             w.EnsurePage();
             w.RecordedHref = string.IsNullOrEmpty(entry.Id) ? null : "#" + entry.Id;
 
@@ -685,7 +665,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             // present, emit "Title ............ N" with dot-leader filling the
             // line — matches asciidoctor-pdf.
             int? page = entry.Id is not null ? w.GetDestinationPage(entry.Id) : null;
-            var displayTitle = numberPrefix + entry.Title;
+            var displayTitle = _sectionNumbers?.Before(entry) + entry.Title;
             if (page is int pageNum)
             {
                 // Displayed numbers count from the page after the title page, like the footer.
@@ -771,15 +751,8 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             w.PopIndent(savedIndent);
             w.RecordedHref = null;
 
-            // Recurse into children with this entry's accumulated number as the
-            // parent for nested numbering ("1." → "1.1", "1.1.1", ...).
             if (entry.Children.Count > 0)
-            {
-                var childParent = _sectnumsEnabled && entry.Level <= _sectnumMaxLevel
-                    ? (parentNumber.Length > 0 ? $"{parentNumber}{counter}." : $"{counter}.")
-                    : "";
-                w.Tag("TOC", () => RenderTocEntries(w, entry.Children, depth + 1, childParent));
-            }
+                w.Tag("TOC", () => RenderTocEntries(w, entry.Children, depth + 1));
             w.EndTag(tocItem);
         }
     }
@@ -957,25 +930,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
             _ => (_h5FontSize, _h5FontSize * headingFactor, _h5MarginBottom, _h5Color),
         };
 
-        // Build section number prefix (e.g. "1. ", "1.2. ")
-        string? secNumPrefix = null;
-        var numbering = section.SectnumsEnabled ?? _sectnumsEnabled;
-        if (numbering && !section.IsDiscrete && section.Level >= 1 && section.Level <= _sectnumMaxLevel)
-        {
-            int idx = section.Level - 1;
-            _sectionCounters[idx]++;
-            for (int i = idx + 1; i < _sectionCounters.Length; i++)
-                _sectionCounters[i] = 0;
-
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i <= idx; i++)
-            {
-                sb.Append(_sectionCounters[i]);
-                sb.Append('.');
-            }
-            sb.Append(' ');
-            secNumPrefix = sb.ToString();
-        }
+        var secNumPrefix = _sectionNumbers?.Before(section);
 
         // Register as outline entry and named destination for bookmarks/cross-refs.
         // Include section number prefix in outline title when sectnums is enabled.

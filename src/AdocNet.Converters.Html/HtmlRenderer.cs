@@ -39,85 +39,11 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         /// <summary>Per-render context, used to resolve custom templates. Stored here (rather than
         /// in an instance field) so a single renderer instance is safe to use from multiple threads.</summary>
         public RenderContext? Context { get; set; }
-        public int AppendixCounter { get; set; }
-        public int PartCounter { get; set; }
-        /// <summary>Maps section IDs to their numbering strings (e.g. "1.2") for xrefstyle.</summary>
-        public Dictionary<string, string> IdNumbers { get; set; } = new(StringComparer.Ordinal);
+        public required SectionNumbers SectionNumbers { get; init; }
+        public bool IsBook => DocumentAttributes.TryGetValue("doctype", out var doctype) && string.Equals(doctype, "book", StringComparison.OrdinalIgnoreCase);
         /// <summary>When true, in-content TOC rendering is suppressed (TOC was already
         /// rendered inside #header for :toc: left/right). Set in RenderDocumentBody.</summary>
         public bool SkipInlineToc { get; set; }
-    }
-
-    /// <summary>
-    /// Tracks section numbering state across the rendering of a document.
-    /// </summary>
-    private sealed class SectionNumberingContext
-    {
-        /// <summary>Whether section numbering was enabled at the document level (<c>:sectnums:</c>).</summary>
-        public bool Enabled { get; }
-
-        /// <summary>Maximum section level to number (1-based). Default is 3.</summary>
-        public int MaxLevel { get; }
-
-        private readonly int[] _counters;
-
-        /// <summary>Creates a disabled (no numbering) context.</summary>
-        public SectionNumberingContext()
-        {
-            Enabled = false;
-            MaxLevel = 3;
-            _counters = new int[3];
-        }
-
-        public SectionNumberingContext(DocumentNode document)
-        {
-            Enabled = document.Attributes.ContainsKey("sectnums");
-            MaxLevel = 3;
-
-            if (document.Attributes.TryGetValue("sectnumlevels", out var levelsStr)
-                && int.TryParse(levelsStr, out var parsed)
-                && parsed >= 0)
-            {
-                MaxLevel = parsed;
-            }
-
-            _counters = new int[Math.Max(MaxLevel, 1)];
-        }
-
-        /// <summary>Creates a copy with the same settings but fresh counters.</summary>
-        public SectionNumberingContext(SectionNumberingContext other)
-        {
-            Enabled = other.Enabled;
-            MaxLevel = other.MaxLevel;
-            _counters = new int[other._counters.Length];
-        }
-
-        /// <summary>
-        /// Advances counters for the given section level and returns the
-        /// numbering prefix (e.g. "1.2. "), or null if the level exceeds
-        /// <see cref="MaxLevel"/>. The caller is responsible for checking
-        /// whether numbering is enabled for the specific section.
-        /// </summary>
-        public string? Advance(int sectionLevel)
-        {
-            if (sectionLevel < 1 || sectionLevel > MaxLevel)
-                return null;
-
-            int idx = sectionLevel - 1;
-            _counters[idx]++;
-
-            for (int i = idx + 1; i < _counters.Length; i++)
-                _counters[i] = 0;
-
-            var sb = new StringBuilder();
-            for (int i = 0; i <= idx; i++)
-            {
-                if (i > 0) sb.Append('.');
-                sb.Append(_counters[i]);
-            }
-            sb.Append(". ");
-            return sb.ToString();
-        }
     }
 
     /// <summary>
@@ -156,7 +82,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     protected override void RenderDocument(RenderContext context, Stream output)
     {
         var document = context.Document;
-        var state = context.GetOrCreate(() => new HtmlRenderState());
+        var state = context.GetOrCreate(() => new HtmlRenderState { SectionNumbers = new SectionNumbers(document) });
         state.Context = context;
         state.References = new ReferenceTexts(document);
         state.DocumentAttributes = document.Attributes;
@@ -197,8 +123,6 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
 
     private void RenderDocumentBody(StringBuilder sb, DocumentNode document, FootnoteState footnotes, HtmlRenderState state, bool fullDoc = false)
     {
-        var secCtx = new SectionNumberingContext(document);
-
         // In full-document mode, always show title.
         // In embedded mode (FullDocument=false), suppress title unless :showtitle: is set.
         // This matches Asciidoctor's -s behavior: title is rendered only in standalone mode
@@ -237,7 +161,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 if (tocNodeForHeader is not null)
                 {
                     // Class differs by placement: "toc2" for sidebar layouts (left/right).
-                    RenderToc(sb, tocNodeForHeader, footnotes, secCtx, state, tocNodeForHeader.Placement is TocPlacement.Left or TocPlacement.Right ? "toc2" : "toc");
+                    RenderToc(sb, tocNodeForHeader, footnotes, state, tocNodeForHeader.Placement is TocPlacement.Left or TocPlacement.Right ? "toc2" : "toc");
                     state.SkipInlineToc = true;
                 }
                 sb.Append("</div>\n");
@@ -257,15 +181,14 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         while (firstSection < document.Children.Count && document.Children[firstSection] is not SectionNode { IsDiscrete: false })
             firstSection++;
         int first = document.Children.Count > 0 && document.Children[0] is TocNode { Placement: not TocPlacement.Macro } ? 1 : 0;
-        bool isBook = state.DocumentAttributes.TryGetValue("doctype", out var doctype) && string.Equals(doctype, "book", StringComparison.OrdinalIgnoreCase);
-        if (firstSection > first && (document.Title is not null && firstSection < document.Children.Count || isBook))
+        if (firstSection > first && (document.Title is not null && firstSection < document.Children.Count || state.IsBook))
         {
             bool tocBelow = first > 0 && ((TocNode)document.Children[0]).Placement == TocPlacement.Preamble;
-            if (first > 0 && !tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, secCtx, state);
+            if (first > 0 && !tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, state);
             sb.Append("<div id=\"preamble\">\n<div class=\"sectionbody\">\n");
             RenderRange(first, firstSection);
             sb.Append("</div>\n");
-            if (tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, secCtx, state);
+            if (tocBelow) RenderBlock(sb, document.Children[0], useIconFont, footnotes, state);
             sb.Append("</div>\n");
             RenderRange(firstSection, document.Children.Count);
         }
@@ -279,9 +202,9 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             var children = new List<AstNode>(to - from);
             for (int i = from; i < to; i++) children.Add(document.Children[i]);
             if (state.EnableIncrementalMarkers)
-                RenderChildBlocksWithMarkers(sb, children, useIconFont, footnotes, secCtx, state);
+                RenderChildBlocksWithMarkers(sb, children, useIconFont, footnotes, state);
             else
-                RenderChildBlocks(sb, children, useIconFont, footnotes, secCtx, state);
+                RenderChildBlocks(sb, children, useIconFont, footnotes, state);
         }
 
         // Close the <div id="content"> opened above (full-document mode only).
@@ -289,7 +212,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
             sb.Append("</div>\n");
     }
 
-    private void RenderChildBlocksWithMarkers(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderChildBlocksWithMarkers(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         bool inBibList = false;
         for (int i = 0; i < children.Count; i++)
@@ -314,7 +237,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                     sb.Append("</ul>\n");
                     inBibList = false;
                 }
-                RenderBlock(sb, children[i], useIconFont, footnotes, secCtx, state);
+                RenderBlock(sb, children[i], useIconFont, footnotes, state);
             }
 
             sb.Append("<!-- /sect:");
@@ -375,7 +298,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         return false;
     }
 
-    private void RenderBlock(StringBuilder sb, AstNode node, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderBlock(StringBuilder sb, AstNode node, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         if (TryRenderTemplate(sb, node, state))
             return;
@@ -383,7 +306,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         switch (node)
         {
             case SectionNode section:
-                RenderSection(sb, section, useIconFont, footnotes, secCtx, state);
+                RenderSection(sb, section, useIconFont, footnotes, state);
                 break;
             case ParagraphNode paragraph:
                 if (string.Equals(paragraph.Style, "abstract", StringComparison.OrdinalIgnoreCase))
@@ -400,13 +323,13 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 }
                 break;
             case ListNode list:
-                RenderList(sb, list, useIconFont, footnotes, secCtx, state, orderedListDepth: 0);
+                RenderList(sb, list, useIconFont, footnotes, state, orderedListDepth: 0);
                 break;
             case DelimitedBlockNode block:
-                RenderDelimitedBlock(sb, block, useIconFont, footnotes, secCtx, state);
+                RenderDelimitedBlock(sb, block, useIconFont, footnotes, state);
                 break;
             case TableNode table:
-                RenderTable(sb, table, useIconFont, footnotes, secCtx, state);
+                RenderTable(sb, table, useIconFont, footnotes, state);
                 break;
             case BlockImageNode blockImage:
                 RenderBlockImage(sb, blockImage, footnotes, state);
@@ -421,10 +344,10 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 RenderAudio(sb, audio, footnotes, state);
                 break;
             case DescriptionListNode descList:
-                RenderDescriptionList(sb, descList, useIconFont, footnotes, secCtx, state);
+                RenderDescriptionList(sb, descList, useIconFont, footnotes, state);
                 break;
             case AdmonitionNode admonition:
-                RenderAdmonition(sb, admonition, useIconFont, footnotes, secCtx, state);
+                RenderAdmonition(sb, admonition, useIconFont, footnotes, state);
                 break;
             case BibliographyEntryNode bibEntry:
                 RenderBibliographyEntry(sb, bibEntry, footnotes, state);
@@ -436,7 +359,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                 // RenderDocumentBody when tocInHeader is true.
                 if (state.SkipInlineToc)
                     break;
-                RenderToc(sb, toc, footnotes, secCtx, state);
+                RenderToc(sb, toc, footnotes, state);
                 break;
             case PageBreakNode:
                 sb.Append("<div style=\"page-break-after: always;\"></div>\n");
@@ -454,7 +377,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     /// Renders a sequence of child blocks, grouping consecutive bibliography entries
     /// into a <c>&lt;ul class="bibliography"&gt;</c> wrapper to match Asciidoctor output.
     /// </summary>
-    private void RenderChildBlocks(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderChildBlocks(StringBuilder sb, IReadOnlyList<AstNode> children, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         bool inBibList = false;
         for (int i = 0; i < children.Count; i++)
@@ -475,7 +398,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
                     sb.Append("</ul>\n");
                     inBibList = false;
                 }
-                RenderBlock(sb, children[i], useIconFont, footnotes, secCtx, state);
+                RenderBlock(sb, children[i], useIconFont, footnotes, state);
             }
         }
         if (inBibList)

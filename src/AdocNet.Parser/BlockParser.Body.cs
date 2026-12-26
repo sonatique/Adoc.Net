@@ -17,6 +17,7 @@ internal static partial class BlockParser
         private readonly List<SectionNode> _openSections = [];
         private readonly List<AstNode> _sectionBlocks = []; // of the section that is open
         private bool _inBibliography; // the section that is open is one
+        private int _specialLevel = int.MaxValue; // of the special section (appendix, glossary) around the sections that are open
         private int _orderedDepth;
 
         /// <summary>The entries every <c>toc::[]</c> of the document shows; filled once all sections are known.</summary>
@@ -109,7 +110,19 @@ internal static partial class BlockParser
                 }
             }
 
-            if (!discrete) _inBibliography = meta.Style == "bibliography";
+            bool isNumbered = Attributes.TryGetValue("sectnums", out var sectnums);
+            if (!discrete)
+            {
+                _inBibliography = meta.Style == "bibliography";
+                bool isSpecial = meta.Style is not null && !IsLevelStyle(meta.Style);
+                if (isSpecial && level == 0) level = 1;
+                if (level <= _specialLevel) _specialLevel = int.MaxValue;
+                if (isSpecial && meta.Style != "appendix")
+                    isNumbered = sectnums == "all";
+                else if (_specialLevel < level && !isSpecial)
+                    isNumbered &= _openSections.FindLast(section => section.Level < level) is { Style: "appendix" } or { SectnumsEnabled: true };
+                if (isSpecial) _specialLevel = Math.Min(_specialLevel, level);
+            }
             return new SectionNode
             {
                 Level = level,
@@ -120,10 +133,15 @@ internal static partial class BlockParser
                 Reftext = meta.Reftext,
                 Roles = meta.Roles,
                 IsDiscrete = discrete,
-                SectnumsEnabled = Attributes.ContainsKey("sectnums"),
-                Style = !discrete && meta.Style is { } style && IsSectionStyleName(style) ? style.ToLowerInvariant() : null,
+                SectnumsEnabled = isNumbered,
+                Style = discrete ? meta.Style == "float" ? "float" : null
+                    : meta.Style is { } style && IsSectionStyleName(style) ? style.ToLowerInvariant() : null,
             };
         }
+
+        /// <summary>The styles sect1 to sect5, which make no special section.</summary>
+        private static bool IsLevelStyle(string style)
+            => style.Length == 5 && style.StartsWith("sect", StringComparison.Ordinal) && char.IsDigit(style[4]);
 
         /// <summary>Records an id, with a warning when another block has it already.</summary>
         private void RegisterId(string id, SourceRange where)
@@ -703,7 +721,7 @@ internal static partial class BlockParser
                 "pass" => DelimitedBlockKind.Passthrough,
                 _ => DelimitedBlockKind.Open,
             };
-            var content = compound && delimited ? null : string.Join("\n", lines);
+            var content = compound && delimited || context == "partintro" ? null : string.Join("\n", lines);
             bool credited = context is "quote" or "verse";
             var block = Describe(new DelimitedBlockNode
             {
@@ -720,7 +738,8 @@ internal static partial class BlockParser
                 Substitutions = meta.ResolveSubs(kind == DelimitedBlockKind.Passthrough ? SubstitutionKind.None : Normal),
                 Source = source,
             }, meta);
-            if (content is null) ParseBlocks(reader.Slice(first, end), block);
+            if (compound && delimited) ParseBlocks(reader.Slice(first, end), block);
+            else if (content is null) block.AddChild(Paragraph(lines, new BlockAttributes(), source, null));
             into.Add(block);
         }
 

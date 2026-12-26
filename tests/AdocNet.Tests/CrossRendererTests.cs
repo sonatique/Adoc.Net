@@ -204,6 +204,40 @@ public class CrossRendererTests
             Assert.That(renderer.RenderToString(doc), Does.Contain("[1] First").And.Contain("more").And.Contain("plain"), renderer.Format);
     }
 
+    [Test]
+    public void Special_sections_are_numbered_alike_in_every_format()
+    {
+        var doc = ParseDoc("= T\n:doctype: book\n:sectnums:\n:toc:\n\n[preface]\n== First\n\nx\n\n== Second\n\n=== Third\n\n[appendix]\n== Fourth\n\n=== Fifth\n\n[appendix]\n== Sixth\n\n== Seventh");
+        string[] titles = ["1. Second", "1.1. Third", "Appendix A: Fourth", "A.1. Fifth", "Appendix B: Sixth", "2. Seventh"];
+
+        var html = new HtmlRenderer().RenderToString(doc);
+        var slides = new RevealjsRenderer().RenderToString(doc);
+        var drawn = string.Concat(Converters.Pdf.PdfTextExtractor.ExtractText(new PdfRenderer().RenderToBytes(doc)));
+        var epub = EpubText(new EpubRenderer().RenderToBytes(doc));
+        Assert.Multiple(() =>
+        {
+            foreach (var title in titles)
+            {
+                Assert.That(html.Split([">" + title + "<"], StringSplitOptions.None), Has.Length.EqualTo(3), "html, in the contents and above the text: " + title);
+                Assert.That(slides, Does.Contain(">" + title + "<"), "revealjs");
+                Assert.That(drawn.Split([title], StringSplitOptions.None), Has.Length.EqualTo(3), "pdf: " + title);
+                Assert.That(epub, Does.Contain(">" + title + "<"), "epub");
+            }
+            foreach (var text in new[] { html, slides, epub })
+                Assert.That(text, Does.Contain(">First<"));
+        });
+    }
+
+    private static string EpubText(byte[] epub)
+    {
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(epub));
+        return string.Concat(zip.Entries.Where(entry => entry.FullName.EndsWith(".xhtml", StringComparison.Ordinal)).Select(entry =>
+        {
+            using var reader = new StreamReader(entry.Open());
+            return reader.ReadToEnd();
+        }));
+    }
+
     // ── Determinism ─────────────────────────────────────────────────────
 
     [Test]

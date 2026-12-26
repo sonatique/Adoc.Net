@@ -30,8 +30,7 @@ namespace AdocNet.Converters.Epub;
 internal sealed class EpubChapterRenderer
 {
     private readonly DocumentNode _document;
-    private readonly bool _sectnumsEnabled;
-    private readonly int[] _sectionCounters = new int[6];
+    private readonly SectionNumbers _sectionNumbers;
     private int _nextExample = 1;
     private int _listingCounter;
     private int _nextTable = 1;
@@ -46,8 +45,9 @@ internal sealed class EpubChapterRenderer
     private readonly List<FootnoteInlineNode> _footnotes;
     private readonly int _firstFootnote;
 
+    // sectionNumbers: those of the whole book.
     // footnotes: the list the chapters of a book share; a chapter on its own makes one.
-    public EpubChapterRenderer(DocumentNode document, IStemRenderer? stemRenderer = null, EpubImages? images = null,
+    public EpubChapterRenderer(DocumentNode document, SectionNumbers sectionNumbers, IStemRenderer? stemRenderer = null, EpubImages? images = null,
         List<FootnoteInlineNode>? footnotes = null)
     {
         _document = document;
@@ -55,7 +55,7 @@ internal sealed class EpubChapterRenderer
         _images = images;
         _footnotes = footnotes ?? [];
         _firstFootnote = _footnotes.Count;
-        _sectnumsEnabled = document.Attributes.ContainsKey("sectnums");
+        _sectionNumbers = sectionNumbers;
     }
 
     /// <summary>Renders every child of the given container as chapter body content.</summary>
@@ -195,26 +195,7 @@ internal sealed class EpubChapterRenderer
     private void RenderSectionInto(StringBuilder sb, SectionNode section)
     {
         int level = section.Level;
-        // Compute the numbered title (e.g. "1. Foo" or "1.2. Bar") when :sectnums:
-        // is enabled. Counter array advances at the section's level; deeper counters
-        // reset.
-        string numberPrefix = "";
-        if (_sectnumsEnabled && !section.IsDiscrete && level >= 1 && level <= _sectionCounters.Length)
-        {
-            int idx = level - 1;
-            _sectionCounters[idx]++;
-            for (int i = idx + 1; i < _sectionCounters.Length; i++) _sectionCounters[i] = 0;
-            var pb = new StringBuilder();
-            for (int i = 0; i <= idx; i++) { pb.Append(_sectionCounters[i]); pb.Append('.'); }
-            pb.Append(' ');
-            numberPrefix = pb.ToString();
-        }
-        // Appendix style overrides numeric prefix with letter prefix.
-        if (string.Equals(section.Style, "appendix", StringComparison.OrdinalIgnoreCase))
-        {
-            numberPrefix = "Appendix A: "; // simple — Appendix counter would need state
-        }
-
+        var numberPrefix = _sectionNumbers.Before(section) ?? "";
         var titleInlines = GetTitleInlines(section);
         var titleText = numberPrefix + InlinesPlainText(titleInlines);
 

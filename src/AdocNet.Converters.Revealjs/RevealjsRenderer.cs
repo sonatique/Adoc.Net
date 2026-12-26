@@ -18,19 +18,14 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
     private int _nextExample;
     private int _nextTable;
     private int _nextFigure;
-    private int _appendixCounter;
     private int _orderedListDepth;
-    private bool _sectnumsEnabled;
+    private SectionNumbers? _sectionNumbers;
     private bool _iconsFont;
     private bool _hideUriScheme;
     // Per-slide footnote state. _slideFootnoteTexts[i] holds the resolved
     // text/inlines for footnote (i+1) in the current slide. Reset before each
     // slide; emitted as <div class="footnotes"> at the end of the slide.
     private readonly List<string> _slideFootnoteTexts = new();
-    // sectnumlevels: which depths get numbered (default 3). Counters indexed
-    // by section level minus one.
-    private int[] _sectionCounters = [];
-    private int _sectnumLevels;
     private bool _highlightJs;
 
     // Serializes concurrent renders on the same instance: the per-render counters and
@@ -54,14 +49,8 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
     {
         _attributes = document.Attributes;
         _nextExample = _nextTable = _nextFigure = 1;
-        _appendixCounter = 0;
         _orderedListDepth = 0;
-        _sectnumsEnabled = document.Attributes.ContainsKey("sectnums");
-        _sectnumLevels = 3;
-        if (document.Attributes.TryGetValue("sectnumlevels", out var lvls)
-            && int.TryParse(lvls, out var parsedLvls) && parsedLvls >= 0)
-            _sectnumLevels = parsedLvls;
-        _sectionCounters = new int[Math.Max(_sectnumLevels, 1)];
+        _sectionNumbers = new SectionNumbers(document);
         _highlightJs = document.Attributes.TryGetValue("source-highlighter", out var sh)
             && (sh == "highlight.js" || sh == "highlightjs");
         _iconsFont = document.Attributes.TryGetValue("icons", out var iconsVal)
@@ -84,29 +73,6 @@ public sealed partial class RevealjsRenderer : IDocumentRenderer
         var idx = fullTitle.IndexOf(": ", StringComparison.Ordinal);
         if (idx < 0) return (fullTitle, null);
         return (fullTitle.Substring(0, idx), fullTitle.Substring(idx + 2));
-    }
-
-    /// <summary>
-    /// Advances the section counter for <paramref name="level"/> and returns the
-    /// numeric prefix (e.g. "1. " or "1.2. "), or null when numbering is off
-    /// or the level exceeds <c>:sectnumlevels:</c>.
-    /// </summary>
-    private string? AdvanceSectionNumber(int level)
-    {
-        if (!_sectnumsEnabled) return null;
-        if (level < 1 || level > _sectnumLevels) return null;
-        int idx = level - 1;
-        _sectionCounters[idx]++;
-        for (int i = idx + 1; i < _sectionCounters.Length; i++)
-            _sectionCounters[i] = 0;
-        var sb = new StringBuilder();
-        for (int i = 0; i <= idx; i++)
-        {
-            sb.Append(_sectionCounters[i]);
-            sb.Append('.');
-        }
-        sb.Append(' ');
-        return sb.ToString();
     }
 
     private void RenderPresentation(StringBuilder sb, DocumentNode document)

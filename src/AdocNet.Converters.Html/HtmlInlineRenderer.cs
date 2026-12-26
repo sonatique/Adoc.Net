@@ -150,16 +150,17 @@ public sealed partial class HtmlRenderer
                 }
                 else
                 {
-                    var style = state.DocumentAttributes.TryGetValue("xrefstyle", out var xs) && xs is "full" or "short"
-                        && state.IdNumbers.ContainsKey(resolvedId) ? xs : null;
-                    if (style is not null)
+                    var style = state.DocumentAttributes.TryGetValue("xrefstyle", out var given) ? given : null;
+                    bool isChapter = style is not null && state.SectionNumbers.IsChapter(resolvedId);
+                    var number = style is "full" or "short" ? state.SectionNumbers.Reference(resolvedId) : null;
+                    if (number is not null) EscapeTo(sb, number);
+                    if (number is null || style == "full")
                     {
-                        sb.Append("Section ");
-                        EscapeTo(sb, state.IdNumbers[resolvedId]);
-                        if (style == "full") sb.Append(", &#8220;");
+                        if (number is not null) sb.Append(", ");
+                        sb.Append(isChapter ? "<em>" : number is not null ? "&#8220;" : "");
+                        RenderReferenceText(sb, resolvedId, footnotes, state);
+                        sb.Append(isChapter ? "</em>" : number is not null ? "&#8221;" : "");
                     }
-                    if (style != "short") RenderReferenceText(sb, resolvedId, footnotes, state);
-                    if (style == "full") sb.Append("&#8221;");
                 }
                 sb.Append("</a>");
                 break;

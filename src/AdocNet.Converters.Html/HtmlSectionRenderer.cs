@@ -8,7 +8,7 @@ namespace AdocNet.Converters.Html;
 
 public sealed partial class HtmlRenderer
 {
-    private void RenderSection(StringBuilder sb, SectionNode section, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderSection(StringBuilder sb, SectionNode section, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         // Level 0 = = (book parts) -> <h1>, Level 1 = == -> <h2>, etc.
         var tag = section.Level switch
@@ -21,11 +21,8 @@ public sealed partial class HtmlRenderer
             _ => "h6",
         };
 
-        var sectionNumberingEnabled = section.SectnumsEnabled ?? secCtx.Enabled;
-        var prefix = section.IsDiscrete || !sectionNumberingEnabled ? null : secCtx.Advance(section.Level);
-
         // Discrete headings: bare heading element, no wrapper div.
-        // class="discrete" marks the heading as a floating title.
+        // class="discrete" (or "float") marks the heading as a floating title.
         if (section.IsDiscrete)
         {
             sb.Append('<');
@@ -36,26 +33,24 @@ public sealed partial class HtmlRenderer
                 EscapeTo(sb, section.Id);
                 sb.Append('"');
             }
-            sb.Append(" class=\"discrete\"");
+            AppendRoleClasses(sb, section, section.Style ?? "discrete");
             sb.Append('>');
             RenderInlines(sb, section.TitleInlines, section.Title, footnotes, state);
             sb.Append("</");
             sb.Append(tag);
             sb.Append(">\n");
-            RenderChildBlocks(sb, section.Children, useIconFont, footnotes, secCtx, state);
+            RenderChildBlocks(sb, section.Children, useIconFont, footnotes, state);
             return;
         }
 
-        // Non-discrete sections: <div class="sectN [roles]"> wrapper.
-        // Roles go on the wrapper div (matching Asciidoctor behavior).
-        sb.Append("<div class=\"sect");
-        sb.Append(section.Level);
-        for (int i = 0; i < section.Roles.Count; i++)
+        // Non-discrete sections: <div class="sectN [roles]"> wrapper. A book part has none, and its class on the heading.
+        bool isPart = section.Level == 0;
+        if (!isPart)
         {
-            sb.Append(' ');
-            EscapeTo(sb, section.Roles[i]);
+            sb.Append("<div");
+            AppendRoleClasses(sb, section, "sect" + section.Level);
+            sb.Append(">\n");
         }
-        sb.Append("\">\n");
 
         // Heading tag with id
         sb.Append('<');
@@ -66,15 +61,12 @@ public sealed partial class HtmlRenderer
             EscapeTo(sb, section.Id);
             sb.Append('"');
         }
+        if (isPart) AppendRoleClasses(sb, section, "sect0");
         sb.Append('>');
 
-        // :sectanchors: — anchor icon before heading content
-        if (section.Id is not null && state.DocumentAttributes.ContainsKey("sectanchors"))
-        {
-            sb.Append("<a class=\"anchor\" href=\"#");
-            EscapeTo(sb, section.Id);
-            sb.Append("\"></a>");
-        }
+        // :sectanchors: — anchor icon before heading content, or behind it
+        var anchors = section.Id is not null && state.DocumentAttributes.TryGetValue("sectanchors", out var place) ? place : null;
+        if (anchors is not (null or "after")) AppendAnchor();
         // :sectlinks: — wrap heading content in self-link
         var sectlinkId = section.Id is not null && state.DocumentAttributes.ContainsKey("sectlinks")
             ? section.Id : null;
@@ -84,34 +76,11 @@ public sealed partial class HtmlRenderer
             EscapeTo(sb, sectlinkId);
             sb.Append("\">");
         }
-        // Book part prefix: "Part I. ", "Part II. ", etc. (:doctype: book + level 0)
-        if (section.Level == 0
-            && state.DocumentAttributes.TryGetValue("doctype", out var doctype)
-            && string.Equals(doctype, "book", StringComparison.OrdinalIgnoreCase))
-        {
-            state.PartCounter++;
-            sb.Append("Part ");
-            sb.Append(ToRoman(state.PartCounter));
-            sb.Append(". ");
-        }
-        // Appendix prefix: "Appendix A: ", "Appendix B: ", etc.
-        else if (string.Equals(section.Style, "appendix", StringComparison.OrdinalIgnoreCase))
-        {
-            char letter = (char)('A' + state.AppendixCounter++);
-            sb.Append("Appendix ");
-            sb.Append(letter);
-            sb.Append(": ");
-        }
-        else if (prefix is not null)
-        {
-            sb.Append(prefix);
-            // Record the section number for xrefstyle resolution
-            if (section.Id is not null)
-                state.IdNumbers[section.Id] = prefix.TrimEnd(' ', '.');
-        }
+        if (state.SectionNumbers.Before(section) is { } number) EscapeTo(sb, number);
         RenderInlines(sb, section.TitleInlines, section.Title, footnotes, state);
         if (sectlinkId is not null)
             sb.Append("</a>");
+        if (anchors == "after") AppendAnchor();
         sb.Append("</");
         sb.Append(tag);
         sb.Append(">\n");
@@ -121,18 +90,32 @@ public sealed partial class HtmlRenderer
         if (section.Level == 1)
         {
             sb.Append("<div class=\"sectionbody\">\n");
-            RenderChildBlocks(sb, section.Children, useIconFont, footnotes, secCtx, state);
+            RenderChildBlocks(sb, section.Children, useIconFont, footnotes, state);
             sb.Append("</div>\n");
         }
         else
         {
-            RenderChildBlocks(sb, section.Children, useIconFont, footnotes, secCtx, state);
+            int intro = isPart && state.IsBook ? section.PartIntroLength : 0;
+            if (intro > 0)
+            {
+                sb.Append("<div class=\"openblock partintro\">\n<div class=\"content\">\n");
+                RenderChildBlocks(sb, section.Children.Take(intro).ToList(), useIconFont, footnotes, state);
+                sb.Append("</div>\n</div>\n");
+            }
+            RenderChildBlocks(sb, intro > 0 ? section.Children.Skip(intro).ToList() : section.Children, useIconFont, footnotes, state);
         }
 
-        sb.Append("</div>\n");
+        if (!isPart) sb.Append("</div>\n");
+
+        void AppendAnchor()
+        {
+            sb.Append("<a class=\"anchor\" href=\"#");
+            EscapeTo(sb, section.Id!);
+            sb.Append("\"></a>");
+        }
     }
 
-    private void RenderToc(StringBuilder sb, TocNode toc, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, string cssClass = "toc")
+    private void RenderToc(StringBuilder sb, TocNode toc, FootnoteState footnotes, HtmlRenderState state, string cssClass = "toc")
     {
         bool isMacro = toc.Placement == TocPlacement.Macro;
         if (toc.Entries.Count == 0)
@@ -151,12 +134,11 @@ public sealed partial class HtmlRenderer
         sb.Append(isMacro ? "title\" class=\"title\">" : "title\">");
         EscapeTo(sb, state.DocumentAttributes.TryGetValue("toc-title", out var title) ? title : "Table of Contents");
         sb.Append("</div>\n");
-        // Use a separate numbering context for TOC so it doesn't consume the main one.
-        RenderTocEntries(sb, toc.Entries, footnotes, new SectionNumberingContext(secCtx), state);
+        RenderTocEntries(sb, toc.Entries, footnotes, state);
         sb.Append("</div>\n");
     }
 
-    private void RenderTocEntries(StringBuilder sb, IReadOnlyList<TocEntry> entries, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderTocEntries(StringBuilder sb, IReadOnlyList<TocEntry> entries, FootnoteState footnotes, HtmlRenderState state)
     {
         // Asciidoctor emits sectlevelN classes on TOC <ul> elements.
         sb.Append("<ul class=\"sectlevel").Append(entries[0].Level).Append("\">\n");
@@ -165,7 +147,7 @@ public sealed partial class HtmlRenderer
             sb.Append("<li><a href=\"#");
             EscapeTo(sb, entry.Id);
             sb.Append("\">");
-            if (secCtx.Enabled) sb.Append(secCtx.Advance(entry.Level));
+            if (state.SectionNumbers.Before(entry) is { } number) EscapeTo(sb, number);
             if (entry.TitleInlines.Count == 0)
             {
                 EscapeTo(sb, entry.Title);
@@ -185,7 +167,7 @@ public sealed partial class HtmlRenderer
             if (entry.Children.Count > 0)
             {
                 sb.Append('\n');
-                RenderTocEntries(sb, entry.Children, footnotes, secCtx, state);
+                RenderTocEntries(sb, entry.Children, footnotes, state);
             }
             sb.Append("</li>\n");
         }
@@ -193,22 +175,4 @@ public sealed partial class HtmlRenderer
     }
 
     private static readonly Regex AnchorTag = new(@"<(?:a\b[^>]*|/a)>", RegexOptions.CultureInvariant);
-
-    private static readonly int[] RomanValues = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
-    private static readonly string[] RomanNumerals = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
-
-    private static string ToRoman(int number)
-    {
-        if (number <= 0) return number.ToString();
-        var sb = new StringBuilder();
-        for (int j = 0; j < RomanValues.Length; j++)
-        {
-            while (number >= RomanValues[j])
-            {
-                sb.Append(RomanNumerals[j]);
-                number -= RomanValues[j];
-            }
-        }
-        return sb.ToString();
-    }
 }

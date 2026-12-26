@@ -406,6 +406,7 @@ internal static partial class BlockParser
                 Title = section.Title,
                 TitleInlines = section.TitleInlines,
                 Children = children,
+                Section = section,
             };
 
             // Pop stack until we find a parent level that is strictly less than the current section level.
@@ -1062,10 +1063,15 @@ internal static partial class BlockParser
     private static void UnsetAttribute(DocumentNode document, string name)
     {
         // These have a value that no one sets, so unset they stay, empty: a caption without text is none.
-        if (name is "toc-placement" or "table-caption" or "figure-caption" or "example-caption")
+        if (name is "toc-placement" or "table-caption" or "figure-caption" or "example-caption"
+            or "appendix-caption" or "appendix-refsig" or "chapter-refsig" or "part-refsig" or "section-refsig")
+        {
             document.SetAttribute(name, "");
+        }
         else
+        {
             document.RemoveAttribute(name);
+        }
     }
 
     private static void PopulateDefaultAttributes(DocumentNode document)

@@ -12,7 +12,7 @@ internal static class SectionEmitter
         // [discrete], [appendix], [glossary], [colophon], [dedication],
         // [preface]. IsDiscrete is a separate boolean from the Style string
         // on the AST, so handle both.
-        if (section.IsDiscrete)
+        if (section.IsDiscrete && section.Style is null)
             ctx.Output.Append("[discrete]\n");
         else if (!string.IsNullOrEmpty(section.Style))
         {

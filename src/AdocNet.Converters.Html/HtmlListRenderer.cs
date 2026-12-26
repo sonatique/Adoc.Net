@@ -6,11 +6,11 @@ namespace AdocNet.Converters.Html;
 
 public sealed partial class HtmlRenderer
 {
-    private void RenderList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, int orderedListDepth)
+    private void RenderList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
     {
         if (list.ListKind == ListKind.Callout)
         {
-            RenderCalloutList(sb, list, useIconFont, footnotes, secCtx, state);
+            RenderCalloutList(sb, list, useIconFont, footnotes, state);
             return;
         }
 
@@ -58,14 +58,14 @@ public sealed partial class HtmlRenderer
         foreach (var child in list.Children)
         {
             if (child is ListItemNode item)
-                RenderListItem(sb, item, useIconFont, footnotes, secCtx, state, nextDepth);
+                RenderListItem(sb, item, useIconFont, footnotes, state, nextDepth);
         }
 
         sb.Append(ordered ? "</ol>\n" : "</ul>\n");
         sb.Append("</div>\n");
     }
 
-    private void RenderListItem(StringBuilder sb, ListItemNode item, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, int orderedListDepth)
+    private void RenderListItem(StringBuilder sb, ListItemNode item, bool useIconFont, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth)
     {
         // Asciidoctor always wraps list item text in <p>
         sb.Append("<li>\n<p>");
@@ -80,26 +80,26 @@ public sealed partial class HtmlRenderer
         sb.Append("</p>\n");
 
         // Nested lists and continuation blocks are children of the list item.
-        RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state, orderedListDepth);
+        RenderItemBlocks(sb, item, useIconFont, footnotes, state, orderedListDepth);
         sb.Append("</li>\n");
     }
 
-    private void RenderItemBlocks(StringBuilder sb, AstNode item, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state, int orderedListDepth = 0)
+    private void RenderItemBlocks(StringBuilder sb, AstNode item, bool useIconFont, FootnoteState footnotes, HtmlRenderState state, int orderedListDepth = 0)
     {
         foreach (var child in item.Children)
         {
             // RenderBlock starts at depth 0; a nested list goes on from the depth of this one.
             if (child is not ListNode nestedList)
-                RenderBlock(sb, child, useIconFont, footnotes, secCtx, state);
+                RenderBlock(sb, child, useIconFont, footnotes, state);
             else if (!TryRenderTemplate(sb, child, state))
-                RenderList(sb, nestedList, useIconFont, footnotes, secCtx, state, orderedListDepth);
+                RenderList(sb, nestedList, useIconFont, footnotes, state, orderedListDepth);
         }
     }
 
     /// <summary>
     /// Renders a callout list. With icons Asciidoctor writes a table, whose first column holds the numbers.
     /// </summary>
-    private void RenderCalloutList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderCalloutList(StringBuilder sb, ListNode list, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         OpenBlock(sb, list, "colist " + (list.ListStyle ?? "arabic"));
         AppendTitle(sb, list.Title, footnotes, state);
@@ -112,7 +112,7 @@ public sealed partial class HtmlRenderer
             RenderInlines(sb, item.Inlines, item.Text, footnotes, state);
             if (!useIconFont) sb.Append("</p>\n");
             else if (item.Children.Count > 0) sb.Append('\n');
-            RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state);
+            RenderItemBlocks(sb, item, useIconFont, footnotes, state);
             CloseCallout(sb, useIconFont);
         }
         sb.Append(useIconFont ? "</table>\n</div>\n" : "</ol>\n</div>\n");
@@ -129,7 +129,7 @@ public sealed partial class HtmlRenderer
     private static void CloseCallout(StringBuilder sb, bool useIconFont)
         => sb.Append(useIconFont ? "</td>\n</tr>\n" : "</li>\n");
 
-    private void RenderDescriptionList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, SectionNumberingContext secCtx, HtmlRenderState state)
+    private void RenderDescriptionList(StringBuilder sb, DescriptionListNode list, bool useIconFont, FootnoteState footnotes, HtmlRenderState state)
     {
         bool qanda = list.Style == "qanda", horizontal = list.Style == "horizontal";
         OpenBlock(sb, list, qanda ? "qlist qanda" : horizontal ? "hdlist" : list.Style is null ? "dlist" : "dlist " + list.Style);
@@ -161,7 +161,7 @@ public sealed partial class HtmlRenderer
                 RenderInlines(sb, item.DescriptionInlines, item.Description, footnotes, state);
                 sb.Append("</p>\n");
             }
-            RenderItemBlocks(sb, item, useIconFont, footnotes, secCtx, state);
+            RenderItemBlocks(sb, item, useIconFont, footnotes, state);
             sb.Append(qanda ? "</li>\n" : horizontal ? "</td>\n</tr>\n" : hasBody ? "</dd>\n" : "");
         }
         sb.Append(qanda ? "</ol>\n" : horizontal ? "</table>\n" : "</dl>\n");

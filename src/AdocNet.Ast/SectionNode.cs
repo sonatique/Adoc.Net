@@ -17,9 +17,9 @@ public sealed class SectionNode : BlockNode
     public bool IsDiscrete { get; init; }
 
     /// <summary>
-    /// Captures the state of the <c>:sectnums:</c> attribute at the point
-    /// this section was parsed. When <c>null</c>, the renderer falls back
-    /// to the document-level setting.
+    /// Whether the section has a number: the state of <c>:sectnums:</c> at its title, and in a
+    /// special section such as a glossary only with <c>:sectnums: all</c>. When <c>null</c>, the
+    /// renderer falls back to the document-level setting.
     /// </summary>
     public bool? SectnumsEnabled { get; init; }
 
@@ -35,7 +35,7 @@ public sealed class SectionNode : BlockNode
 
     /// <summary>
     /// Optional section style for book doctype. Values: "appendix", "glossary",
-    /// "colophon", "dedication", "preface", or null for normal sections.
+    /// "colophon", "dedication", "preface", "bibliography", or null for normal sections.
     /// </summary>
     public string? Style { get; init; }
 
@@ -47,6 +47,14 @@ public sealed class SectionNode : BlockNode
         yield return new("Title", Title);
         if (Style is not null) yield return new("Style", Style);
     }
+
+    /// <summary>
+    /// How many blocks before the first chapter of a book part form its introduction, which has a wrapper
+    /// of its own; none when the document has written it, as a <c>[partintro]</c> block.
+    /// </summary>
+    internal int PartIntroLength
+        => Level > 0 || Children.Count > 0 && Children[0] is DelimitedBlockNode { Style: "partintro" } ? 0
+            : Children.TakeWhile(child => child is not SectionNode { IsDiscrete: false }).Count();
 
     /// <inheritdoc />
     protected override IEnumerable<AstNode> GetStructuralInlines() => TitleInlines;
