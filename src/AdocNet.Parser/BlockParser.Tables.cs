@@ -152,7 +152,7 @@ internal static partial class BlockParser
                 if (separator < 0)
                 {
                     Append(line, from, line.Length, number);
-                    Append("\n", 0, 1, number);
+                    AppendLineEnd(line, number);
                     bool unclosed = _quotes && HasOpenQuotes;
                     if (_bars || unclosed) _open = true;
                     else CloseCell(number, line.Length, endOfLine: true);
@@ -166,7 +166,7 @@ internal static partial class BlockParser
                     Append(line, separator, next, number);
                     from = next;
                     if (next < line.Length) continue;
-                    Append("\n", 0, 1, number);
+                    AppendLineEnd(line, number);
                     _open = true;
                     return false;
                 }
@@ -216,6 +216,13 @@ internal static partial class BlockParser
             }
         }
 
+        private void AppendLineEnd(string line, int number)
+        {
+            if (_text.Length == 0) _start = new SourcePosition(number + 1, line.Length + 1); // the place of an empty cell
+            _text.Append('\n');
+            _lastIsQuote = false;
+        }
+
         // A pair of quotes is one that is escaped: a cell is open while an odd one starts it and none ends it.
         private bool HasOpenQuotes => _openingQuotes % 2 == 1 && (_pastOpening ? _closingQuotes % 2 == 0 : _openingQuotes == 1);
 
@@ -234,6 +241,7 @@ internal static partial class BlockParser
             if (!_bars)
             {
                 text = Strip(text, ref start);
+                if (text.Length == 0) start = _start;
                 if (_quotes && text.IndexOf('"') >= 0)
                 {
                     if (text[0] == '"' && text[^1] == '"')

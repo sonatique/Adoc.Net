@@ -332,6 +332,8 @@ numbered after its parent.
 - A source line below a comment line inside a paragraph or an AsciiDoc table
   cell is counted one too early.
 - The start values `chapter-number` and `appendix-number`.
+- A lone mark before a doubled one pairs with it: `*a*b, **a**b`.
+- `{set:name:value}`.
 
 **Why deferred.** Rare in the documents compared, or in need of new nodes.
 

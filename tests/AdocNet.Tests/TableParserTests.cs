@@ -1196,6 +1196,17 @@ public class TableParserTests
         Assert.That(string.Join("/", cells), Is.EqualTo(expected));
     }
 
+    [TestCase("|===\n|a |\n\n|b |c\n|===", "2:2 2:5 4:2 4:5")]
+    [TestCase("[cols=\"1,1\"]\n|===\n|a\n|\n|===", "3:2 4:2")]
+    [TestCase("[cols=\"1,a\"]\n|===\n|a |\n|b |\nc\n|===", "3:2 3:5 4:2 5:1")]
+    [TestCase("[format=csv]\n|===\na,\nb,c\n|===", "3:1 3:3 4:1 4:3")]
+    public void An_empty_cell_at_the_end_of_a_line_has_its_place_there(string input, string expected)
+    {
+        var table = BlockParser.Parse(input).Document.Children.OfType<TableNode>().Single();
+
+        Assert.That(string.Join(" ", table.Children.SelectMany(r => r.Children).Select(c => c.Source.Start)), Is.EqualTo(expected));
+    }
+
     [Test]
     public void Cell_alignment_wins_over_the_column_in_html()
     {
