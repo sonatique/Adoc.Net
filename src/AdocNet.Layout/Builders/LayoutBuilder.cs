@@ -35,11 +35,8 @@ public class LayoutBuilder
     /// <summary>The attributes of the document being built (admonition captions read them).</summary>
     private IReadOnlyDictionary<string, string> _attributes = NoAttributes;
 
-    /// <summary>Text of a cross reference without its own, by target id: the reftext, else the title.</summary>
-    private readonly Dictionary<string, string> _refTexts = new(StringComparer.Ordinal);
-
-    /// <summary>Target ids by that text, for a cross reference that names a title (<c>&lt;&lt;Section Title&gt;&gt;</c>).</summary>
-    private readonly Dictionary<string, string> _idsByRefText = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The texts of cross references without their own.</summary>
+    private ReferenceTexts _references = new();
 
     /// <summary>The number of each titled example block, in document order ("Example 2.").</summary>
     private readonly Dictionary<DelimitedBlockNode, int> _exampleNumbers = new();
@@ -87,8 +84,7 @@ public class LayoutBuilder
         _keepLineBreaks = false;
         _unplaced = false;
         _attributes = document.Attributes;
-        _refTexts.Clear();
-        _idsByRefText.Clear();
+        _references = new();
         _exampleNumbers.Clear();
         _uncollected = document;
         _sectionNumbers.Clear();
@@ -107,8 +103,7 @@ public class LayoutBuilder
 
         _footnotes = null;
         _attributes = NoAttributes;
-        _refTexts.Clear();
-        _idsByRefText.Clear();
+        _references = new();
         _exampleNumbers.Clear();
         _uncollected = null;
         _sectionNumbers.Clear();
@@ -122,50 +117,18 @@ public class LayoutBuilder
         if (_uncollected is { } document)
         {
             _uncollected = null;
-            CollectRefTexts(document);
+            _references = new(document);
+            NumberExamples(document);
         }
     }
 
-    /// <summary>
-    /// Fills the cross reference texts as the HTML converter does: a section's reftext or title, a
-    /// block's reftext, else a delimited block's title or an image's alt, and inline anchors' reftext.
-    /// Numbers the titled example blocks, as Asciidoctor does.
-    /// </summary>
-    private void CollectRefTexts(AstNode node)
+    /// <summary>Numbers the titled example blocks, as Asciidoctor does.</summary>
+    private void NumberExamples(AstNode node)
     {
         if (node is DelimitedBlockNode { BlockKind: DelimitedBlockKind.Example, Title: not null, IsCollapsible: false } example)
             _exampleNumbers[example] = _exampleNumbers.Count + 1;
-
-        if (node is BlockNode { Id: { } id } block
-            && (block.Reftext ?? node switch
-            {
-                SectionNode section => section.Title,
-                DelimitedBlockNode delimited => delimited.Title,
-                BlockImageNode image => image.Alt,
-                _ => null,
-            }) is { } text)
-            AddRefText(id, text);
-
-        if (node is ParagraphNode paragraph)
-        {
-            foreach (var inline in paragraph.Inlines)
-            {
-                if (inline is InlineAnchorNode { Reftext: { } reftext } anchor)
-                    AddRefText(anchor.Id, reftext);
-            }
-        }
-
         foreach (var child in node.Children)
-            CollectRefTexts(child);
-    }
-
-    private void AddRefText(string id, string text)
-    {
-        if (_refTexts.ContainsKey(id))
-            return;
-        _refTexts.Add(id, text);
-        if (!_idsByRefText.ContainsKey(text))
-            _idsByRefText.Add(text, id);
+            NumberExamples(child);
     }
 
     /// <summary>
@@ -175,23 +138,9 @@ public class LayoutBuilder
     private LinkRun CrossReference(string target, string? label)
     {
         CollectOnce();
-        var id = !_refTexts.ContainsKey(target) && _idsByRefText.TryGetValue(target, out var titled) ? titled : target;
-        var text = label ?? (_refTexts.TryGetValue(id, out var refText) ? refText : "[" + target + "]");
+        var id = _references.Resolve(target);
+        var text = label ?? _references.For(id) ?? "[" + target + "]";
         return new LinkRun("#" + id, new InlineLayout[] { new TextRun(text) });
-    }
-
-    /// <summary>
-    /// The id an <c>xref:</c> macro points to in this document, as Asciidoctor reads it:
-    /// <c>xref:#id[]</c>, or <c>xref:id[]</c> where the target has no file extension. Null for another document.
-    /// </summary>
-    private static string? LocalXrefId(InterDocumentXrefNode xref)
-    {
-        if (xref.Path.Length == 0)
-            return xref.Id;
-        if (xref.Id is not null)
-            return null;
-        int dot = xref.Path.LastIndexOf('.');
-        return dot >= 0 && xref.Path.IndexOf('/', dot) < 0 ? null : xref.Path;
     }
 
     private IReadOnlyList<BlockLayout> BuildBlocks(IReadOnlyList<AstNode> children)
@@ -840,9 +789,6 @@ public class LayoutBuilder
 
             case StemInlineNode stem:
                 return new StemRun(stem.Content, stem.StemType);
-
-            case InterDocumentXrefNode xdoc when LocalXrefId(xdoc) is { Length: > 0 } localId:
-                return CrossReference(localId, xdoc.Label);
 
             case InterDocumentXrefNode xdoc:
                 return new TextRun(xdoc.Label ?? xdoc.Path);

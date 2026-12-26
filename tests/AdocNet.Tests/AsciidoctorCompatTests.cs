@@ -438,4 +438,28 @@ public class AsciidoctorCompatTests
     [TestCase("((a)) (((b, c))) ((a))) (((a)) \\((a))) x (((d)))) (((e)",
         "<div class='paragraph'><p>a  a) (a ((a))) x  (((e)</p></div>")]
     public void Double_brackets_and_angles_in_text(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[[i]]\nimage::a.png[Alt]\n\n[[t]]\n.Table *one*\n|===\n|[[c,Cell]]a\n|===\n\n[[l]]\n.List\n* [[li,Item]]a\n\n<<i>> <<t>> <<c>> <<l>> <<li>>",
+        "<div class='imageblock' id='i'><div class='content'><img src='a.png' alt='Alt'></div></div><table class='tableblock frame-all grid-all stretch' id='t'><caption class='title'>Table 1. Table <strong>one</strong></caption><colgroup><col style='width: 100%;'></colgroup><tbody><tr><td class='tableblock halign-left valign-top'><p class='tableblock'><a id='c'></a>a</p></td></tr></tbody></table><div class='ulist' id='l'><div class='title'>List</div><ul><li><p><a id='li'></a>a</p></li></ul></div><div class='paragraph'><p><a href='#i'>[i]</a> <a href='#t'>Table <strong>one</strong></a> <a href='#c'>Cell</a> <a href='#l'>List</a> <a href='#li'>Item</a></p></div>")]
+    [TestCase("[[p]]\n.Paragraph\nText\n\n[[q,Text *x* it's]]\nText\n\n[#r,reftext=\"R -- r\"]\n.Title\n----\na\n----\n\n<<p>> <<q>> <<r>> <<R -- r>> <<Text *x* it's>> <<Title>> <<Paragraph>> <<paragraph>>",
+        "<div class='paragraph' id='p'><div class='title'>Paragraph</div><p>Text</p></div><div class='paragraph' id='q'><p>Text</p></div><div class='listingblock' id='r'><div class='title'>Title</div><div class='content'><pre>a</pre></div></div><div class='paragraph'><p><a href='#p'>Paragraph</a> <a href='#q'>Text <strong>x</strong> it’s</a> <a href='#r'>R — r</a> <a href='#r'>R — r</a> <a href='#q'>Text <strong>x</strong> it’s</a> <a href='#Title'>[Title]</a> <a href='#p'>Paragraph</a> <a href='#paragraph'>[paragraph]</a></p></div>")]
+    [TestCase("Text *[[v,V]]a* and `[[w,W]]x`\n\n[[k]]term:: def\n\n<<v>> <<w>> <<k>>",
+        "<div class='paragraph'><p>Text <strong><a id='v'></a>a</strong> and <code><a id='w'></a>x</code></p></div><div class='dlist'><dl><dt class='hdlist1'><a id='k'></a>term</dt><dd><p>def</p></dd></dl></div><div class='paragraph'><p><a href='#v'>V</a> <a href='#w'>W</a> <a href='#k'>term</a></p></div>")]
+    [TestCase("== One *two* `three`\n\n[#s]\n=== See <<_one_two_three>>\n\n<<_one_two_three>> <<One *two* `three`>> <<s>>",
+        "<div class='sect1'><h2 id='_one_two_three'>One <strong>two</strong> <code>three</code></h2><div class='sectionbody'><div class='sect2'><h3 id='s'>See <a href='#_one_two_three'>One <strong>two</strong> <code>three</code></a></h3><div class='paragraph'><p><a href='#_one_two_three'>One <strong>two</strong> <code>three</code></a> <a href='#_one_two_three'>One <strong>two</strong> <code>three</code></a> <a href='#s'>See One <strong>two</strong> <code>three</code></a></p></div></div></div></div>")]
+    [TestCase(":sectnums:\n:xrefstyle: full\n\n== One *two*\n\n<<_one_two>>",
+        "<div class='sect1'><h2 id='_one_two'>1. One <strong>two</strong></h2><div class='sectionbody'><div class='paragraph'><p><a href='#_one_two'>Section 1, “One <strong>two</strong>”</a></p></div></div></div>")]
+    public void A_reference_shows_the_text_of_its_target(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
+
+    [TestCase("[[here]]\n== Here\n\nxref:here[] xref:here[text] xref:#here[] <<#here>> <<#here,text>> <<here,>> xref:nope[] <<nope>>",
+        "<div class='sect1'><h2 id='here'>Here</h2><div class='sectionbody'><div class='paragraph'><p><a href='#here'>Here</a> <a href='#here'>text</a> <a href='#here'>Here</a> <a href='#here'>Here</a> <a href='#here'>text</a> <a href='#here'>Here</a> <a href='#nope'>[nope]</a> <a href='#nope'>[nope]</a></p></div></div></div>")]
+    [TestCase("xref:other.adoc[] xref:other.adoc#sec[] xref:other#sec[] xref:other#[] xref:a/b.html[] xref:other.pdf[x] xref:my page.adoc[x]",
+        "<div class='paragraph'><p><a href='other.html'>other.html</a> <a href='other.html#sec'>other.html</a> <a href='other.html#sec'>other.html</a> <a href='other.html'>other.html</a> <a href='a/b.html'>a/b.html</a> <a href='other.pdf'>x</a> <a href='my page.html'>x</a></p></div>")]
+    [TestCase("<<other.adoc#sec>> <<other#>> <<other#sec>> <<other#sec,it's *b*>>",
+        "<div class='paragraph'><p><a href='other.html#sec'>other.html</a> <a href='other.html'>other.html</a> <a href='other.html#sec'>other.html</a> <a href='other.html#sec'>it’s <strong>b</strong></a></p></div>")]
+    [TestCase("xref:other.adoc[a,role=x,window=_blank] xref:other.adoc[\"a, b\",role=x] xref:other.adoc[role=x]",
+        "<div class='paragraph'><p><a href='other.html' class='x' target='_blank' rel='noopener'>a</a> <a href='other.html' class='x'>a, b</a> <a href='other.html' class='x'>other.html</a></p></div>")]
+    [TestCase(":relfileprefix: ../\n:relfilesuffix: /\n\nxref:other.adoc[] xref:other.adoc#sec[x]",
+        "<div class='paragraph'><p><a href='../other/'>../other/</a> <a href='../other/#sec'>x</a></p></div>")]
+    public void A_reference_can_be_an_id_or_a_path(string source, string html) => Assert.That(Flat(source), Is.EqualTo(html));
 }

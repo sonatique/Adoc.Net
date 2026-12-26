@@ -166,62 +166,6 @@ public sealed partial class HtmlRenderer
     }
 
     /// <summary>
-    /// Builds a map from anchor IDs to section/block titles for cross-reference resolution.
-    /// </summary>
-    private Dictionary<string, string> BuildIdTitleMap(DocumentNode document)
-    {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        CollectTitles(document, map);
-        return map;
-    }
-
-    /// <summary>
-    /// Builds a reverse map from section/block titles to anchor IDs for natural cross-reference resolution.
-    /// </summary>
-    private static Dictionary<string, string> BuildTitleIdMap(Dictionary<string, string> idTitles)
-    {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (id, title) in idTitles)
-            map.TryAdd(title, id);
-        return map;
-    }
-
-    private static void CollectTitles(AstNode node, Dictionary<string, string> map)
-    {
-        if (node is SectionNode section && section.Id is not null)
-            map.TryAdd(section.Id, section.Reftext ?? section.Title);
-        else if (node is BlockNode block && block.Id is not null)
-        {
-            // Reftext from [[id,reftext]] takes priority over inferred titles
-            if (block.Reftext is not null)
-                map.TryAdd(block.Id, block.Reftext);
-            else if (node is DelimitedBlockNode db && db.Title is not null)
-                map.TryAdd(block.Id, db.Title);
-            else if (node is BlockImageNode img)
-                map.TryAdd(block.Id, img.Alt);
-        }
-
-        foreach (var child in node.Children)
-        {
-            // Collect reftext from inline anchors: [[id,reftext]] inside flowing text
-            if (child is InlineAnchorNode anchor && anchor.Reftext is not null)
-                map.TryAdd(anchor.Id, anchor.Reftext);
-            CollectTitles(child, map);
-        }
-
-        // Also walk inline content (e.g., ParagraphNode.Inlines, SectionNode.TitleInlines)
-        // where [[id,reftext]] and anchor:id[reftext] nodes live.
-        if (node is ParagraphNode para)
-        {
-            foreach (var inline in para.Inlines)
-            {
-                if (inline is InlineAnchorNode inlineAnchor && inlineAnchor.Reftext is not null)
-                    map.TryAdd(inlineAnchor.Id, inlineAnchor.Reftext);
-            }
-        }
-    }
-
-    /// <summary>
     /// Emits CSS as either an inline <c>&lt;style&gt;</c> block or a <c>&lt;link&gt;</c> tag,
     /// depending on document attributes <c>:linkcss:</c>, <c>:stylesheet:</c>, and <c>:stylesdir:</c>.
     /// API-level <see cref="HtmlRenderOptions.CustomCss"/> always takes precedence.

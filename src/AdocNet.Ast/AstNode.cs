@@ -80,6 +80,8 @@ public abstract class AstNode
     /// </summary>
     protected virtual IEnumerable<AstNode> GetStructuralInlines() => [];
 
+    internal IEnumerable<AstNode> StructuralInlines => GetStructuralInlines();
+
     /// <summary>
     /// Mixes additional state into the structural hash beyond Kind, GetProperties,
     /// and children. Override in subclasses with properties not covered by

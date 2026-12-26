@@ -255,7 +255,7 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         _titlePage = pdfOptions.TitlePage;
         _baseLineHeight = pdfOptions.LineSpacing;
         _fontKeysByPath.Clear(); // font keys belong to this pass's writer
-        _xrefTitles = CollectXrefTitles(context.Document);
+        _references = new ReferenceTexts(context.Document);
         _hasTrueTypeBodyFont = false;
         _runningContentStartAt = pdfOptions.RunningContentStartAt;
 
@@ -858,32 +858,10 @@ public sealed partial class PdfRenderer : DocumentRendererBase
         }
     }
 
-    // id -> display text for <<id>> cross-references without an explicit label.
-    private Dictionary<string, string> _xrefTitles = new(StringComparer.Ordinal);
+    private ReferenceTexts _references = new();
 
     private string XrefText(CrossReferenceInlineNode xref) =>
-        xref.Label ?? (_xrefTitles.TryGetValue(xref.Target, out var title) ? title : xref.Target);
-
-    private static Dictionary<string, string> CollectXrefTitles(DocumentNode document)
-    {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        void Walk(AstNode node)
-        {
-            if (node is BlockNode { Id: { } id } block)
-            {
-                string? text = block.Reftext ?? node switch
-                {
-                    SectionNode s => s.Title,
-                    DelimitedBlockNode d => d.Title,
-                    _ => null,
-                };
-                if (text is not null) map.TryAdd(id, text);
-            }
-            foreach (var child in node.Children) Walk(child);
-        }
-        Walk(document);
-        return map;
-    }
+        xref.Label ?? _references.For(_references.Resolve(xref.Target)) ?? xref.Target;
 
     // ── Accessibility (tagged PDF) ──────────────────────────────────────
 

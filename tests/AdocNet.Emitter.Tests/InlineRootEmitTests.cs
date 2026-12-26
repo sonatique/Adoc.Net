@@ -49,6 +49,8 @@ public class InlineRootEmitTests
     [TestCase("link:a[\"b = c\"]")]
     [TestCase("link:a[\"say \\\"b\\\" = c\"]")]
     [TestCase("mailto:joe@example.org[\"Smith, Joe\"]")]
+    [TestCase("xref:o.adoc#i[role=x]")]
+    [TestCase("xref:o.adoc[\"b = c\",window=_blank]")]
     [TestCase("[#i.r]*a*")]
     [TestCase("[#j]_b_")]
     [TestCase("[#k.r]`c`")]

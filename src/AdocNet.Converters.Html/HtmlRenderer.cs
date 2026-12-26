@@ -20,8 +20,9 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
     /// </summary>
     private sealed class HtmlRenderState
     {
-        public Dictionary<string, string> IdTitles { get; set; } = new(StringComparer.Ordinal);
-        public Dictionary<string, string> TitleIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public ReferenceTexts References { get; set; } = new();
+        /// <summary>How many references are being written inside the text of one another.</summary>
+        public int ReferenceDepth { get; set; }
         public IReadOnlyDictionary<string, string> DocumentAttributes { get; set; } = new Dictionary<string, string>();
         public int TableCounter = 1;
         public int FigureCounter = 1;
@@ -169,8 +170,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         var document = context.Document;
         var state = context.GetOrCreate(() => new HtmlRenderState());
         state.Context = context;
-        state.IdTitles = BuildIdTitleMap(document);
-        state.TitleIds = BuildTitleIdMap(state.IdTitles);
+        state.References = new ReferenceTexts(document);
         state.DocumentAttributes = document.Attributes;
         state.TableCounter = 1;
 
@@ -205,7 +205,7 @@ public sealed partial class HtmlRenderer : DocumentRendererBase
         output.Write(bytes, 0, bytes.Length);
     }
 
-    // Document prologue/epilogue, BuildIdTitleMap, CollectTitles -> HtmlDocumentRenderer.cs
+    // Document prologue/epilogue, -> HtmlDocumentRenderer.cs
 
     private void RenderDocumentBody(StringBuilder sb, DocumentNode document, FootnoteState footnotes, HtmlRenderState state, bool fullDoc = false)
     {

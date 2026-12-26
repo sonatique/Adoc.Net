@@ -299,6 +299,13 @@ public class PdfRendererTests
             Assert.That(drawn.Where(text => text.EndsWith(line, StringComparison.Ordinal)), Is.Not.Empty, $"{line} in: {string.Join(" | ", drawn)}");
     }
 
+    [Test]
+    public void Reference_by_title_leads_to_the_section()
+    {
+        static byte[] Render(string reference) => new PdfRenderer().RenderToBytes(AdocParser.Parse("== One Two\n\n" + reference).Document);
+        Assert.That(Render("<<One Two>>"), Is.EqualTo(Render("<<_one_two>>")).And.EqualTo(Render("xref:_one_two[]")));
+    }
+
     [TestCase("a #marked *bold*# b")]
     [TestCase("a [.line-through]#struck# b")]
     [TestCase("a ((index term)) b")]

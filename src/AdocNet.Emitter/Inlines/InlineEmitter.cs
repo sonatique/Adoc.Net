@@ -132,8 +132,7 @@ internal static class InlineEmitter
                 }
                 ctx.Output.Append('[');
                 start = ctx.Output.Length;
-                if (interXref.Label is not null)
-                    ctx.Output.Append(interXref.Label);
+                EmitLinkText(interXref.Label, ctx, ("window", interXref.Window), ("role", interXref.Role));
                 CloseBracket(start, ctx);
                 break;
 
@@ -252,27 +251,26 @@ internal static class InlineEmitter
 
     private static void EmitLinkMacroAttributes(InlineLinkMacroNode link, EmitContext ctx)
     {
-        var attributes = new List<string>();
-        Add("window", link.Window);
-        Add("role", link.Role);
-        Add("id", link.Id);
-        Add("title", link.Title);
-        Add("opts", link.Options is null ? null : string.Join(",", link.Options));
+        EmitLinkText(link.IsBare ? null : link.Label, ctx, ("window", link.Window), ("role", link.Role), ("id", link.Id), ("title", link.Title),
+            ("opts", link.Options is null ? null : string.Join(",", link.Options)));
+    }
 
-        if (!link.IsBare)
-        {
-            // With an equals sign between them the brackets hold an attribute list: quotes keep the text whole.
-            bool isList = attributes.Count > 0 || link.Label.Contains('=');
-            ctx.Output.Append(isList && link.Label.IndexOfAny(ListCharacters) >= 0 ? Quote(link.Label) : link.Label);
-            if (attributes.Count > 0) ctx.Output.Append(", ");
-        }
-        ctx.Output.Append(string.Join(", ", attributes));
-
-        void Add(string name, string? value)
+    /// <summary>The text of a link and its attributes, between the brackets of its macro.</summary>
+    private static void EmitLinkText(string? label, EmitContext ctx, params (string Name, string? Value)[] attributes)
+    {
+        var entries = new List<string>();
+        foreach (var (name, value) in attributes)
         {
             if (!string.IsNullOrEmpty(value))
-                attributes.Add(name + "=" + (value!.IndexOfAny(ListCharacters) >= 0 ? Quote(value) : value));
+                entries.Add(name + "=" + (value!.IndexOfAny(ListCharacters) >= 0 ? Quote(value) : value));
         }
+        if (!string.IsNullOrEmpty(label))
+        {
+            // With an equals sign between them the brackets hold an attribute list: quotes keep the text whole.
+            bool isList = entries.Count > 0 || label!.Contains('=');
+            entries.Insert(0, isList && label!.IndexOfAny(ListCharacters) >= 0 ? Quote(label) : label!);
+        }
+        ctx.Output.Append(string.Join(", ", entries));
     }
 
     private static readonly char[] ListCharacters = [',', '=', '"', ' '];

@@ -151,16 +151,7 @@ public sealed partial class HtmlRenderer
                 break;
 
             case CrossReferenceInlineNode xref:
-                // Try target as literal ID first; if not found, try as a section title via reverse map.
-                var resolvedId = xref.Target;
-                string? resolvedTitle = null;
-                var isKnownId = state.IdTitles.ContainsKey(xref.Target);
-                if (!isKnownId && state.TitleIds.TryGetValue(xref.Target, out var mappedId))
-                {
-                    resolvedId = mappedId;
-                    state.IdTitles.TryGetValue(mappedId, out resolvedTitle);
-                }
-
+                var resolvedId = state.References.Resolve(xref.Target);
                 sb.Append("<a href=\"#");
                 EscapeTo(sb, resolvedId);
                 sb.Append("\">");
@@ -171,53 +162,36 @@ public sealed partial class HtmlRenderer
                 }
                 else
                 {
-                    var xrefTitle = resolvedTitle ?? (state.IdTitles.TryGetValue(resolvedId, out var rt) ? rt : null);
-                    var xrefStyle = state.DocumentAttributes.TryGetValue("xrefstyle", out var xs) ? xs : null;
-                    if (xrefTitle is not null && xrefStyle is not null
-                        && state.IdNumbers.TryGetValue(resolvedId, out var secNum))
+                    var style = state.DocumentAttributes.TryGetValue("xrefstyle", out var xs) && xs is "full" or "short"
+                        && state.IdNumbers.ContainsKey(resolvedId) ? xs : null;
+                    if (style is not null)
                     {
-                        if (xrefStyle == "short")
-                        {
-                            sb.Append("Section ");
-                            EscapeTo(sb, secNum);
-                        }
-                        else if (xrefStyle == "full")
-                        {
-                            sb.Append("Section ");
-                            EscapeTo(sb, secNum);
-                            sb.Append(", &#8220;");
-                            EscapeTo(sb, xrefTitle);
-                            sb.Append("&#8221;");
-                        }
-                        else
-                        {
-                            EscapeTo(sb, xrefTitle);
-                        }
+                        sb.Append("Section ");
+                        EscapeTo(sb, state.IdNumbers[resolvedId]);
+                        if (style == "full") sb.Append(", &#8220;");
                     }
-                    else if (xrefTitle is not null)
-                    {
-                        EscapeTo(sb, xrefTitle);
-                    }
-                    else
-                    {
-                        sb.Append('[');
-                        EscapeTo(sb, xref.Target);
-                        sb.Append(']');
-                    }
+                    if (style != "short") RenderReferenceText(sb, resolvedId, footnotes, state);
+                    if (style == "full") sb.Append("&#8221;");
                 }
                 sb.Append("</a>");
                 break;
 
             case InterDocumentXrefNode interXref:
                 {
-                    var href = interXref.Path.EndsWith(".adoc", StringComparison.Ordinal)
-                        ? interXref.Path[..^5] + ".html"
-                        : interXref.Path;
-                    if (interXref.Id is not null)
-                        href += "#" + interXref.Id;
+                    var href = interXref.Path;
+                    if (href.EndsWith(".adoc", StringComparison.Ordinal))
+                    {
+                        var attributes = state.DocumentAttributes;
+                        href = href[..^5] + (attributes.TryGetValue("relfilesuffix", out var suffix) || attributes.TryGetValue("outfilesuffix", out suffix) ? suffix : ".html");
+                        if (attributes.TryGetValue("relfileprefix", out var prefix)) href = prefix + href;
+                    }
                     sb.Append("<a href=\"");
-                    EscapeTo(sb, href);
-                    sb.Append("\">");
+                    EscapeTo(sb, interXref.Id is null ? href : href + "#" + interXref.Id);
+                    sb.Append('"');
+                    AppendAttribute(sb, "class", interXref.Role);
+                    AppendAttribute(sb, "target", interXref.Window);
+                    AppendAttribute(sb, "rel", interXref.Window == "_blank" ? "noopener" : null);
+                    sb.Append('>');
                     if (interXref.Label is not null)
                     {
                         var ixLabelInlines = InlineParser.ParseLabel(interXref.Label, state.DocumentAttributes);
@@ -225,12 +199,14 @@ public sealed partial class HtmlRenderer
                     }
                     else
                     {
-                        // Use the converted href (path with .html) as display text
                         EscapeTo(sb, href);
                     }
                     sb.Append("</a>");
                     break;
                 }
+
+            case FootnoteInlineNode when state.ReferenceDepth > 0:
+                break; // its title has the footnote already
 
             case FootnoteInlineNode footnote:
             {
@@ -302,6 +278,32 @@ public sealed partial class HtmlRenderer
             case IndexTermHiddenNode:
                 // Hidden index term: renders nothing
                 break;
+        }
+    }
+
+    private static readonly Regex AnchorTags = new("</?a\\b[^>]*>", RegexOptions.CultureInvariant);
+
+    /// <summary>The text of the target of a reference, without the links in it, or else <c>[id]</c>.</summary>
+    private void RenderReferenceText(StringBuilder sb, string id, FootnoteState footnotes, HtmlRenderState state)
+    {
+        // A title can hold a reference, and that one lead back to it: Asciidoctor goes no deeper than one either.
+        if (state.ReferenceDepth > 1 || state.References.For(id) is not { } text)
+        {
+            sb.Append('[');
+            EscapeTo(sb, id);
+            sb.Append(']');
+            return;
+        }
+        state.ReferenceDepth++;
+        int start = sb.Length;
+        text = InlineParser.ExpandAttributes(text, state.DocumentAttributes, incrementCounters: false);
+        RenderInlines(sb, InlineParser.ParseLabel(text, state.DocumentAttributes, macros: true), text, footnotes, state);
+        state.ReferenceDepth--;
+        var written = sb.ToString(start, sb.Length - start);
+        if (written.Contains("<a", StringComparison.Ordinal))
+        {
+            sb.Length = start;
+            sb.Append(AnchorTags.Replace(written, ""));
         }
     }
 

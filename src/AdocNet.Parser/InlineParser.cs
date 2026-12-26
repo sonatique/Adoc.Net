@@ -101,14 +101,15 @@ internal static class InlineParser
     }
 
     /// <summary>
-    /// Parses the text of a link or a reference, which a converter does when it writes it. Macros are left out:
-    /// one in a label would lead back to here.
+    /// Parses the text of a link or a reference, which a converter does when it writes it. Macros are left out
+    /// unless <paramref name="macros"/> asks for them: one in a label would lead back to here.
     /// </summary>
-    internal static IReadOnlyList<InlineNode> ParseLabel(string label, IReadOnlyDictionary<string, string> attributes)
+    internal static IReadOnlyList<InlineNode> ParseLabel(string label, IReadOnlyDictionary<string, string> attributes, bool macros = false)
     {
         var substitutions = SubstitutionKind.SpecialCharacters | SubstitutionKind.Quotes | SubstitutionKind.Replacements;
         if (!attributes.TryGetValue("smartquotes", out var typography) || !typography.StartsWith("!", StringComparison.Ordinal))
             substitutions |= SubstitutionKind.PostReplacements;
+        if (macros) substitutions |= SubstitutionKind.Macros;
         return Parse(label, substitutions, attributes, passthroughs: true);
     }
 
@@ -558,7 +559,7 @@ internal static class InlineParser
                     i = escaped.Start;
                     continue;
                 }
-                if (doMacros && next == '<' && i + 2 < endIndex && text[i + 2] == '<')
+                if (doMacros && next == '<' && ReferenceEnd(text, i + 1, endIndex) > 0)
                 {
                     plain.Append(next);
                     dropped++;
@@ -613,49 +614,17 @@ internal static class InlineParser
                 // No closing $$ found — fall through to plain text
             }
 
-            // ── Cross-reference: <<id>> or <<id,label>> ────────────────────
-            if (doMacros && c == '<' && i + 2 < endIndex && text[i + 1] == '<' && (IsWordChar(text[i + 2]) || text[i + 2] is '#' or '/' or '.' or ':' or '{'))
+            // ── Cross-reference: <<id>>, <<id,text>> or <<path#id,text>> ────────────────────
+            if (doMacros && c == '<' && ReferenceEnd(text, i, endIndex) is > 0 and var referenceEnd)
             {
-                int closeIdx = text.IndexOf(">>", i + 2, StringComparison.Ordinal);
-                if (closeIdx > i + 2 && closeIdx < endIndex)
-                {
-                    var inner = Part(text, i + 2, closeIdx, written: true);
-                    if (inner.Length > 0)
-                    {
-                        int nodeStart = i;
-                        FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
-                        int commaIdx = inner.IndexOf(',');
-                        var target = commaIdx > 0 ? inner[..commaIdx].Trim() : inner.Trim();
-                        var label = commaIdx > 0 ? inner[(commaIdx + 1)..].Trim() : null;
-
-                        // Detect inter-document xref: target contains .adoc# or ends with .adoc
-                        if (target.Contains(".adoc#", StringComparison.Ordinal) || target.EndsWith(".adoc", StringComparison.Ordinal))
-                        {
-                            int hashIdx = target.IndexOf('#');
-                            if (hashIdx >= 0)
-                            {
-                                var path = target[..hashIdx];
-                                var id = target[(hashIdx + 1)..];
-                                nodes.Add(new InterDocumentXrefNode { Path = path, Id = id.Length > 0 ? id : null, Label = label is { Length: > 0 } ? label : null });
-                            }
-                            else
-                            {
-                                nodes.Add(new InterDocumentXrefNode { Path = target, Id = null, Label = label is { Length: > 0 } ? label : null });
-                            }
-                        }
-                        else if (commaIdx > 0)
-                        {
-                            nodes.Add(new CrossReferenceInlineNode { Target = target, Label = label is { Length: > 0 } ? label : null });
-                        }
-                        else
-                        {
-                            nodes.Add(new CrossReferenceInlineNode { Target = target });
-                        }
-                        i = closeIdx + 2;
-                        nodes[^1].Source = RangeWithin(text, nodeStart, i);
-                        continue;
-                    }
-                }
+                FlushPlain(nodes, plain, doReplacements, doPostReplacements, text, i, ref dropped);
+                var inner = Part(text, i + 2, referenceEnd - 2, written: true);
+                int comma = inner.IndexOf(',');
+                var label = comma > 0 ? inner[(comma + 1)..].Trim() : "";
+                nodes.Add(Reference(comma > 0 ? inner[..comma].Trim() : inner.Trim(), label, isMacro: false, null));
+                nodes[^1].Source = RangeWithin(text, i, referenceEnd);
+                i = referenceEnd;
+                continue;
             }
 
             // ── Inline anchor: [[id]] or [[id,reftext]] ────────────────────────
@@ -1246,6 +1215,37 @@ internal static class InlineParser
         return false;
     }
 
+    /// <summary>Where the reference <c>&lt;&lt;id,text&gt;&gt;</c> at <paramref name="i"/> ends, or 0 when there is none.</summary>
+    private static int ReferenceEnd(string text, int i, int endIndex)
+    {
+        if (i + 4 >= endIndex || text[i + 1] != '<' || !IsReferenceStart(text[i + 2])) return 0;
+        return text.IndexOf(">>", i + 3, endIndex - i - 3, StringComparison.Ordinal) + 2 is > 1 and var end ? end : 0;
+    }
+
+    private static bool IsReferenceStart(char c) => IsWordChar(c) || c is '#' or '/' or '.' or ':' or '{';
+
+    /// <summary>
+    /// A reference to an id of this document, or to another document: a path before a number sign, and in the
+    /// xref macro also a path with an extension. A path without one is that of an AsciiDoc file.
+    /// </summary>
+    private static InlineNode Reference(string target, string label, bool isMacro, BlockAttributes? list)
+    {
+        var text = label.Length > 0 ? label : null;
+        int hash = target.IndexOf('#');
+        var path = hash >= 0 ? target[..hash] : target;
+        bool hasExtension = path.LastIndexOf('.') is >= 0 and var dot && path.IndexOf('/', dot) < 0;
+        if (hash == 0 || hash < 0 && !(isMacro ? hasExtension : path.EndsWith(".adoc", StringComparison.Ordinal)))
+            return new CrossReferenceInlineNode { Target = target[(hash + 1)..], Label = text };
+        return new InterDocumentXrefNode
+        {
+            Path = hasExtension ? path : path + ".adoc",
+            Id = hash >= 0 && hash + 1 < target.Length ? target[(hash + 1)..] : null,
+            Label = text,
+            Role = list?.Named.GetValueOrDefault("role"),
+            Window = list?.Named.GetValueOrDefault("window"),
+        };
+    }
+
     /// <summary>Where the index term <c>((term))</c> or <c>(((term)))</c> at <paramref name="i"/> ends, or 0 when there is none.</summary>
     private static int IndexTermEnd(string text, int i, int endIndex)
     {
@@ -1487,8 +1487,8 @@ internal static class InlineParser
     }
 
     /// <summary>
-    /// Tries to parse an xref macro at position <paramref name="pos"/> in <paramref name="text"/>.
-    /// Supported form: <c>xref:path#id[label]</c> or <c>xref:path[label]</c>.
+    /// Tries to parse an xref macro at position <paramref name="pos"/> in <paramref name="text"/>:
+    /// <c>xref:id[text]</c>, <c>xref:path#id[text]</c> or <c>xref:path.adoc[text]</c>.
     /// </summary>
     private static bool TryParseXrefMacro(string text, int pos, int endIndex, out InlineNode node, out int endPos)
     {
@@ -1499,49 +1499,16 @@ internal static class InlineParser
         if (!span.StartsWith("xref:", StringComparison.Ordinal)) return false;
 
         // Ensure it's not a block macro (xref::)
-        int afterColon = pos + 5;
-        if (afterColon < endIndex && text[afterColon] == ':') return false;
+        int start = pos + 5;
+        if (start >= endIndex || text[start] == ':' || !IsReferenceStart(text[start])) return false;
 
-        // Scan path characters until '['
-        int openBracket = -1;
-        for (int j = afterColon; j < endIndex; j++)
-        {
-            if (text[j] == '[') { openBracket = j; break; }
-            char ch = text[j];
-            if (!(char.IsLetterOrDigit(ch) || ch == '/' || ch == '.' || ch == '-' || ch == '_' || ch == '#' || ch == ':'))
-                return false;
-        }
-        if (openBracket < 0 || openBracket == afterColon) return false;
-
-        // Find closing bracket
+        int openBracket = IndexOf(text, '[', start, endIndex);
+        if (openBracket < 0 || IndexOf(text, '\n', start, openBracket) >= 0) return false;
         int closeBracket = IndexOfCloseBracket(text, openBracket + 1, endIndex);
         if (closeBracket < 0) return false;
 
-        var target = Part(text, afterColon, openBracket);
-        var label = BracketText(text, openBracket + 1, closeBracket, written: true);
-
-        // Split target on '#' for optional fragment
-        int hashIdx = target.IndexOf('#');
-        string path;
-        string? id;
-        if (hashIdx >= 0)
-        {
-            path = target[..hashIdx];
-            var fragment = target[(hashIdx + 1)..];
-            id = fragment.Length > 0 ? fragment : null;
-        }
-        else
-        {
-            path = target;
-            id = null;
-        }
-
-        node = new InterDocumentXrefNode
-        {
-            Path = path,
-            Id = id,
-            Label = label.Length > 0 ? label : null,
-        };
+        var (label, list) = TextAndAttributes(text, openBracket + 1, closeBracket, '=');
+        node = Reference(Part(text, start, openBracket), label, isMacro: true, list);
         endPos = closeBracket + 1;
         return true;
     }
